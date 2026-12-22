@@ -1,7 +1,6 @@
 package ceui.pixiv.shaftapi
 
 import android.os.SystemClock
-import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -50,7 +49,7 @@ import timber.log.Timber
  *    and push immutable snapshots into a bounded IO queue.
  * 2. **Fail-closed & remotely tunable.** Inactive until `/v1/config` explicitly advertises
  *    `workHarvest.enabled = true`, and obeys server-supplied thresholds & sampling rate.
- *    Lite (`BuildConfig.IS_LITE`) is always excluded.
+ *    Both GitHub and Google/Lite channels participate.
  * 3. **Minimal server load & maximum throughput.** Local bounded FIFO cache (persisted compactly
  *    in MMKV) suppresses repeats before probing; Stage 1 probes only IDs (~1.5 KiB for 150 IDs);
  *    Stage 2 deduplicates redundant bare authors already embedded in wanted works, packs chunks
@@ -463,7 +462,6 @@ class WorkHarvester internal constructor(
     }
 
     private fun canAcceptNow(): Boolean {
-        if (BuildConfig.IS_LITE) return false
         if (!initialized.get()) return false
         if (!hmacConfigured()) return false
         return elapsedRealtimeMs() >= nextAllowedAtMs
@@ -502,7 +500,7 @@ class WorkHarvester internal constructor(
 
     internal suspend fun flushInternal(reason: String, forcePersist: Boolean = false) {
         if (forcePersist) backgroundFlushRequested.set(true)
-        if (BuildConfig.IS_LITE || !hmacConfigured()) return
+        if (!hmacConfigured()) return
         val cfg = configProvider()
         if (!cfg.enabled) return
         if (elapsedRealtimeMs() < nextAllowedAtMs) {

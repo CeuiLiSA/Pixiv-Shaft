@@ -578,7 +578,7 @@ public class Shaft extends Application implements ServicesProvider {
         // 列表作品元数据两阶段采集（pixshaft-api /v1/works/harvest/{probe,ingest}）。
         // 必须在首个 Activity 拉首页推荐前置位（仅启动一条 IO 协程，主线程零磁盘 IO），
         // 避免冷启动首屏首页+排行榜约 60 条作品在 runDeferredInit 之前被静默丢弃；
-        // 默认关闭，由 RemoteAppConfig 下发阈值与开关，Lite 恒定排除。
+        // 默认关闭，由 RemoteAppConfig 下发阈值与开关（GitHub 与 Lite 均参与）。
         workHarvester.start();
 
         // 「屏蔽此作品」名单预热：判定跑在列表 bind 的热路径上（同步读内存 Set），名单本身来自

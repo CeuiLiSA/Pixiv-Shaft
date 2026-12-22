@@ -273,11 +273,10 @@ class RemoteAppConfig @Inject constructor() {
         }
 
     /**
-     * 列表作品两阶段采集配置。Lite 恒为关闭；老服务端未下发时默认关闭。
+     * 列表作品两阶段采集配置。GitHub 与 Lite 均生效；老服务端未下发时默认关闭。
      */
     val workHarvestConfig: WorkHarvestConfig
         get() {
-            if (BuildConfig.IS_LITE) return DISABLED_WORK_HARVEST
             refreshIfStale()
             return workHarvest
         }
@@ -389,14 +388,10 @@ class RemoteAppConfig @Inject constructor() {
             store.getString(KEY_CLOUD_TRANSLATE_ENGINE, null)
                 ?.let { gson.fromJson(it, CloudTranslateEngine::class.java) }
         }.getOrNull()
-        val nextWorkHarvest = if (BuildConfig.IS_LITE) {
-            DISABLED_WORK_HARVEST
-        } else {
-            runCatching {
-                store.getString(KEY_WORK_HARVEST_CONFIG, null)
-                    ?.let { gson.fromJson(it, WorkHarvestConfig::class.java) }
-            }.getOrNull() ?: DISABLED_WORK_HARVEST
-        }
+        val nextWorkHarvest = runCatching {
+            store.getString(KEY_WORK_HARVEST_CONFIG, null)
+                ?.let { gson.fromJson(it, WorkHarvestConfig::class.java) }
+        }.getOrNull() ?: DISABLED_WORK_HARVEST
         val cachedPlan = if (BuildConfig.IS_LITE || uid <= 0L) null else loadCachedPlan(uid)
         var notify: Pair<Nana7miPlan?, Boolean>? = null
         synchronized(planLock) {
@@ -553,9 +548,8 @@ class RemoteAppConfig @Inject constructor() {
             referralLive.postValue(referral)
         }
         response.workHarvest?.let { incoming ->
-            val resolved = if (BuildConfig.IS_LITE) DISABLED_WORK_HARVEST else incoming
-            workHarvest = resolved
-            runCatching { store.putString(KEY_WORK_HARVEST_CONFIG, gson.toJson(resolved)) }
+            workHarvest = incoming
+            runCatching { store.putString(KEY_WORK_HARVEST_CONFIG, gson.toJson(incoming)) }
         }
         val enabled = if (BuildConfig.IS_LITE) false else response.nana7miSearchEnabled
         if (enabled == null) {

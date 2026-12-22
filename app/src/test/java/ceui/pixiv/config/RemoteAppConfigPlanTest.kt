@@ -8,11 +8,13 @@ import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.AppConfigResponse
 import ceui.pixiv.shaftapi.Nana7miPlan
+import ceui.pixiv.shaftapi.WorkHarvestConfig
 import com.tencent.mmkv.MMKV
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -124,12 +126,15 @@ class RemoteAppConfigPlanTest {
                 uid = 8102L,
                 nana7miSearchEnabled = true,
                 plan = proPlan,
+                workHarvest = WorkHarvestConfig(enabled = true, probeBatchSize = 150, ingestBatchSize = 50),
             ),
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(config.nana7miPlanLive.value)
         assertNull(config.nana7miPlan)
         assertFalse(config.nana7miSearchEnabled)
+        assertTrue(config.workHarvestConfig.enabled)
+        assertEquals(150, config.workHarvestConfig.probeBatchSize)
     }
 
     @Implements(MMKV::class, isInAndroidSdk = false)
