@@ -18,7 +18,6 @@ import ceui.pixiv.api.model.WebIllustUrls
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.session.WebSessionManager
-import ceui.pixiv.shaftapi.WorkHarvestResponseObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -198,7 +197,7 @@ suspend fun fetchIllustViaWebApi(illustId: Long): Illust? {
                 null
             }
             body.toIllust(illustId, webPages).also {
-                WorkHarvestResponseObserver.observeFromApp(SingleIllustResponse(it))
+                Client.observeWorkHarvest(SingleIllustResponse(it))
             }
         }
     } catch (ce: CancellationException) {

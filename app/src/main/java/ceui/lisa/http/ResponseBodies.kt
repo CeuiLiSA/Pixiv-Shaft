@@ -1,6 +1,7 @@
 package ceui.lisa.http
 
 import androidx.annotation.WorkerThread
+import ceui.pixiv.api.Client
 import ceui.pixiv.shaftapi.WorkHarvestResponseObserver
 import com.google.gson.Gson
 import java.io.IOException
@@ -35,7 +36,7 @@ object ResponseBodies {
             // surface any transport-level read failure instead of returning null.
             reader?.ioFailure?.let { throw it }
             if (parsed != null && WorkHarvestResponseObserver.isObservedType(type)) {
-                WorkHarvestResponseObserver.observeFromApp(parsed)
+                Client.observeWorkHarvest(parsed)
             }
             return parsed
         } catch (e: Exception) {

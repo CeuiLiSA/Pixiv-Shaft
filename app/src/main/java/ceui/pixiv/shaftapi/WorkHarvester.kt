@@ -1,7 +1,6 @@
 package ceui.pixiv.shaftapi
 
 import android.os.SystemClock
-import ceui.lisa.activities.Shaft
 import ceui.loxia.Novel
 import ceui.loxia.User
 import ceui.pixiv.api.Client
@@ -81,10 +80,11 @@ class WorkHarvester internal constructor(
         hmacConfigured = { ShaftHmac.isConfigured },
         hmacSigner = { ShaftHmac.signHex(it) },
         elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
-        gsonProvider = { Shaft.sGson ?: Gson() },
+        gsonProvider = { defaultGson },
     )
 
     companion object {
+        private val defaultGson: Gson by lazy { Gson() }
         internal const val TAG = "WorkHarvester"
         internal const val KIND_ILLUST = "illust"
         internal const val KIND_NOVEL = "novel"

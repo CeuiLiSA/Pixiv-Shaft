@@ -34,6 +34,8 @@ import ceui.pixiv.shaftapi.RankTicketInterceptor
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.shaftapi.TranslateUserAgentInterceptor
 import ceui.pixiv.shaftapi.WorkHarvestConverterFactory
+import ceui.pixiv.shaftapi.WorkHarvestResponseObserver
+import ceui.pixiv.shaftapi.WorkHarvester
 import ceui.pixiv.ui.history.HistoryV2Api
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.effectiveOwnedTier
@@ -44,6 +46,7 @@ import okhttp3.Protocol
 import okio.Buffer
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import timber.log.Timber
 
 object Client {
 
@@ -187,6 +190,25 @@ object Client {
                 }
             },
         )
+
+    /** 作品与用户元数据采集被动观察桥：统一经已登记的 legacy bridge 解析进程级 [WorkHarvester]。 */
+    internal fun observeWorkHarvest(decoded: Any) {
+        val harvester = workHarvesterOrNull() ?: return
+        runCatching {
+            WorkHarvestResponseObserver.dispatch(
+                decoded = decoded,
+                onIllusts = harvester::observeIllusts,
+                onNovels = harvester::observeNovels,
+                onUsers = harvester::observeUsers,
+                onUserDetail = harvester::observeUserDetail,
+            )
+        }.onFailure { Timber.tag(WorkHarvester.TAG).w(it, "response observe dispatch failed") }
+    }
+
+    internal fun workHarvesterOrNull(): WorkHarvester? =
+        runCatching {
+            (Shaft.getContext()?.applicationContext as? ServicesProvider)?.workHarvester
+        }.getOrNull()
 }
 
 class ClientManager {
@@ -295,32 +317,16 @@ class ClientManager {
         val converterFactory = WorkHarvestConverterFactory(
             delegate = GsonConverterFactory.create(),
             onIllusts = { items ->
-                runCatching {
-                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
-                        ?.workHarvester
-                        ?.observeIllusts(items)
-                }
+                runCatching { Client.workHarvesterOrNull()?.observeIllusts(items) }
             },
             onNovels = { items ->
-                runCatching {
-                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
-                        ?.workHarvester
-                        ?.observeNovels(items)
-                }
+                runCatching { Client.workHarvesterOrNull()?.observeNovels(items) }
             },
             onUsers = { items ->
-                runCatching {
-                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
-                        ?.workHarvester
-                        ?.observeUsers(items)
-                }
+                runCatching { Client.workHarvesterOrNull()?.observeUsers(items) }
             },
             onUserDetail = { detail ->
-                runCatching {
-                    (Shaft.getContext()?.applicationContext as? ServicesProvider)
-                        ?.workHarvester
-                        ?.observeUserDetail(detail)
-                }
+                runCatching { Client.workHarvesterOrNull()?.observeUserDetail(detail) }
             },
         )
         return Retrofit.Builder()

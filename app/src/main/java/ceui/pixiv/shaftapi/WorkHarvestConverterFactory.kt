@@ -1,6 +1,5 @@
 package ceui.pixiv.shaftapi
 
-import ceui.lisa.activities.Shaft
 import ceui.lisa.model.ListIllust
 import ceui.lisa.model.ListNovel
 import ceui.lisa.model.ListNovelMarkers
@@ -26,7 +25,6 @@ import ceui.pixiv.api.model.SingleNovelResponse
 import ceui.pixiv.api.model.TrendingTagsResponse
 import ceui.pixiv.api.model.UserPreviewResponse
 import ceui.pixiv.api.model.UserResponse
-import ceui.pixiv.services.ServicesProvider
 import java.lang.reflect.Type
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -67,25 +65,6 @@ internal object WorkHarvestResponseObserver {
             SingleNovelResponse::class.java == clazz ||
             IllustSearchResponse::class.java == clazz ||
             NovelSearchResponse::class.java == clazz
-
-    /**
-     * Passive hook for call sites outside Retrofit converters (such as `ResponseBodies.fromJson`).
-     * Never throws; becomes a no-op in headless unit tests where `Shaft.getContext()` is null.
-     */
-    fun observeFromApp(decoded: Any) {
-        val harvester = runCatching {
-            (Shaft.getContext()?.applicationContext as? ServicesProvider)?.workHarvester
-        }.getOrNull() ?: return
-        runCatching {
-            dispatch(
-                decoded = decoded,
-                onIllusts = harvester::observeIllusts,
-                onNovels = harvester::observeNovels,
-                onUsers = harvester::observeUsers,
-                onUserDetail = harvester::observeUserDetail,
-            )
-        }.onFailure { Timber.tag(WorkHarvester.TAG).w(it, "response observe dispatch failed") }
-    }
 
     fun dispatch(
         decoded: Any,
