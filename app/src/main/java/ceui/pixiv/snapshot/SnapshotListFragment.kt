@@ -43,6 +43,7 @@ import ceui.pixiv.witstudio.dialog.WitDialogAction
 import com.bumptech.glide.Glide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -66,6 +67,12 @@ class SnapshotListFragment : Fragment() {
     private var listLayout = IllustListLayout.MASONRY
     private var prewarmCapacity = 0
     private var cancelPendingCardPrewarm: (() -> Unit)? = null
+    private var reloadJob: Job? = null
+    private var reloadGeneration = 0L
+    private var pendingResetScroll = false
+    private var pendingReflow = false
+    private var suspendedItemAnimator: RecyclerView.ItemAnimator? = null
+    private var restoreItemAnimator: Runnable? = null
     private var hasDeferredNewSnapshots = false
     private val snapshotScrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -259,6 +266,14 @@ class SnapshotListFragment : Fragment() {
 
     override fun onDestroyView() {
         stopCardPrewarm()
+        reloadJob?.cancel()
+        reloadJob = null
+        reloadGeneration++
+        pendingResetScroll = false
+        pendingReflow = false
+        restoreItemAnimator?.let(binding.snapshotList::removeCallbacks)
+        restoreItemAnimator = null
+        suspendedItemAnimator = null
         binding.snapshotList.removeOnScrollListener(snapshotScrollListener)
         hasDeferredNewSnapshots = false
         prewarmCapacity = 0
@@ -266,10 +281,14 @@ class SnapshotListFragment : Fragment() {
         _binding = null
     }
 
-    /** [resetScroll] 在导入新增快照后回顶，[reflow] 在单卡删除后重新分配瀑布流列。 */
+    /** [resetScroll] 在导入新增快照后回顶，[reflow] 在删除后重新分配瀑布流列。 */
     fun reload(resetScroll: Boolean = false, reflow: Boolean = false) {
         val appContext = _binding?.root?.context?.applicationContext ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        pendingResetScroll = pendingResetScroll || resetScroll
+        pendingReflow = pendingReflow || reflow
+        val generation = ++reloadGeneration
+        reloadJob?.cancel()
+        reloadJob = viewLifecycleOwner.lifecycleScope.launch {
             val all = try {
                 withContext(Dispatchers.IO) {
                     val root = SnapshotRepository.root(appContext)
@@ -285,59 +304,69 @@ class SnapshotListFragment : Fragment() {
                 throw ce
             } catch (e: Exception) {
                 Timber.w(e, "[Snapshot] list failed")
-                _binding?.snapshotSkeleton?.isVisible = false
+                if (generation == reloadGeneration) {
+                    pendingResetScroll = false
+                    pendingReflow = false
+                    _binding?.snapshotSkeleton?.isVisible = false
+                }
                 return@launch
             }
-            if (_binding == null) return@launch
+            if (_binding == null || generation != reloadGeneration) return@launch
             val snapshotList = binding.snapshotList
-            val previous = adapter.currentList
-            val previousIds = previous.mapTo(HashSet(previous.size)) { it.snapshotId }
-            val newHeadCount = all.indexOfFirst { it.snapshotId in previousIds }.coerceAtLeast(0)
-            val atTop = !snapshotList.canScrollVertically(-1)
+            val effectiveResetScroll = pendingResetScroll
+            val effectiveReflow = pendingReflow
             // 与收藏库一致：在下方浏览时暂缓插入新表头，避免新卡独占视口上方的一行。
             // 旧卡的删除和转正仍然提交；回顶时重新读库。
-            hasDeferredNewSnapshots = !resetScroll && !atTop && newHeadCount > 0
-            val visible = if (hasDeferredNewSnapshots) all.drop(newHeadCount) else all
-            val returnToTop = (resetScroll && all.size > previous.size) || (atTop && newHeadCount > 0)
-            adapter.submitList(visible) {
-                if (_binding?.snapshotList === snapshotList) {
-                    if (returnToTop) {
-                        resetListToTop(snapshotList)
-                    } else if (reflow) {
-                        (snapshotList.layoutManager as? StaggeredGridLayoutManager)
-                            ?.invalidateSpanAssignments()
-                    }
-                    if (visible.isNotEmpty()) {
-                        snapshotList.doOnPreDraw { scheduleCardPrewarm() }
-                    }
+            val plan = planSnapshotListUpdate(
+                previous = adapter.currentList,
+                all = all,
+                atTop = !snapshotList.canScrollVertically(-1),
+                resetScroll = effectiveResetScroll,
+                idOf = SnapshotCard::snapshotId,
+            )
+            hasDeferredNewSnapshots = plan.deferNewHead
+            adapter.submitList(plan.visible) {
+                if (_binding?.snapshotList !== snapshotList) return@submitList
+                if (generation == reloadGeneration) {
+                    pendingResetScroll = false
+                    pendingReflow = false
+                }
+                if (plan.returnToTop) {
+                    resetListToTop(snapshotList)
+                } else if (effectiveReflow) {
+                    (snapshotList.layoutManager as? StaggeredGridLayoutManager)
+                        ?.invalidateSpanAssignments()
+                }
+                if (plan.visible.isNotEmpty()) {
+                    snapshotList.doOnPreDraw { scheduleCardPrewarm() }
                 }
             }
             binding.snapshotSkeleton.isVisible = false
-            binding.emptyHint.isVisible = visible.isEmpty()
+            binding.emptyHint.isVisible = plan.visible.isEmpty()
             if (filter == null) onAutoSnapshotQuotaChanged?.invoke()
         }
     }
 
     private fun resetListToTop(listView: RecyclerView) {
-        val manager = listView.layoutManager as? StaggeredGridLayoutManager
-        if (manager != null) {
-            val animator = listView.itemAnimator
-            listView.itemAnimator = null
-            manager.invalidateSpanAssignments()
-            resetStaggeredColumns(listView, manager)
-            if (animator != null) listView.post { listView.itemAnimator = animator }
+        resetSnapshotListToTop(listView) { view ->
+            restoreItemAnimator?.let(view::removeCallbacks)
+            if (suspendedItemAnimator == null) {
+                suspendedItemAnimator = view.itemAnimator
+            }
+            view.itemAnimator = null
+            if (suspendedItemAnimator != null) {
+                val restore = Runnable {
+                    restoreItemAnimator = null
+                    val animator = suspendedItemAnimator ?: return@Runnable
+                    suspendedItemAnimator = null
+                    if (_binding?.snapshotList === view) {
+                        view.itemAnimator = animator
+                    }
+                }
+                restoreItemAnimator = restore
+                view.post(restore)
+            }
         }
-        listView.scrollToPositionWithOffset(0, 0)
-    }
-
-    /** 位置 0 已部分滑出时，旧列的行缓存会让某一列从顶边下方开始排。 */
-    private fun resetStaggeredColumns(listView: RecyclerView, manager: StaggeredGridLayoutManager) {
-        val first = manager.findViewByPosition(0) ?: return
-        val margins = first.layoutParams as RecyclerView.LayoutParams
-        if (manager.getDecoratedTop(first) - margins.topMargin >= listView.paddingTop) return
-        val spanCount = manager.spanCount
-        manager.setSpanCount(spanCount + 1)
-        manager.setSpanCount(spanCount)
     }
 
     fun enterSelectionMode(includeAuto: Boolean = false) {
@@ -507,6 +536,72 @@ class SnapshotListFragment : Fragment() {
             }
         }
     }
+}
+
+/** 列表更新决策：保证新表头要么在下方浏览时暂缓，要么随回顶重建列分配，绝不直接插在旧锚点上方。 */
+internal data class SnapshotListUpdatePlan<T>(
+    val visible: List<T>,
+    val deferNewHead: Boolean,
+    val returnToTop: Boolean,
+)
+
+internal fun <T> planSnapshotListUpdate(
+    previous: List<T>,
+    all: List<T>,
+    atTop: Boolean,
+    resetScroll: Boolean,
+    idOf: (T) -> String,
+): SnapshotListUpdatePlan<T> {
+    val previousIds = previous.mapTo(HashSet(previous.size), idOf)
+    val newHeadCount = all.indexOfFirst { idOf(it) in previousIds }.coerceAtLeast(0)
+    val deferNewHead = !resetScroll && !atTop && newHeadCount > 0
+    val visible = if (deferNewHead) all.drop(newHeadCount) else all
+    val returnToTop = (resetScroll && (all.size > previous.size || newHeadCount > 0)) ||
+        (atTop && newHeadCount > 0)
+    return SnapshotListUpdatePlan(
+        visible = visible,
+        deferNewHead = deferNewHead,
+        returnToTop = returnToTop,
+    )
+}
+
+/**
+ * 回到列表顶部并清理瀑布流跨代残留。
+ *
+ * 不能经由 [RecyclerView.scrollToPositionWithOffset]：它按 `listView.paddingTop` 换算偏移，
+ * 在齐行布局（[JustifiedLayoutManager] 覆写了 `paddingTop = spacePx`）上会传入负偏移，吃掉首行
+ * 顶距并让 `canScrollVertically(-1)` 变为 true，进而让后续补齐新卡一直被误判为「不在顶部」。
+ */
+internal fun resetSnapshotListToTop(
+    listView: RecyclerView,
+    suspendItemAnimator: (RecyclerView) -> Unit = { view ->
+        val animator = view.itemAnimator
+        if (animator != null) {
+            view.itemAnimator = null
+            view.post { view.itemAnimator = animator }
+        }
+    },
+) {
+    when (val manager = listView.layoutManager) {
+        is StaggeredGridLayoutManager -> {
+            suspendItemAnimator(listView)
+            manager.invalidateSpanAssignments()
+            resetStaggeredColumns(listView, manager)
+            manager.scrollToPositionWithOffset(0, 0)
+        }
+        is LinearLayoutManager -> manager.scrollToPositionWithOffset(0, 0)
+        else -> listView.scrollToPosition(0)
+    }
+}
+
+/** 位置 0 已部分滑出时，旧列的行缓存会让某一列从顶边下方开始排。 */
+private fun resetStaggeredColumns(listView: RecyclerView, manager: StaggeredGridLayoutManager) {
+    val first = manager.findViewByPosition(0) ?: return
+    val margins = first.layoutParams as RecyclerView.LayoutParams
+    if (manager.getDecoratedTop(first) - margins.topMargin >= listView.paddingTop) return
+    val spanCount = manager.spanCount
+    manager.setSpanCount(spanCount + 1)
+    manager.setSpanCount(spanCount)
 }
 
 /**
