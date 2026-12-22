@@ -4292,6 +4292,7 @@
     <string name="snapshot_backfill_detail_finished">全部处理完成</string>
     <string name="snapshot_backfill_retry_failed">重试失败的 %1$d 项</string>
     <string name="snapshot_backfill_done_action">完成</string>
+    <string name="snapshot_backfill_view_snapshots">查看离线快照</string>
     <string name="snapshot_backfill_pause">暂停</string>
     <string name="snapshot_backfill_resume">继续</string>
     <string name="snapshot_backfill_stop">停止</string>

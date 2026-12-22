@@ -3862,6 +3862,7 @@
     <string name="snapshot_backfill_detail_finished">Semua karya sudah diproses</string>
     <string name="snapshot_backfill_retry_failed">Coba lagi %1$d yang gagal</string>
     <string name="snapshot_backfill_done_action">Selesai</string>
+    <string name="snapshot_backfill_view_snapshots">Lihat snapshot offline</string>
     <string name="snapshot_backfill_pause">Jeda</string>
     <string name="snapshot_backfill_resume">Lanjutkan</string>
     <string name="snapshot_backfill_stop">Hentikan</string>

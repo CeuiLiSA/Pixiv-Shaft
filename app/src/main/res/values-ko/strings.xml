@@ -3975,6 +3975,7 @@
     <string name="snapshot_backfill_detail_finished">모두 처리했습니다</string>
     <string name="snapshot_backfill_retry_failed">실패한 %1$d개 다시 시도</string>
     <string name="snapshot_backfill_done_action">완료</string>
+    <string name="snapshot_backfill_view_snapshots">오프라인 스냅샷 보기</string>
     <string name="snapshot_backfill_pause">일시정지</string>
     <string name="snapshot_backfill_resume">계속</string>
     <string name="snapshot_backfill_stop">중지</string>

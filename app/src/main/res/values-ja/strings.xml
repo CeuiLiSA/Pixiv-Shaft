@@ -3975,6 +3975,7 @@
     <string name="snapshot_backfill_detail_finished">すべて処理しました</string>
     <string name="snapshot_backfill_retry_failed">失敗した %1$d 件を再試行</string>
     <string name="snapshot_backfill_done_action">完了</string>
+    <string name="snapshot_backfill_view_snapshots">オフラインスナップショットを見る</string>
     <string name="snapshot_backfill_pause">一時停止</string>
     <string name="snapshot_backfill_resume">再開</string>
     <string name="snapshot_backfill_stop">停止</string>

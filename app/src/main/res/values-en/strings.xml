@@ -4003,6 +4003,7 @@
     <string name="snapshot_backfill_detail_finished">All works processed</string>
     <string name="snapshot_backfill_retry_failed">Retry %1$d failed</string>
     <string name="snapshot_backfill_done_action">Done</string>
+    <string name="snapshot_backfill_view_snapshots">View offline snapshots</string>
     <string name="snapshot_backfill_pause">Pause</string>
     <string name="snapshot_backfill_resume">Resume</string>
     <string name="snapshot_backfill_stop">Stop</string>

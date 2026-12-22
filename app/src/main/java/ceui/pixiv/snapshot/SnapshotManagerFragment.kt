@@ -279,7 +279,8 @@ class SnapshotManagerFragment : Fragment() {
     private var backfillReload: Job? = null
 
     private fun scheduleBackfillReload() {
-        backfillReload?.cancel()
+        // 合并这段时间内完成的作品，连续补齐也不会一直推迟刷新。
+        if (backfillReload?.isActive == true) return
         backfillReload = viewLifecycleOwner.lifecycleScope.launch {
             delay(1_500)
             reloadAllTabs(resetScroll = false)
@@ -453,7 +454,7 @@ class SnapshotManagerFragment : Fragment() {
                         }
                     }
                     exitSelectionMode()
-                    reloadAllTabs(resetScroll = true)
+                    reloadAllTabs(resetScroll = false, reflow = true)
                     Common.showToast(getString(R.string.snapshot_delete_success))
                 }
             }
@@ -539,14 +540,13 @@ class SnapshotManagerFragment : Fragment() {
     }
 
     /**
-     * [resetScroll] 只在导入/删除这类**结构性变更**后传 true：那时列表顺序变了，需要回顶让用户
-     * 看到变动（提交仍是增量的，见 SnapshotListFragment.reload）。例行刷新（onResume）不该回顶，
-     * 否则看完一个快照返回就丢滚动位置。
+     * [resetScroll] 用于导入后回顶露出新快照；[reflow] 用于批量删除后留在当前位置并重排瀑布流列，
+     * 避免把补齐暂缓的新表头直接插到旧锚点上方。例行刷新与后台补齐两者都传 false。
      */
-    private fun reloadAllTabs(resetScroll: Boolean) {
+    private fun reloadAllTabs(resetScroll: Boolean, reflow: Boolean = false) {
         childFragmentManager.fragments
             .filterIsInstance<SnapshotListFragment>()
-            .forEach { it.reload(resetScroll) }
+            .forEach { it.reload(resetScroll = resetScroll, reflow = reflow) }
     }
 
     companion object {

@@ -3986,6 +3986,7 @@
     <string name="snapshot_backfill_detail_finished">Tüm eserler işlendi</string>
     <string name="snapshot_backfill_retry_failed">Başarısız %1$d öğeyi yeniden dene</string>
     <string name="snapshot_backfill_done_action">Tamam</string>
+    <string name="snapshot_backfill_view_snapshots">Çevrimdışı anlık görüntüleri gör</string>
     <string name="snapshot_backfill_pause">Duraklat</string>
     <string name="snapshot_backfill_resume">Devam et</string>
     <string name="snapshot_backfill_stop">Durdur</string>
