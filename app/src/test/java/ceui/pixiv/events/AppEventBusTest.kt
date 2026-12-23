@@ -121,4 +121,21 @@ class AppEventBusTest {
         assertNull(AppEventBus.fromOrNull(RuntimeEnvironment.getApplication()))
         assertNull(RuntimeEnvironment.getApplication().appEventBusOrNull())
     }
+
+    @Test
+    fun `contentReactions handles deep navigation stacks exceeding legacy 256 cap`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val count = 300
+        var received = 0
+        val jobs = List(count) {
+            backgroundScope.launch(dispatcher) {
+                bus.contentReactions.events.collect { received += 1 }
+            }
+        }
+
+        bus.publishReaction(ContentReactionChanged.IllustBookmark(777L, true))
+        assertEquals(count, received)
+
+        jobs.forEach { it.cancel() }
+    }
 }

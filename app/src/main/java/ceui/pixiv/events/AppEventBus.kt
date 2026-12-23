@@ -27,26 +27,29 @@ import javax.inject.Singleton
 class AppEventBus @Inject constructor(
     scope: CommunicationScope,
 ) {
+    // 页面深层浏览栈（MainActivity + 多层 UActivity / VActivity / SearchActivity）会同时
+    // 持有大量存活的 viewLifecycleOwner 订阅；DefaultEventTopic 按实际订阅数按需分配，
+    // 适当放宽上限避免正常深栈浏览触碰 SubscriptionCapacityException。
     private val bookmarkFilterTopic = scope.eventTopic<BookmarkFilterChanged>(
-        EventTopicConfig(debugName = "bookmark-filters", bufferCapacity = 64, maxSubscribers = 64),
+        EventTopicConfig(debugName = "bookmark-filters", bufferCapacity = 64, maxSubscribers = 512),
     )
     private val contentReactionTopic = scope.eventTopic<ContentReactionChanged>(
-        EventTopicConfig(debugName = "content-reactions", bufferCapacity = 128, maxSubscribers = 256),
+        EventTopicConfig(debugName = "content-reactions", bufferCapacity = 128, maxSubscribers = 2048),
     )
     private val watchLaterTopic = scope.eventTopic<WatchLaterChanged>(
-        EventTopicConfig(debugName = "watch-later-changes", bufferCapacity = 64, maxSubscribers = 64),
+        EventTopicConfig(debugName = "watch-later-changes", bufferCapacity = 64, maxSubscribers = 512),
     )
     private val discoveryProfileReadyTopic = scope.eventTopic<DiscoveryProfileReady>(
-        EventTopicConfig(debugName = "discovery-profile-ready", bufferCapacity = 16, maxSubscribers = 32),
+        EventTopicConfig(debugName = "discovery-profile-ready", bufferCapacity = 16, maxSubscribers = 256),
     )
     private val downloadFinishedTopic = scope.eventTopic<DownloadFinished>(
-        EventTopicConfig(debugName = "download-finished", bufferCapacity = 128, maxSubscribers = 128),
+        EventTopicConfig(debugName = "download-finished", bufferCapacity = 128, maxSubscribers = 1024),
     )
     private val r18FilterTopic = scope.eventTopic<R18FilterChanged>(
-        EventTopicConfig(debugName = "r18-filter-changes", bufferCapacity = 32, maxSubscribers = 128),
+        EventTopicConfig(debugName = "r18-filter-changes", bufferCapacity = 32, maxSubscribers = 1024),
     )
     private val feedDetailSyncTopic = scope.eventTopic<FeedDetailSyncEvent>(
-        EventTopicConfig(debugName = "feed-detail-sync", bufferCapacity = 128, maxSubscribers = 128),
+        EventTopicConfig(debugName = "feed-detail-sync", bufferCapacity = 128, maxSubscribers = 1024),
     )
 
     val bookmarkFilters: EventSource<BookmarkFilterChanged> get() = bookmarkFilterTopic.source
