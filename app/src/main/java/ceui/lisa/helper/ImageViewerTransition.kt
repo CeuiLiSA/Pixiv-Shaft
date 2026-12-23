@@ -66,8 +66,10 @@ class ImageViewerTransition(
 
     /** 拖拽跟手阶段:黑底随位移变透明、工具条更快隐掉。内容变换由 [DragDismissLayout] 直接驱动。 */
     fun onDragProgress(fraction: Float) {
-        background.alpha = (255 * (1f - fraction * 0.85f)).toInt().coerceIn(0, 255)
-        val chromeAlpha = (1f - fraction * 3f).coerceIn(0f, 1f)
+        if (!fraction.isFinite()) return
+        val clamped = fraction.coerceIn(0f, 1f)
+        background.alpha = (255 * (1f - clamped * 0.85f)).toInt().coerceIn(0, 255)
+        val chromeAlpha = (1f - clamped * 3f).coerceIn(0f, 1f)
         chromeViews.forEach { it.alpha = chromeAlpha }
     }
 
@@ -88,7 +90,9 @@ class ImageViewerTransition(
      * 黑底/工具条同步变淡。取消走 [springBack],提交走 [playExit] —— 两者都从当前态接续。
      */
     fun onBackGestureProgress(progress: Float, fromLeftEdge: Boolean) {
-        if (exiting) return
+        // Kotlin 的 Float.NaN.coerceIn(0f, 1f) 会原样返回 NaN，直接赋给 View.scaleX 抛 IAE；
+        // 部分机型 BackProgressAnimator 偶发 NaN 帧，丢弃坏帧即可保持上一帧视觉连续。
+        if (exiting || !progress.isFinite()) return
         // 系统给的 progress 在常见提交点只有 0.3~0.5,线性映射几乎看不出缩小;
         // 走减速曲线让前半段就明显缩下去,手感才像系统的跨 Activity 预览。
         val raw = progress.coerceIn(0f, 1f)
