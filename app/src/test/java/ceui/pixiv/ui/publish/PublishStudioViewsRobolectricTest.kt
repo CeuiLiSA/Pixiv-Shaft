@@ -2,9 +2,12 @@ package ceui.pixiv.ui.publish
 
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
+import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -311,11 +314,38 @@ class PublishStudioViewsRobolectricTest {
 
         // Expanded: 3 pages + Hero + Artist + Description + Tags + Stats + DetailPanel = 9 items
         assertEquals(9, rv.adapter?.itemCount)
-        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.collapse_pill).visibility)
+        val topEndPillRow = root.findViewById<ViewGroup>(R.id.top_end_pill_row)
+        val collapseSegment = root.findViewById<View>(R.id.collapse_pill)
+        val progressSegment = root.findViewById<View>(R.id.page_progress_pill)
+        assertEquals(View.VISIBLE, collapseSegment.visibility)
+        assertTrue(topEndPillRow.isClickable)
+        assertFalse(collapseSegment.isClickable)
         assertEquals(
             activity.getString(R.string.publish_preview_confirm_publish),
             root.findViewById<TextView>(R.id.preview_action_publish_text).text.toString(),
         )
+
+        // Tapping the page indicator ("1 / 3") area inside the expanded pill collapses the gallery.
+        root.measure(MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(2400, MeasureSpec.EXACTLY))
+        root.layout(0, 0, 1080, 2400)
+        assertEquals(View.VISIBLE, progressSegment.visibility)
+        val progressRect = Rect(0, 0, progressSegment.width, progressSegment.height)
+        topEndPillRow.offsetDescendantRectToMyCoords(progressSegment, progressRect)
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, progressRect.exactCenterX(), progressRect.exactCenterY(), 0)
+        val up = MotionEvent.obtain(downTime, downTime + 20L, MotionEvent.ACTION_UP, progressRect.exactCenterX(), progressRect.exactCenterY(), 0)
+        try {
+            assertTrue(topEndPillRow.dispatchTouchEvent(down))
+            topEndPillRow.dispatchTouchEvent(up)
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+        ShadowLooper.idleMainLooper()
+
+        assertEquals(7, rv.adapter?.itemCount)
+        assertFalse(topEndPillRow.isClickable)
+        assertFalse(topEndPillRow.hasOnClickListeners())
     }
 
     @Test

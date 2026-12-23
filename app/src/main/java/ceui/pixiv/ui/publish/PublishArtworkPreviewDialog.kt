@@ -647,13 +647,15 @@ class PublishArtworkPreviewDialog : DialogFragment() {
         binding.topScrollEdge.quality = quality
     }
 
+    private val collapsePillClickListener = View.OnClickListener { anchor ->
+        if (!pagesExpanded) return@OnClickListener
+        WitHaptics.springLift(anchor)
+        collapsePages()
+    }
+
     private fun setupToolbar() {
         binding.toolbar.setNavigationOnClickListener {
             dismissAnimated(confirmPublish = false)
-        }
-        binding.collapsePill.setOnClickListener {
-            WitHaptics.springLift(it)
-            collapsePages()
         }
     }
 
@@ -830,6 +832,7 @@ class PublishArtworkPreviewDialog : DialogFragment() {
         pagesExpanded = false
         val pill = binding.collapsePill
         pill.animate().cancel()
+        syncTopEndPill()
         pill.animate()
             .alpha(0f)
             .setDuration(FADE_MS)
@@ -906,8 +909,20 @@ class PublishArtworkPreviewDialog : DialogFragment() {
         if (viewBinding == null) return
         val hasCollapse = binding.collapsePill.isVisible
         val hasProgress = binding.pageProgressPill.isVisible
+        val canCollapse = hasCollapse && pagesExpanded
         binding.topEndPillGap.isVisible = hasCollapse && hasProgress
-        binding.topEndPillRow.isVisible = hasCollapse || hasProgress
+        val row = binding.topEndPillRow
+        row.isVisible = hasCollapse || hasProgress
+        if (canCollapse) {
+            if (!row.hasOnClickListeners() || !row.isClickable) {
+                row.setOnClickListener(collapsePillClickListener)
+                row.isFocusable = true
+            }
+        } else if (row.hasOnClickListeners() || row.isClickable || row.isFocusable) {
+            row.setOnClickListener(null)
+            row.isClickable = false
+            row.isFocusable = false
+        }
     }
 
     private fun hideFabBar() {

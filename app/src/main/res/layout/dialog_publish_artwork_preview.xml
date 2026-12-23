@@ -104,8 +104,6 @@
                     android:id="@+id/collapse_pill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:visibility="gone"

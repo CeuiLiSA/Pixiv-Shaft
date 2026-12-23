@@ -896,6 +896,11 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 这里把「已到」的值补给新建的 adapter;「后到」的值由 setup 处的观察者补上。
         artworkViewModel.pageDimensions.value?.let { adapter.seedPageDimensions(it) }
         pageAdapter = adapter
+        // 进页即展开态不会走 onExpandedChanged(true)，胶囊得由这里点亮：
+        // 必须在 pageAdapter 赋值之后再调，syncTopEndPill 才能识别当前已展开并接上整枚胶囊的收起点击。
+        if ((adapter as? CollapsibleIllustAdapter)?.isExpanded == true) {
+            showCollapsePill(animate = false)
+        }
         return adapter
     }
 
@@ -944,49 +949,49 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         adapter.setPageStatusListener { _, _ -> }
         adapter.setLocalPagesChangedListener(null)
         pageAdapter = adapter
+        if ((adapter as? CollapsibleIllustAdapter)?.isExpanded == true) {
+            showCollapsePill(animate = false)
+        }
         return adapter
     }
 
     /** 顶部大图单页的最大展示高度,与 legacy 一致取屏高 70%。 */
     private fun pageMaxHeight(): Int = (resources.displayMetrics.heightPixels * 0.7f).toInt()
 
-    /** 3P+ 的折叠 adapter,普通与快照两条路共用。顺带接好右上角「收起」胶囊。 */
+    /** 展开态下点击整枚右上角胶囊 → 折叠(collapse() 触发 onExpandedChanged(false) → 收回页 + 回顶 + 藏胶囊)。 */
+    private val collapsePillClickListener = View.OnClickListener { anchor ->
+        val collapsible = pageAdapter as? CollapsibleIllustAdapter ?: return@OnClickListener
+        if (!collapsible.isExpanded) return@OnClickListener
+        WitHaptics.springLift(anchor)
+        collapsible.collapse()
+    }
+
+    /** 3P+ 的折叠 adapter,普通与快照两条路共用。 */
     private fun createCollapsibleAdapter(
         illust: Illust,
         forceOriginal: Boolean,
         onComicReaderClick: (() -> Unit)?,
-    ): CollapsibleIllustAdapter {
-        val collapsible =
-            CollapsibleIllustAdapter(
-                requireActivity(),
-                this,
-                illust,
-                pageMaxHeight(),
-                forceOriginal,
-                initiallyExpanded = listHasAllPages(),
-                onComicReaderClick = onComicReaderClick,
-                onExpandedChanged = { expanded -> onPagesExpandedChanged(expanded) },
-                onExpandPillLongClick = { openPagesPreview() },
-            ).apply {
-                onUpscalePillClick = { pos, state ->
-                    (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
-                        .openUpscaleComparison(state)
-                }
-                onRembgPillClick = { pos, state ->
-                    (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
-                        .openRembgHighlight(state)
-                }
+    ): CollapsibleIllustAdapter =
+        CollapsibleIllustAdapter(
+            requireActivity(),
+            this,
+            illust,
+            pageMaxHeight(),
+            forceOriginal,
+            initiallyExpanded = listHasAllPages(),
+            onComicReaderClick = onComicReaderClick,
+            onExpandedChanged = { expanded -> onPagesExpandedChanged(expanded) },
+            onExpandPillLongClick = { openPagesPreview() },
+        ).apply {
+            onUpscalePillClick = { pos, state ->
+                (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
+                    .openUpscaleComparison(state)
             }
-        // 悬浮「收起」胶囊点击 → 折叠(collapse() 触发 onExpandedChanged(false) → 收回页 + 回顶 + 藏胶囊)
-        chromeBind.collapsePill.setOnClickListener {
-            WitHaptics.springLift(it)
-            collapsible.collapse()
+            onRembgPillClick = { pos, state ->
+                (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
+                    .openRembgHighlight(state)
+            }
         }
-        // 进页即展开态不会走 onExpandedChanged(true)，胶囊得由这里点亮：
-        // 长作品更需要一个「收起」出口，否则只能一路滑到底。
-        if (collapsible.isExpanded) showCollapsePill(animate = false)
-        return collapsible
-    }
 
     /** 1P / 2P 等无需折叠的作品 adapter。支持 AI 工作遮罩与结果胶囊。 */
     private fun createNonCollapsibleAdapter(
@@ -1070,6 +1075,8 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 items.subList(0, insertAt) + toAdd + items.subList(insertAt, items.size)
             }
         } else {
+            // 立刻清掉整枚胶囊的收起点击态，避免 220ms 淡出窗口内连点重入触觉/收起回调。
+            syncTopEndPill()
             pill
                 .animate()
                 .alpha(0f)
@@ -1312,10 +1319,10 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     /**
-     * 阅读胶囊**长按** → 多图预览(#1085)。web 端那枚页码按钮是单击预览的,这里改成长按:胶囊里 「收起」那一段本来就吃单击,再叠一层单击必然互抢。
+     * 阅读胶囊**长按** → 多图预览(#1085)。web 端那枚页码按钮是单击预览的,这里改成长按:展开态下
+     * 整枚胶囊本身吃单击(收起),再叠一层单击必然互抢。
      *
-     * 监听必须挂两处 —— 胶囊本体和里面的「收起」。「收起」自己 clickable,触摸落在它身上就被它
-     * 吃掉了,父容器根本收不到;只挂父的话,展开态(也就是最想预览的时候)按在「收起」上没反应。
+     * 内部的「收起」段不再单独拦截触摸,整枚胶囊 [topEndPillRow] 统一承接单击收起与长按预览。
      *
      * 选页结果走 fragment result 回来而不是 lambda:sheet 跨横屏会重建,回调必然失效(同 #1023)。
      */
@@ -1326,7 +1333,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             true
         }
         chromeBind.topEndPillRow.setOnLongClickListener(onLongPress)
-        chromeBind.collapsePill.setOnLongClickListener(onLongPress)
         childFragmentManager.setFragmentResultListener(
             ArtworkThumbsSheet.REQUEST_KEY,
             viewLifecycleOwner,
@@ -1523,7 +1529,11 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     /**
-     * 胶囊本体的显隐:「收起」和读数是同一枚胶囊里的两段,任一段有内容就露出来;两段都在场时 才插进那 10dp 的间隔 [top_end_pill_gap]。
+     * 胶囊本体的显隐与交互态:「收起」和读数是同一枚胶囊里的两段,任一段有内容就露出来;两段都在场时 才插进那 10dp 的间隔 [top_end_pill_gap]。
+     *
+     * 展开态下整枚胶囊（含内边距、「收起」段与页码读数段）都是「收起」点击热区;非展开态（仅显示页码
+     * 或收起淡出中）清掉点击监听，防止 View.onTouchEvent 因 longClickable=true 仍把短按派发进
+     * performClick()，也避免无障碍播报成可点按钮。
      *
      * 间隔用一个独立的 Space 而不是挂成谁的 margin:LinearLayout 里 GONE 的子 View 自己不占位, 但它**前一个可见兄弟**的 marginEnd
      * 照常生效 —— 挂在任一段身上,都会在另一段隐藏时让胶囊 往那一侧多出 10dp、左右不对称。
@@ -1534,8 +1544,22 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun syncTopEndPill() {
         val hasCollapse = chromeBind.collapsePill.isVisible
         val hasProgress = chromeBind.pageProgressPill.isVisible
+        val canCollapse =
+            hasCollapse && !muteMaskActive &&
+                (pageAdapter as? CollapsibleIllustAdapter)?.isExpanded == true
         chromeBind.topEndPillGap.isVisible = hasCollapse && hasProgress
-        chromeBind.topEndPillRow.isVisible = (hasCollapse || hasProgress) && !muteMaskActive
+        val row = chromeBind.topEndPillRow
+        row.isVisible = (hasCollapse || hasProgress) && !muteMaskActive
+        if (canCollapse) {
+            if (!row.hasOnClickListeners() || !row.isClickable) {
+                row.setOnClickListener(collapsePillClickListener)
+                row.isFocusable = true
+            }
+        } else if (row.hasOnClickListeners() || row.isClickable || row.isFocusable) {
+            row.setOnClickListener(null)
+            row.isClickable = false
+            row.isFocusable = false
+        }
     }
 
     /**

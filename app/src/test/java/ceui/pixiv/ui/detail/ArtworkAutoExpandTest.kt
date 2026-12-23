@@ -1,7 +1,11 @@
 package ceui.pixiv.ui.detail
 
+import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
@@ -99,10 +103,78 @@ class ArtworkAutoExpandTest {
         layout()
 
         assertNoVisiblePages()
-        val pill = fragment.requireView().findViewById<View>(R.id.collapse_pill)
-        assertEquals("collapse must not depend on rebinding an offscreen image", View.VISIBLE, pill.visibility)
+        val collapseSegment = fragment.requireView().findViewById<View>(R.id.collapse_pill)
+        val pill = fragment.requireView().findViewById<View>(R.id.top_end_pill_row)
+        assertEquals("collapse must not depend on rebinding an offscreen image", View.VISIBLE, collapseSegment.visibility)
+        assertFalse("inner collapse segment should delegate taps to the whole capsule", collapseSegment.isClickable)
         assertTrue(pill.performClick())
         awaitPages(1)
+        assertTrue((fragment.ensurePageAdapter() as CollapsibleIllustAdapter).isCollapsed)
+    }
+
+    @Test
+    fun `tapping anywhere on the expanded top-end pill collapses pages`() {
+        open(autoExpand = true, pageCount = 3)
+        awaitPages(3)
+        settle(640, 480)
+
+        val pillRow = fragment.requireView().findViewById<ViewGroup>(R.id.top_end_pill_row)
+        val collapseSegment = fragment.requireView().findViewById<View>(R.id.collapse_pill)
+        val progressSegment = fragment.requireView().findViewById<View>(R.id.page_progress_pill)
+        assertEquals(View.VISIBLE, pillRow.visibility)
+        assertEquals(View.VISIBLE, collapseSegment.visibility)
+        assertEquals(View.VISIBLE, progressSegment.visibility)
+        assertTrue(pillRow.isClickable)
+        assertTrue(pillRow.isLongClickable)
+        assertFalse(collapseSegment.isClickable)
+        assertFalse(collapseSegment.isLongClickable)
+
+        // Tapping the page indicator ("1 / 3") on the right side of the pill must collapse.
+        val progressRect = Rect(0, 0, progressSegment.width, progressSegment.height)
+        pillRow.offsetDescendantRectToMyCoords(progressSegment, progressRect)
+        tap(pillRow, progressRect.exactCenterX(), progressRect.exactCenterY())
+        // Clickability clears immediately while the 220ms fade-out runs.
+        assertFalse(pillRow.isClickable)
+        assertFalse(pillRow.hasOnClickListeners())
+        awaitPages(1)
+        assertTrue((fragment.ensurePageAdapter() as CollapsibleIllustAdapter).isCollapsed)
+
+        // Re-expand and verify tapping the outer padding rim also collapses.
+        (fragment.ensurePageAdapter() as CollapsibleIllustAdapter).expand()
+        awaitPages(3)
+        settle(640, 480)
+        assertTrue(pillRow.isClickable)
+        tap(pillRow, 2f, 2f)
+        awaitPages(1)
+        assertTrue((fragment.ensurePageAdapter() as CollapsibleIllustAdapter).isCollapsed)
+
+        // Re-expand and verify tapping the "收起" label itself still collapses.
+        (fragment.ensurePageAdapter() as CollapsibleIllustAdapter).expand()
+        awaitPages(3)
+        settle(640, 480)
+        val collapseRect = Rect(0, 0, collapseSegment.width, collapseSegment.height)
+        pillRow.offsetDescendantRectToMyCoords(collapseSegment, collapseRect)
+        tap(pillRow, collapseRect.exactCenterX(), collapseRect.exactCenterY())
+        awaitPages(1)
+        assertTrue((fragment.ensurePageAdapter() as CollapsibleIllustAdapter).isCollapsed)
+    }
+
+    @Test
+    fun `collapsed page-progress pill is not clickable for collapse but stays long-clickable`() {
+        open(autoExpand = false, pageCount = 3)
+        awaitPages(1)
+        settle(640, 480)
+
+        val pillRow = fragment.requireView().findViewById<ViewGroup>(R.id.top_end_pill_row)
+        val collapseSegment = fragment.requireView().findViewById<View>(R.id.collapse_pill)
+        val progressSegment = fragment.requireView().findViewById<View>(R.id.page_progress_pill)
+        assertEquals(View.VISIBLE, pillRow.visibility)
+        assertEquals(View.GONE, collapseSegment.visibility)
+        assertEquals(View.VISIBLE, progressSegment.visibility)
+        assertFalse(pillRow.isClickable)
+        assertFalse(pillRow.hasOnClickListeners())
+        assertTrue(pillRow.isLongClickable)
+        assertFalse(pillRow.performClick())
         assertTrue((fragment.ensurePageAdapter() as CollapsibleIllustAdapter).isCollapsed)
     }
 
@@ -386,6 +458,20 @@ class ArtworkAutoExpandTest {
             check(System.nanoTime() < deadline) { "page list did not commit" }
             Thread.sleep(10)
         }
+    }
+
+    private fun tap(target: View, x: Float, y: Float) {
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(downTime, downTime + 20L, MotionEvent.ACTION_UP, x, y, 0)
+        try {
+            assertTrue("ACTION_DOWN must be consumed by target", target.dispatchTouchEvent(down))
+            target.dispatchTouchEvent(up)
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun awaitHero() {

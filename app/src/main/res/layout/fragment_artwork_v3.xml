@@ -76,7 +76,7 @@
     </LinearLayout>
 
     <!-- 右上角悬浮胶囊:一枚,里面是「收起」(仅多图展开中) + 「当前页 / 总页」读数。
-         两段各自显隐,胶囊本身只要有一段有内容就在(见 syncTopEndPill)。
+         两段各自显隐,胶囊本身只要有一段有内容就在;展开态下整枚胶囊均可点击收起(见 syncTopEndPill)。
          topMargin 运行时由 top_overlay_column.bottom 驱动(见 handleSystemInsets)。 -->
     <ceui.pixiv.witstudio.widget.WitLiquidGlassView
         android:id="@+id/top_end_pill_row"
@@ -101,13 +101,11 @@
             android:paddingEnd="12dp"
             android:paddingBottom="7dp">
 
-            <!-- 「收起」:仅多图展开中可见,整枚胶囊里只有这一段可点。 -->
+            <!-- 「收起」图标与文案:仅多图展开中可见,点击热区挂在整枚外层胶囊 top_end_pill_row 上。 -->
             <LinearLayout
                 android:id="@+id/collapse_pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone"
