@@ -100,6 +100,7 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
         List<MultipartBody.Part> parts = new ArrayList<>();
         if (imageFile != null) {
             if (imageFile.length() >= 5 * 1024 * 1024) {
+                baseBind.progress.setVisibility(View.INVISIBLE);
                 Common.showToast(getString(R.string.string_259) +
                         FileSizeUtil.getFileOrFilesSize(imageFile, FileSizeUtil.SIZETYPE_MB) + "M");
                 return;
@@ -110,27 +111,18 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
             }
         }
 
-        MultipartBody.Part sexPart = MultipartBody.Part.createFormData("gender", sex);
-        MultipartBody.Part addressPart = MultipartBody.Part.createFormData("address", address);
-        MultipartBody.Part countyPart = MultipartBody.Part.createFormData("country", country);
-        MultipartBody.Part jobPart = MultipartBody.Part.createFormData("job", job);
-        MultipartBody.Part userName = MultipartBody.Part.createFormData("user_name", Common.checkEmpty(baseBind.userName));
-        MultipartBody.Part webPage = MultipartBody.Part.createFormData("webpage", Common.checkEmpty(baseBind.webpage));
-        MultipartBody.Part twitter = MultipartBody.Part.createFormData("twitter", Common.checkEmpty(baseBind.twitter));
-        MultipartBody.Part comment = MultipartBody.Part.createFormData("comment", Common.checkEmpty(baseBind.comment));
-        MultipartBody.Part birthdayPart = MultipartBody.Part.createFormData("birthday", birthday);
-
-        parts.add(sexPart);
-        parts.add(addressPart);
-        if (isGlobal) {
-            parts.add(countyPart);
-        }
-        parts.add(jobPart);
-        parts.add(userName);
-        parts.add(webPage);
-        parts.add(twitter);
-        parts.add(comment);
-        parts.add(birthdayPart);
+        parts.addAll(buildProfileFormParts(
+                sex,
+                address,
+                country,
+                isGlobal,
+                job,
+                Common.checkEmpty(baseBind.userName),
+                Common.checkEmpty(baseBind.webpage),
+                Common.checkEmpty(baseBind.twitter),
+                Common.checkEmpty(baseBind.comment),
+                birthday
+        ));
 
         LegacyApiCalls.updateUserProfile(this, parts, nullResponse -> {
             Common.showToast(getString(R.string.string_261));
@@ -190,7 +182,7 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
         baseBind.country.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                country = preset.getProfile_presets().getCountries().get(position).getCode();
+                country = nonNull(preset.getProfile_presets().getCountries().get(position).getCode());
             }
 
             @Override
@@ -270,7 +262,7 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
             baseBind.webpage.setText(user.getProfile().getWebpage());
             baseBind.twitter.setText(user.getProfile().getTwitter_account());
             baseBind.comment.setText(user.getUser().getComment());
-            birthday = user.getProfile().getBirth();
+            birthday = nonNull(user.getProfile().getBirth());
             baseBind.birthday.setText(birthday);
 
             // 生日设置
@@ -303,6 +295,39 @@ public class FragmentEditFile extends BaseLazyFragment<FragmentEditFileBinding> 
                 );
             });
         });
+    }
+
+    @NonNull
+    static List<MultipartBody.Part> buildProfileFormParts(
+            @Nullable String sex,
+            @Nullable String address,
+            @Nullable String country,
+            boolean isGlobal,
+            @Nullable String job,
+            @Nullable String userName,
+            @Nullable String webpage,
+            @Nullable String twitter,
+            @Nullable String comment,
+            @Nullable String birthday
+    ) {
+        List<MultipartBody.Part> parts = new ArrayList<>(9);
+        parts.add(MultipartBody.Part.createFormData("gender", nonNull(sex)));
+        parts.add(MultipartBody.Part.createFormData("address", nonNull(address)));
+        if (isGlobal) {
+            parts.add(MultipartBody.Part.createFormData("country", nonNull(country)));
+        }
+        parts.add(MultipartBody.Part.createFormData("job", nonNull(job)));
+        parts.add(MultipartBody.Part.createFormData("user_name", nonNull(userName)));
+        parts.add(MultipartBody.Part.createFormData("webpage", nonNull(webpage)));
+        parts.add(MultipartBody.Part.createFormData("twitter", nonNull(twitter)));
+        parts.add(MultipartBody.Part.createFormData("comment", nonNull(comment)));
+        parts.add(MultipartBody.Part.createFormData("birthday", nonNull(birthday)));
+        return parts;
+    }
+
+    @NonNull
+    private static String nonNull(@Nullable String value) {
+        return value != null ? value : "";
     }
 
     private String sex = "", address = "", job = "", country = "", birthday = "";
