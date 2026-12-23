@@ -13,8 +13,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import ceui.lisa.R
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.utils.Common
 import com.hjq.toast.Toaster
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
@@ -35,9 +42,18 @@ private fun mimeFromName(name: String): String {
 }
 
 fun saveImageToGallery(context: Context, imageFile: File, displayName: String) {
+    saveImageToGalleryInternal(context, imageFile, displayName, ceui.pixiv.download.DownloadsRegistry.downloads)
+}
+
+internal fun saveImageToGalleryInternal(
+    context: Context,
+    imageFile: File,
+    displayName: String,
+    downloads: ceui.pixiv.download.Downloads,
+) {
     runCatching {
         val destination = ceui.pixiv.download.config.DownloadItems.illustGalleryDestination(displayName)
-        val handle = ceui.pixiv.download.DownloadsRegistry.downloads.openRaw(
+        val handle = downloads.openRaw(
             ceui.pixiv.download.model.Bucket.Illust,
             destination,
             // MediaStore.MIME_TYPE rejects wildcards on Q+, so resolve a concrete
@@ -55,12 +71,44 @@ fun saveImageToGallery(context: Context, imageFile: File, displayName: String) {
         handle.onFinish()
         Toaster.show(context.getString(R.string.string_181))
     }.onFailure { ex ->
+        if (ex is CancellationException) throw ex
         when (ex) {
             is IOException -> Timber.e("SaveImage IOException while saving image: ${ex.message}")
             is SecurityException -> Timber.e("SaveImage SecurityException: Permission issue: ${ex.message}")
             else -> Timber.e("SaveImage Unexpected error: ${ex.message}")
         }
         Toaster.show(context.getString(R.string.save_image_failed, ex.message ?: ex.javaClass.simpleName))
+    }
+}
+
+/**
+ * 异步保存图片到相册（脱离页面生命周期，在 IO 线程执行 SAF / MediaStore 写入与文件复制）。
+ * 避免在按钮点击回调的主线程上执行 `SafBackend.findDirectory` 等 Binder IPC 触发 ANR，
+ * 且用户点完保存立即退页也不会静默取消落盘。
+ */
+fun saveImageToGalleryAsync(
+    context: Context,
+    imageFile: File,
+    displayName: String,
+): Job = saveImageToGalleryAsyncInternal(
+    context = context,
+    imageFile = imageFile,
+    displayName = displayName,
+)
+
+internal fun saveImageToGalleryAsyncInternal(
+    context: Context,
+    imageFile: File,
+    displayName: String,
+    scope: CoroutineScope = JavaAsync.appScope,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    downloadsProvider: () -> ceui.pixiv.download.Downloads = { ceui.pixiv.download.DownloadsRegistry.downloads },
+): Job {
+    val appContext = context.applicationContext
+    return scope.launch(dispatcher) {
+        if (imageFile.exists()) {
+            saveImageToGalleryInternal(appContext, imageFile, displayName, downloadsProvider())
+        }
     }
 }
 

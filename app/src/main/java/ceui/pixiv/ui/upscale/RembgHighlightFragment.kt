@@ -18,7 +18,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
-import ceui.pixiv.ui.common.saveImageToGallery
+import ceui.pixiv.ui.common.saveImageToGalleryAsync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,10 +100,7 @@ class RembgHighlightFragment : Fragment() {
 
         // Save cutout to gallery
         view.findViewById<TextView>(R.id.btn_save).setOnClickListener {
-            val file = File(rembgPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "rembg_${System.currentTimeMillis()}.png")
-            }
+            saveImageToGalleryAsync(requireContext(), File(rembgPath), "rembg_${System.currentTimeMillis()}.png")
         }
 
         // Preview cutout on checkerboard background (zoomable)

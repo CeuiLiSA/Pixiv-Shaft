@@ -10,7 +10,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import ceui.lisa.R
-import ceui.pixiv.ui.common.saveImageToGallery
+import ceui.pixiv.ui.common.saveImageToGalleryAsync
 import ceui.pixiv.ui.common.setupZoomSync
 import ceui.pixiv.utils.loadZoomImage
 import com.bumptech.glide.Glide
@@ -46,17 +46,11 @@ class UpscaleCompareFragment : Fragment() {
         imageEnhanced.loadZoomImage(File(upscaledPath), requestManager = glide)
 
         view.findViewById<TextView>(R.id.save_original).setOnClickListener {
-            val file = File(originalPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "original_${System.currentTimeMillis()}.png")
-            }
+            saveImageToGalleryAsync(requireContext(), File(originalPath), "original_${System.currentTimeMillis()}.png")
         }
 
         view.findViewById<TextView>(R.id.save_enhanced).setOnClickListener {
-            val file = File(upscaledPath)
-            if (file.exists()) {
-                saveImageToGallery(requireContext(), file, "upscaled_${System.currentTimeMillis()}.png")
-            }
+            saveImageToGalleryAsync(requireContext(), File(upscaledPath), "upscaled_${System.currentTimeMillis()}.png")
         }
 
         setupZoomSync(viewLifecycleOwner, imageOriginal, imageEnhanced)
