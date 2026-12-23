@@ -103,6 +103,12 @@ class ReaderTextBlockView(context: Context) : AppCompatTextView(context) {
         // together in [TextMeasurer.applyLayoutSettings].
         TextMeasurer.applyLayoutSettings(this)
         setTextIsSelectable(true)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            // 与 NovelScrollReaderView 同源：禁用智能选词动画路径（SelectionActionModeHelper
+            // 见 TextClassifier.NO_OP 会跳过 TextClassificationAsyncTask 与 SmartSelectSprite），
+            // 避免自定义行高/段距/首行缩进 span 触发 SmartSelectSprite 中心点越界崩溃。
+            setTextClassifier(android.view.textclassifier.TextClassifier.NO_OP)
+        }
         // setTextIsSelectable(true) → focusable, long-clickable, and an
         // ArrowKeyMovementMethod installed — we want all that. What we don't
         // want is the default link/ripple highlight on selection.

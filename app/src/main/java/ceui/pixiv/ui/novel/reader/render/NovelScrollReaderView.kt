@@ -2,6 +2,7 @@ package ceui.pixiv.ui.novel.reader.render
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
@@ -18,6 +19,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.textclassifier.TextClassifier
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
@@ -676,6 +678,12 @@ class NovelScrollReaderView(context: Context) : RecyclerView(context) {
     private fun buildParagraphView(style: TypeStyle, paint: android.text.TextPaint): AppCompatTextView =
         AppCompatTextView(context).apply {
             TextMeasurer.applyLayoutSettings(this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // 绕过框架异步 TextClassificationAsyncTask 与 SmartSelectSprite.startAnimation，
+                // 避免自定义行高/首行缩进 span 下触点落在选区矩形外抛出 IllegalArgumentException，
+                // 同时保留原生文本选择手柄与阅读器自定义 ActionMode 菜单。
+                setTextClassifier(TextClassifier.NO_OP)
+            }
             setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize)
             typeface = paint.typeface
             setTextColor(paint.color)
