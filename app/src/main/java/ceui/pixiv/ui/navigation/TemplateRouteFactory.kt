@@ -472,30 +472,11 @@ object TemplateRouteFactory {
             // 已注册或首次在线访问 → 进入本地库，边回填边浏览；全量完成后再开放筛选。
             // 带 Params.FLAG 的 intent 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，
             // 否则用户从库里点进去会被立刻重定向回来，两个页面互相踢皮球。
-            TemplateRoute.MY_ILLUST_COLLECTION -> {
-                val wantsClassic = intent.getBooleanExtra(ceui.lisa.utils.Params.FLAG, false)
-                if (
-                    !wantsClassic &&
-                    shouldOpenBookmarkLibrary(ceui.pixiv.db.mirror.MirrorContentType.ILLUST)
-                ) {
-                    ceui.pixiv.ui.library.BookmarkLibraryFragment.newInstance()
-                } else {
-                    trackOwnBookmarkShelfVisit(ceui.pixiv.db.mirror.MirrorContentType.ILLUST)
-                    FragmentCollection.newInstance(0)
-                }
-            }
-            // 小说收藏入口与插画侧同一条规则（理由见上面 MY_ILLUST_COLLECTION 的注释）。
+            TemplateRoute.MY_ILLUST_COLLECTION,
             TemplateRoute.MY_NOVEL_COLLECTION -> {
                 val wantsClassic = intent.getBooleanExtra(ceui.lisa.utils.Params.FLAG, false)
-                if (
-                    !wantsClassic &&
-                    shouldOpenBookmarkLibrary(ceui.pixiv.db.mirror.MirrorContentType.NOVEL)
-                ) {
-                    ceui.pixiv.ui.library.NovelBookmarkLibraryFragment.newInstance()
-                } else {
-                    trackOwnBookmarkShelfVisit(ceui.pixiv.db.mirror.MirrorContentType.NOVEL)
-                    FragmentCollection.newInstance(1)
-                }
+                val openLibrary = !wantsClassic && resolveBookmarkCollectionOpenLibrary(route)
+                createBookmarkCollectionFragment(route, openLibrary)
             }
             // 本地库：按 contentType 分流到插画 / 小说 / 关注版（页面接线共用 BookmarkLibraryUi，
             // 只是列表基类和卡片不同）。restrict 决定落在公开还是悄悄那个书架上。
@@ -779,6 +760,57 @@ object TemplateRouteFactory {
         requireNotNull(IntentCompat.getSerializableExtra(this, key, clazz)) {
             "TemplateActivity route requires ${clazz.simpleName} extra '$key'"
         }
+
+    /**
+     * 这两条收藏路由需要查 Room 的 `bookmark_mirror_state_table` 决定进本地库还是旧列表，
+     * 必须在 IO 线程判定，避免应用升级触发 Room Migration 持锁时把 `TemplateActivity.onCreate`
+     * 卡死在主线程（ANR）。
+     */
+    @JvmStatic
+    fun needsAsyncBookmarkResolution(route: TemplateRoute, intent: Intent): Boolean {
+        if (route != TemplateRoute.MY_ILLUST_COLLECTION && route != TemplateRoute.MY_NOVEL_COLLECTION) {
+            return false
+        }
+        if (intent.getBooleanExtra(ceui.lisa.utils.Params.FLAG, false)) {
+            return false
+        }
+        return ceui.pixiv.session.SessionManager.loggedInUid > 0L
+    }
+
+    /** 在 IO 线程判定收藏路由是否应打开本地收藏库。 */
+    @JvmStatic
+    fun resolveBookmarkCollectionOpenLibrary(route: TemplateRoute): Boolean {
+        val contentType = when (route) {
+            TemplateRoute.MY_ILLUST_COLLECTION -> ceui.pixiv.db.mirror.MirrorContentType.ILLUST
+            TemplateRoute.MY_NOVEL_COLLECTION -> ceui.pixiv.db.mirror.MirrorContentType.NOVEL
+            else -> return false
+        }
+        return shouldOpenBookmarkLibrary(contentType)
+    }
+
+    /** 按判定结果在主线程构造对应收藏页，不再触发任何同步 Room 查询。 */
+    @JvmStatic
+    fun createBookmarkCollectionFragment(route: TemplateRoute, openLibrary: Boolean): Fragment {
+        return when (route) {
+            TemplateRoute.MY_ILLUST_COLLECTION -> {
+                if (openLibrary) {
+                    ceui.pixiv.ui.library.BookmarkLibraryFragment.newInstance()
+                } else {
+                    trackOwnBookmarkShelfVisit(ceui.pixiv.db.mirror.MirrorContentType.ILLUST)
+                    FragmentCollection.newInstance(0)
+                }
+            }
+            TemplateRoute.MY_NOVEL_COLLECTION -> {
+                if (openLibrary) {
+                    ceui.pixiv.ui.library.NovelBookmarkLibraryFragment.newInstance()
+                } else {
+                    trackOwnBookmarkShelfVisit(ceui.pixiv.db.mirror.MirrorContentType.NOVEL)
+                    FragmentCollection.newInstance(1)
+                }
+            }
+            else -> throw IllegalArgumentException("Not a bookmark collection route: $route")
+        }
+    }
 }
 
 /**

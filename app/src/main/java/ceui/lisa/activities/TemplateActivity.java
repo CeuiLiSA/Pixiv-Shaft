@@ -16,6 +16,7 @@ import java.util.Set;
 
 import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
+import ceui.lisa.core.JavaAsync;
 import ceui.lisa.databinding.ActivityFragmentBinding;
 import ceui.pixiv.analytics.AnalyticsScreen;
 import ceui.pixiv.analytics.ScreenTrackerKt;
@@ -178,6 +179,9 @@ public class TemplateActivity extends BaseActivity<ActivityFragmentBinding>
         Fragment fragment = fragmentManager.findFragmentById(R.id.fragment_container);
 
         if (fragment == null) {
+            if (tryResolveAsyncRoute(fragmentManager)) {
+                return;
+            }
             fragment = createNewFragment();
             if (fragment != null) {
                 fragmentManager.beginTransaction()
@@ -186,6 +190,52 @@ public class TemplateActivity extends BaseActivity<ActivityFragmentBinding>
             }
         }
         childFragment = fragment;
+    }
+
+    /**
+     * 收藏入口需要在 IO 线程查库决定进本地收藏库还是老列表，避免 Room Migration 持锁时在
+     * {@code onCreate} 主线程上 ANR。子类（如 {@code MuzeiSettingsActivity}）覆写了
+     * {@link #createNewFragment()}，不走此分支。
+     */
+    private boolean tryResolveAsyncRoute(@NonNull FragmentManager fragmentManager) {
+        if (getClass() != TemplateActivity.class || TextUtils.isEmpty(dataType)) {
+            return false;
+        }
+        TemplateRoute route = TemplateRoute.fromKey(dataType);
+        if (route == null || !DiscoverRankPolicy.isAvailable(route)) {
+            return false;
+        }
+        if (!TemplateRouteFactory.needsAsyncBookmarkResolution(route, getIntent())) {
+            return false;
+        }
+        JavaAsync.run(
+                this,
+                () -> TemplateRouteFactory.resolveBookmarkCollectionOpenLibrary(route),
+                openLibrary -> attachResolvedBookmarkFragment(fragmentManager, route, Boolean.TRUE.equals(openLibrary)),
+                error -> {
+                    Timber.w(error, "Async bookmark route resolution failed, falling back to classic");
+                    attachResolvedBookmarkFragment(fragmentManager, route, false);
+                }
+        );
+        return true;
+    }
+
+    private void attachResolvedBookmarkFragment(
+            @NonNull FragmentManager fragmentManager,
+            @NonNull TemplateRoute route,
+            boolean openLibrary
+    ) {
+        if (isFinishing() || isDestroyed() || fragmentManager.isDestroyed()) {
+            return;
+        }
+        if (fragmentManager.findFragmentById(R.id.fragment_container) != null) {
+            return;
+        }
+        Fragment resolved = TemplateRouteFactory.createBookmarkCollectionFragment(route, openLibrary);
+        fragmentManager.beginTransaction()
+                .add(R.id.fragment_container, resolved)
+                .commitAllowingStateLoss();
+        childFragment = resolved;
     }
 
     @Override
