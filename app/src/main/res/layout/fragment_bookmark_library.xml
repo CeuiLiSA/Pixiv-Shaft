@@ -46,6 +46,7 @@
                 android:background="?attr/shaftToolbarBackground"
                 android:elevation="@dimen/six_dp"
                 android:theme="?attr/shaftAppBarOverlay"
+                app:contentInsetStartWithNavigation="0dp"
                 app:layout_scrollFlags="scroll|enterAlways"
                 app:navigationIcon="@drawable/ic_toolbar_back_24"
                 app:popupTheme="@style/AppTheme.PopupOverlay"
@@ -61,6 +62,9 @@
 
                   MD3-E connected segmented button：半透明白轨道 + 纯白实底选中段。压在主题色 toolbar
                   上，10 套主题色都读得出（配色理由见两个 drawable 的注释）。
+
+                  各段 wrap_content + weight=1：放得下时按自身宽度，放不下时平摊压缩。不能去掉 weight，
+                  否则窄屏上前一段先占满、缺口全落在最后一段，文字会被挤成两行（#1481）。
                 -->
                 <LinearLayout
                     android:id="@+id/shelf_switch"
@@ -68,6 +72,8 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
                     android:background="@drawable/bg_toolbar_segment_track"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="3dp">
 
@@ -75,11 +81,14 @@
                         android:id="@+id/shelf_all"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:background="@drawable/bg_toolbar_segment_option"
+                        android:ellipsize="middle"
                         android:gravity="center"
                         android:minWidth="68dp"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="7dp"
+                        android:singleLine="true"
                         android:text="@string/following_shelf_all"
                         android:textColor="@color/toolbar_segment_text"
                         android:textSize="13sp"
@@ -89,11 +98,14 @@
                         android:id="@+id/shelf_public"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:background="@drawable/bg_toolbar_segment_option"
+                        android:ellipsize="middle"
                         android:gravity="center"
                         android:minWidth="104dp"
-                        android:paddingHorizontal="16dp"
+                        android:paddingHorizontal="10dp"
                         android:paddingVertical="7dp"
+                        android:singleLine="true"
                         android:text="@string/public_like_illust"
                         android:textColor="@color/toolbar_segment_text"
                         android:textSize="13sp" />
@@ -102,11 +114,14 @@
                         android:id="@+id/shelf_private"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:background="@drawable/bg_toolbar_segment_option"
+                        android:ellipsize="middle"
                         android:gravity="center"
                         android:minWidth="104dp"
-                        android:paddingHorizontal="16dp"
+                        android:paddingHorizontal="10dp"
                         android:paddingVertical="7dp"
+                        android:singleLine="true"
                         android:text="@string/private_like_illust"
                         android:textColor="@color/toolbar_segment_text"
                         android:textSize="13sp" />

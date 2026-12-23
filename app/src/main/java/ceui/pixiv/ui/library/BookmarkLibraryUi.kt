@@ -460,6 +460,8 @@ internal class BookmarkLibraryUi(
             val compactPadH = DensityUtil.dp2px(12f)
             val padV = DensityUtil.dp2px(7f)
             listOf(binding.shelfAll, binding.shelfPublic, binding.shelfPrivate).forEach { tab ->
+                // android:minWidth 同时写了 View 与 TextView 两份最小宽度，只改 TextView 那份不生效
+                tab.minimumWidth = compactMinW
                 tab.minWidth = compactMinW
                 tab.setPadding(compactPadH, padV, compactPadH, padV)
             }
