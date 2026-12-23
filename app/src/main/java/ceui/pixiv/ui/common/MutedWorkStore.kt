@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.common
 
+import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import ceui.lisa.activities.Shaft
@@ -98,8 +99,25 @@ open class MutedWorkStore(
         revisionLiveData.postValue(revisionCounter.incrementAndGet())
     }
 
+    /** 串行化后台读库；主线程绝不获取此锁，避免被冷启动 Room 迁移连坐到 ANR。 */
+    private val loadLock = Any()
+
+    /** 只包微秒级纯内存状态切换（mutedIds / localOverrides / loaded / loadEpoch），绝不做 IO。 */
+    private val stateLock = Any()
+
+    /** 首次异步读库落地前主线程提交的局部覆盖，避免迟到的读库快照盖掉用户刚点的屏蔽/取消。 */
+    private val localOverrides = HashMap<Long, Boolean>()
+
+    private var loadEpoch = 0
+
+    /** 主线程在首次异步读库落地前是否读过未就绪名单；只有读过时，后台读库落地才需要补发一次 revision。 */
+    private var observedBeforeLoad = false
+
     @Volatile
     private var loaded = false
+
+    @Volatile
+    private var loadScheduled = false
 
     /** 老 MMKV 名单是否已经排过迁移（进程级一次性，见 [scheduleLegacyMigration]）。 */
     @Volatile
@@ -107,30 +125,70 @@ open class MutedWorkStore(
 
     private fun dao(): SearchDao = AppDatabase.getAppDatabase(Shaft.getContext()).searchDao()
 
+    private fun isMainThread(): Boolean = Looper.myLooper() == Looper.getMainLooper()
+
+    private fun triggerWarmUpIfNeeded() {
+        val shouldSchedule = synchronized(stateLock) {
+            if (loaded || loadScheduled) {
+                false
+            } else {
+                loadScheduled = true
+                true
+            }
+        }
+        if (shouldSchedule) {
+            io.execute { ensureLoaded() }
+        }
+    }
+
     /**
-     * 首次访问时把整份名单读进内存。
+     * 在后台线程把整份名单读进内存。
      *
-     * 正常路径上这一步由 [MutedWorkStores.warmUp] 在启动时的后台线程跑掉；这里的同步兜底是给
-     * 「预热还没跑完就滑到第一屏」准备的——一次只取 id 列的小查询，好过让首屏漏掉遮罩。
+     * 绝不能在主线程调用：应用升级触发 Room Migration 期间，SQLiteOpenHelper 持有 `ProcessLock`，
+     * 主线程同步查库或等待 `muted-work-store` 线程锁都会直接 ANR。主线程读未就绪名单时只排异步
+     * [triggerWarmUpIfNeeded] 并立即返回当前内存态；后台读库落定并发现有已屏蔽条目时通过
+     * [bumpRevision] 通知列表与发现页就地补绑遮罩。
      *
-     * ⚠️ 这个方法可能跑在**主线程**（bind 热路径），所以临界区里只准放那一次小查询。
-     * 老 MMKV 名单的迁移是成百上千次 insert，绝不能挂在这儿：它排到 [io] 上异步跑
-     *（[scheduleLegacyMigration]），跑完自己 bump 版本号让已绑好的卡补绑。曾经它就在
-     * `load()` 里、且整段被 `synchronized` 圈着，老用户首屏第一次 bind 能卡到 ANR。
-     *
-     * 读库失败也照样置 [loaded]：DB 都坏了整个 app 都不工作，不值得让每一次 bind 都去重试一遍。
+     * 读库失败也照样置 [loaded]：DB 都坏了整个 app 都不工作，不值得反复重试。
      * 但这一趟**不能**接着去迁移：[migrateLegacyMmkv] 拿内存名单当「哪些行已经有完整 JSON 了」
      * 的判据，读失败时它是空的，迁移就会把库里每一条完整记录 REPLACE 成 id 壳。
      */
     private fun ensureLoaded() {
         if (loaded) return
-        val loadedOk: Boolean
-        synchronized(this) {
+        var loadedOk = false
+        var shouldNotify = false
+        synchronized(loadLock) {
             if (loaded) return
-            loadedOk = runCatching {
-                dao().getMutedWorkIds(muteType).forEach { mutedIds.add(it) }
-            }.onFailure { Timber.w(it, "MutedWorkStore($muteType) load failed") }.isSuccess
-            loaded = true
+            val epoch = synchronized(stateLock) {
+                if (loaded) return
+                loadEpoch
+            }
+            val fromDb = runCatching {
+                dao().getMutedWorkIds(muteType)
+            }.onFailure { Timber.w(it, "MutedWorkStore($muteType) load failed") }.getOrNull()
+            synchronized(stateLock) {
+                if (loaded || epoch != loadEpoch) return
+                var addedAny = false
+                if (fromDb != null) {
+                    loadedOk = true
+                    for (id in fromDb) {
+                        if (!localOverrides.containsKey(id) && mutedIds.add(id)) {
+                            addedAny = true
+                        }
+                    }
+                    for ((id, muted) in localOverrides) {
+                        if (muted) mutedIds.add(id) else mutedIds.remove(id)
+                    }
+                    localOverrides.clear()
+                }
+                shouldNotify = addedAny && observedBeforeLoad
+                observedBeforeLoad = false
+                loaded = true
+                loadScheduled = false
+            }
+        }
+        if (shouldNotify) {
+            bumpRevision()
         }
         if (loadedOk) {
             scheduleLegacyMigration()
@@ -140,12 +198,11 @@ open class MutedWorkStore(
     /**
      * 把老 MMKV 名单的迁移排到 [io] 上，每个进程只排一次。
      *
-     * 排队而不是就地跑：调用方是 [ensureLoaded]，它可能在主线程的 bind 里。排进 [io] 还顺带
-     * 与其他落库写共用一条时间线，不会和排队中的 insert/delete 抢顺序。
+     * 排队而不是就地跑，顺带与其他落库写共用一条时间线，不会和排队中的 insert/delete 抢顺序。
      */
     private fun scheduleLegacyMigration() {
         if (legacyMigrationScheduled) return
-        synchronized(this) {
+        synchronized(stateLock) {
             if (legacyMigrationScheduled) return
             legacyMigrationScheduled = true
         }
@@ -195,7 +252,28 @@ open class MutedWorkStore(
     /** 在不在屏蔽名单里 = 这一刻该不该打码。renderer、菜单标签、老列表过滤一律读这个。 */
     fun isMuted(workId: Long): Boolean {
         if (workId <= 0L) return false
-        ensureLoaded()
+        if (!loaded) {
+            if (isMainThread()) {
+                val shouldSchedule = synchronized(stateLock) {
+                    if (loaded) {
+                        false
+                    } else {
+                        observedBeforeLoad = true
+                        if (loadScheduled) {
+                            false
+                        } else {
+                            loadScheduled = true
+                            true
+                        }
+                    }
+                }
+                if (shouldSchedule) {
+                    io.execute { ensureLoaded() }
+                }
+            } else {
+                ensureLoaded()
+            }
+        }
         return mutedIds.contains(workId)
     }
 
@@ -217,8 +295,23 @@ open class MutedWorkStore(
      */
     fun setMuted(workId: Long, muted: Boolean, payload: () -> Any? = { null }): Boolean {
         if (workId <= 0L) return false
-        ensureLoaded()
-        val changed = if (muted) mutedIds.add(workId) else mutedIds.remove(workId)
+        if (!loaded && !isMainThread()) {
+            ensureLoaded()
+        }
+        val changed: Boolean
+        val needWarmUp: Boolean
+        synchronized(stateLock) {
+            if (!loaded) {
+                localOverrides[workId] = muted
+                needWarmUp = true
+            } else {
+                needWarmUp = false
+            }
+            changed = if (muted) mutedIds.add(workId) else mutedIds.remove(workId)
+        }
+        if (needWarmUp) {
+            triggerWarmUpIfNeeded()
+        }
         if (changed) {
             bumpRevision()
         }
@@ -252,8 +345,12 @@ open class MutedWorkStore(
 
     /** 整份名单作废，下次访问重读（备份恢复 / 屏蔽记录导入这类绕过本类的批量写入之后调）。 */
     fun invalidate() {
-        synchronized(this) {
+        synchronized(stateLock) {
+            loadEpoch++
+            observedBeforeLoad = false
             loaded = false
+            loadScheduled = false
+            localOverrides.clear()
             mutedIds.clear()
         }
         bumpRevision()
@@ -269,8 +366,23 @@ open class MutedWorkStore(
      */
     fun markInMemory(workId: Long, muted: Boolean) {
         if (workId <= 0L) return
-        ensureLoaded()
-        val changed = if (muted) mutedIds.add(workId) else mutedIds.remove(workId)
+        if (!loaded && !isMainThread()) {
+            ensureLoaded()
+        }
+        val changed: Boolean
+        val needWarmUp: Boolean
+        synchronized(stateLock) {
+            if (!loaded) {
+                localOverrides[workId] = muted
+                needWarmUp = true
+            } else {
+                needWarmUp = false
+            }
+            changed = if (muted) mutedIds.add(workId) else mutedIds.remove(workId)
+        }
+        if (needWarmUp) {
+            triggerWarmUpIfNeeded()
+        }
         if (changed) bumpRevision()
     }
 
@@ -278,11 +390,10 @@ open class MutedWorkStore(
      * 把名单读进内存，排到 [io] 上跑。
      *
      * 排队而不是新起线程有两个好处：与落库写共用一条时间线（不会和排队中的 insert 打架），
-     * 且 [invalidate] 之后能立刻补一次预热——否则重读会拖到下一次 bind，在**主线程**上查库
-     * （Room 开了 allowMainThreadQueries，不会抛，只会在滚动中卡一下；刚导入几千条时尤其明显）。
+     * 且 [invalidate] 之后能立刻补一次预热——否则重读会拖到下一次访问。
      */
     internal fun warmUp() {
-        io.execute { ensureLoaded() }
+        triggerWarmUpIfNeeded()
     }
 
     private fun jsonOf(payload: () -> Any?, id: Long): String {
