@@ -19,6 +19,7 @@ import ceui.lisa.transformer.BoundedCenterInsideDownsampleStrategy
 import ceui.lisa.utils.Settings
 import ceui.lisa.view.DynamicHeightImageView
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.config.RemoteAppConfigPlanTest
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.RequestBuilder
@@ -26,6 +27,8 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.bumptech.glide.load.resource.bitmap.Downsampler
 import com.bumptech.glide.request.Request
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -46,7 +49,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35], application = IllustAdapterDownsampleTest.TestApplication::class)
+@Config(
+    sdk = [24, 35],
+    application = IllustAdapterDownsampleTest.TestApplication::class,
+    shadows = [RemoteAppConfigPlanTest.MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"],
+)
 class IllustAdapterDownsampleTest {
     class TestApplication : Shaft() {
         private val client by lazy { OkHttpClient() }
@@ -60,6 +68,7 @@ class IllustAdapterDownsampleTest {
 
     @Before
     fun setUp() {
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
         val app = RuntimeEnvironment.getApplication()
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
@@ -75,6 +84,7 @@ class IllustAdapterDownsampleTest {
         adapters.forEach { it.release() }
         host.finish()
         Glide.tearDown()
+        RemoteAppConfigPlanTest.MemoryMMKV.values.clear()
     }
 
     @Test
@@ -252,6 +262,67 @@ class IllustAdapterDownsampleTest {
             assertEquals(View.VISIBLE, largeHolder.baseBind.reload.visibility)
         } finally {
             panoramaBitmap.recycle()
+        }
+    }
+
+    @Test
+    fun `renderOverlay decodes original image bounds off main thread and ignores released adapter`() {
+        val work = Illust(id = 5566L, type = "illust", page_count = 2, width = 100, height = 100)
+        val adapter = createAdapter(work)
+        val holder = bindPage(adapter)
+        val guardUrl = "https://img.test/p1-orig.png"
+        holder.baseBind.illust.setTag(R.id.tag_image_url, guardUrl)
+
+        val pngFile = File.createTempFile("illust_bounds_", ".png", RuntimeEnvironment.getApplication().cacheDir)
+        val bmp = Bitmap.createBitmap(200, 400, Bitmap.Config.ARGB_8888)
+        try {
+            FileOutputStream(pngFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val sizedPages = ReflectionHelpers.getField<MutableSet<Int>>(adapter, "overlaySizedPages")
+            val pageRatio = ReflectionHelpers.getField<MutableMap<Int, Float>>(adapter, "pageRatio")
+
+            ReflectionHelpers.callInstanceMethod<Void>(
+                adapter,
+                "renderOverlay",
+                ReflectionHelpers.ClassParameter.from(ViewHolder::class.java, holder),
+                ReflectionHelpers.ClassParameter.from(File::class.java, pngFile),
+                ReflectionHelpers.ClassParameter.from(String::class.java, guardUrl),
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 0),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            )
+
+            // Synchronous return before main looper drains: bounds decode is dispatched off-main.
+            assertFalse("overlay bounds decode must run asynchronously off main thread", sizedPages.contains(0))
+
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!sizedPages.contains(0)) {
+                check(System.nanoTime() < deadline) { "Timed out waiting for async bounds decode" }
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals(2.0f, pageRatio[0] ?: 0f, 0.01f)
+
+            // Releasing adapter before async callback runs must be a safe no-op.
+            val releasedAdapter = createAdapter(work)
+            val releasedHolder = bindPage(releasedAdapter)
+            releasedHolder.baseBind.illust.setTag(R.id.tag_image_url, guardUrl)
+            ReflectionHelpers.callInstanceMethod<Void>(
+                releasedAdapter,
+                "renderOverlay",
+                ReflectionHelpers.ClassParameter.from(ViewHolder::class.java, releasedHolder),
+                ReflectionHelpers.ClassParameter.from(File::class.java, pngFile),
+                ReflectionHelpers.ClassParameter.from(String::class.java, guardUrl),
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 0),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            )
+            releasedAdapter.release()
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(
+                ReflectionHelpers.getField<MutableSet<Int>>(releasedAdapter, "overlaySizedPages").contains(0),
+            )
+        } finally {
+            bmp.recycle()
+            pngFile.delete()
         }
     }
 

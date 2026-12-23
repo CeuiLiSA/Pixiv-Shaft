@@ -1270,17 +1270,32 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (position == 0 && Shaft.sSettings.isShowOriginalPreviewImage()) {
             ZoomImagePreloader.warm(mContext, file);
         }
-        String shortUrl = guardUrl.substring(guardUrl.lastIndexOf('/') + 1);
-        // 真正贴图前:首次为该页拿原图真尺寸(bounds-only 解码,不分配像素、只读文件头,几乎零开销),
-        // 先把展示盒 ratio 同步到原图真比(比 metadata / 网页 ajax 更准;setHeightRatio 内部判等,未变不 relayout),
-        // 再淡入原图 → 顶层 illust_hd 与底层 illust 同盒同比,crossfade 盖上时零 letterbox、零跳。
-        // 原图落盘后尺寸不变 → 每页只读一次,避免 sticky LiveData 每次 rebind 都在主线程重读文件头。
-        if (overlaySizedPages.add(position)) {
-            int[] bounds = readImageBounds(file);
-            if (bounds != null) {
-                applyPixelSize(holder, position, bounds[0], bounds[1]);
-            }
+        // 真正贴图前:首次为该页拿原图真尺寸(bounds-only 解码),把展示盒 ratio 同步到原图真比。
+        // 磁盘读取与 Skia PNG/JPEG 头解析必须在后台线程完成（异常大/畸形 PNG 的 decodeBounds
+        // 会在主线程触发 png_push_save_buffer 阻塞 ANR）；已校准过的页直接走主线程贴图。
+        if (overlaySizedPages.contains(position)) {
+            startOverlayGlide(holder, file, guardUrl, position, playOriginalHaptic);
+            return;
         }
+        final RecyIllustDetailBinding targetBinding = holder.baseBind;
+        LOCAL_SCAN_EXECUTOR.execute(() -> {
+            if (released) return;
+            int[] bounds = readImageBounds(file);
+            mainHandler.post(() -> {
+                if (released || boundBindings.get(position) != targetBinding) return;
+                if (mFragment != null && !mFragment.isAdded()) return;
+                if (mActivity != null && (mActivity.isFinishing() || mActivity.isDestroyed())) return;
+                if (!guardUrl.equals(targetBinding.illust.getTag(R.id.tag_image_url))) return;
+                if (overlaySizedPages.add(position) && bounds != null) {
+                    applyPixelSize(holder, position, bounds[0], bounds[1]);
+                }
+                startOverlayGlide(holder, file, guardUrl, position, playOriginalHaptic);
+            });
+        });
+    }
+
+    private void startOverlayGlide(ViewHolder<RecyIllustDetailBinding> holder, File file, String guardUrl, int position, boolean playOriginalHaptic) {
+        String shortUrl = guardUrl.substring(guardUrl.lastIndexOf('/') + 1);
         // 关键:若尚未显示原图，先置 INVISIBLE(不是 GONE)。GONE 视图不参与 measure/layout,尺寸为 0,Glide 的 ViewTarget
         // 拿不到尺寸会一直等、onResourceReady 永不触发;INVISIBLE 照常布局(拿得到 illust 的尺寸)、只是不绘制,
         // 底层 large 依旧透出来。就绪后再置 VISIBLE 淡入盖上。若原图已在显示，严禁先置 INVISIBLE 露底闪烁，且不再重播 crossFade。
@@ -1363,13 +1378,32 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (released || snapshotId != null) return;
         // 全景页本就走原图路径,bonus 覆盖只会重复解一次大位图。
         if (wantsOriginal(position)) return;
-        // 首次为该页拿原图真尺寸，校准展示盒；与 renderOverlay 同一套去重。
-        if (overlaySizedPages.add(position)) {
-            int[] bounds = readImageBounds(file);
-            if (bounds != null) {
-                applyPixelSize(holder, position, bounds[0], bounds[1]);
-            }
+        // 首次为该页在后台线程拿原图真尺寸，校准展示盒；与 renderOverlay 同一套去重，避免主线程解码阻塞。
+        if (overlaySizedPages.contains(position)) {
+            startCachedOriginalOverlayGlide(holder, file, guardUrl, position, onFailure);
+            return;
         }
+        final RecyIllustDetailBinding targetBinding = holder.baseBind;
+        LOCAL_SCAN_EXECUTOR.execute(() -> {
+            if (released) return;
+            int[] bounds = readImageBounds(file);
+            mainHandler.post(() -> {
+                if (released || snapshotId != null || wantsOriginal(position)) return;
+                if (boundBindings.get(position) != targetBinding) return;
+                if (localPageUris.containsKey(position)) return;
+                if (mFragment != null && !mFragment.isAdded()) return;
+                if (mActivity != null && (mActivity.isFinishing() || mActivity.isDestroyed())) return;
+                if (!guardUrl.equals(targetBinding.illust.getTag(R.id.tag_image_url))) return;
+                if (overlaySizedPages.add(position) && bounds != null) {
+                    applyPixelSize(holder, position, bounds[0], bounds[1]);
+                }
+                startCachedOriginalOverlayGlide(holder, file, guardUrl, position, onFailure);
+            });
+        });
+    }
+
+    private void startCachedOriginalOverlayGlide(ViewHolder<RecyIllustDetailBinding> holder, File file,
+                                                 String guardUrl, int position, @Nullable Runnable onFailure) {
         boolean alreadyShowing = holder.baseBind.illustHd.getVisibility() == View.VISIBLE && holder.baseBind.illustHd.getDrawable() != null;
         if (!alreadyShowing) {
             holder.baseBind.illustHd.setVisibility(View.INVISIBLE);
