@@ -95,6 +95,17 @@ public class Manager {
         }
     });
     /**
+     * 专用于 {@code illust_downloading_table} 持久化的单线程队列。
+     * 保证 {@link #safeAdd} / {@link #addTasks} / {@link #complete} / {@link #clearOne} /
+     * {@link #clearAll} 全部离主线程且按 FIFO 顺序落库，避免主线程 {@code deleteAllDownloading}
+     * 在 SQLite 写事务/incrVacuum 上触发 ANR，也避免并发 insert/delete 乱序复活已删任务。
+     */
+    private static final ExecutorService DB_IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "shaft-dl-db");
+        t.setDaemon(true);
+        return t;
+    });
+    /**
      * 主线程投递（替代 {@code AndroidSchedulers.mainThread().scheduleDirect}）。永远 post、
      * 从不同步执行——哪怕当前已在主线程——保持 Rx 的排队语义（多处逻辑依赖"content.remove
      * 先入队、广播第二个 Runnable"这种 FIFO 顺序）。
@@ -441,7 +452,7 @@ public class Manager {
         content.add(item);
         if (restoreLiveUrls != null) restoreLiveUrls.add(item.getUrl());
         final DownloadItem toPersist = item;
-        IO.execute(() -> {
+        DB_IO.execute(() -> {
             try {
                 persistDownloading(toPersist);
             } catch (Throwable t) {
@@ -475,12 +486,19 @@ public class Manager {
             item.setState(DownloadItem.DownloadState.SUCCESS);
             setCallback(uuid, null);
 
-            // Gson + DB 操作（IO 安全）
-            DownloadingEntity entity = new DownloadingEntity();
-            entity.setFileName(item.getName());
-            entity.setUuid(item.getUuid());
-            entity.setTaskGson(Shaft.sGson.toJson(item));
-            AppDatabase.getAppDatabase(mContext).downloadDao().deleteDownloading(entity);
+            final String fileName = item.getName() != null ? item.getName() : "";
+            final String itemUuid = item.getUuid();
+            final Context dbCtx = mContext;
+            DB_IO.execute(() -> {
+                try {
+                    DownloadingEntity entity = new DownloadingEntity();
+                    entity.setFileName(fileName);
+                    entity.setUuid(itemUuid);
+                    AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteDownloading(entity);
+                } catch (Throwable t) {
+                    Common.showLog("complete deleteDownloading failed: " + t.getMessage());
+                }
+            });
         } else {
             item.setNonius(0);
             item.setState(DownloadItem.DownloadState.FAILED);
@@ -526,15 +544,18 @@ public class Manager {
                     }
                 }
             }
-            // 崩溃恢复记录:落后于 content 一小段时间。这段窗口里进程被杀会丢掉「续传」记录
-            // (下次冷启少恢复几条)，与 safeAdd 把持久化丢后台是同一个取舍——远比让主线程
-            // 陪着整批 IO 一起卡划算。
-            for (DownloadItem item : accepted) {
-                try {
-                    persistDownloading(item);
-                } catch (Throwable t) {
-                    Common.showLog("addTasks persistDownloading failed: " + t.getMessage());
-                }
+            // 崩溃恢复记录:排进单线程 DB_IO 与 clearOne/clearAll 串行落盘，不与删除乱序，
+            // 也不阻塞主线程或后续入队。
+            if (!accepted.isEmpty()) {
+                DB_IO.execute(() -> {
+                    for (DownloadItem item : accepted) {
+                        try {
+                            persistDownloading(item);
+                        } catch (Throwable t) {
+                            Common.showLog("addTasks persistDownloading failed: " + t.getMessage());
+                        }
+                    }
+                });
             }
             long totalMs = (System.nanoTime() - t0) / 1_000_000;
             Common.showLog("[PERF] addTasks total=" + list.size()
@@ -841,13 +862,20 @@ public class Manager {
 
     public void clearAll() {
         stopAll();
-        AppDatabase.getAppDatabase(mContext).downloadDao().deleteAllDownloading();
         synchronized (this) {
             restoreGeneration++;
             restoreLiveUrls = null;
             content.clear();
         }
         ManagerReactive.invalidate();
+        final Context dbCtx = mContext;
+        DB_IO.execute(() -> {
+            try {
+                AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteAllDownloading();
+            } catch (Throwable t) {
+                Common.showLog("clearAll deleteAllDownloading failed: " + t.getMessage());
+            }
+        });
     }
 
     public void clearOne(String uuid) {
@@ -865,12 +893,20 @@ public class Manager {
             content.remove(found);
             downloadItem = found;
         }
-        DownloadingEntity entity = new DownloadingEntity();
-        entity.setFileName(downloadItem.getName());
-        entity.setUuid(downloadItem.getUuid());
-        entity.setTaskGson(Shaft.sGson.toJson(downloadItem));
-        AppDatabase.getAppDatabase(mContext).downloadDao().deleteDownloading(entity);
         ManagerReactive.invalidate();
+        final String fileName = downloadItem.getName() != null ? downloadItem.getName() : "";
+        final String itemUuid = downloadItem.getUuid();
+        final Context dbCtx = mContext;
+        DB_IO.execute(() -> {
+            try {
+                DownloadingEntity entity = new DownloadingEntity();
+                entity.setFileName(fileName);
+                entity.setUuid(itemUuid);
+                AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteDownloading(entity);
+            } catch (Throwable t) {
+                Common.showLog("clearOne deleteDownloading failed: " + t.getMessage());
+            }
+        });
     }
 
     /**

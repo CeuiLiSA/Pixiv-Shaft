@@ -24,6 +24,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.DownloadItem
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.core.PageData
@@ -200,8 +201,15 @@ class ActiveListV3Fragment : Fragment() {
                     // 跟 QueueListV3Fragment 一致：同步取消 ugoira workers，否则
                     // 用户清完仍有 ugoira 正在跑、跑完还往用户图库写 GIF（违反"全清"）
                     runCatching { queueDownloadManager.cancelOngoingUgoiraWorkers() }
-                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { queueDao.deleteAll() }
+                    val dao = queueDao
+                    JavaAsync.appScope.launch(Dispatchers.IO) {
+                        try {
+                            dao.deleteAll()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            Timber.tag(TAG).w(t, "queueDao.deleteAll failed")
+                        }
                     }
                 }
             }

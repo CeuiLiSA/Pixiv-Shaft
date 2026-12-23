@@ -127,7 +127,62 @@ class ManagerRestoreTest {
             }
         }
         assertTrue(manager.contentSnapshot().isEmpty())
+        awaitCondition { db.downloadDao().getDownloadingHighWaterMark() == 0L }
         assertEquals(0L, db.downloadDao().getDownloadingHighWaterMark())
+    }
+
+    @Test fun `clearOne and clearAll never run Room queries on the main thread`() {
+        val strictDb = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(),
+            AppDatabase::class.java,
+        ).build() // Intentionally no allowMainThreadQueries()
+        val prevSettings = Shaft.sSettings
+        val prevContext = Shaft.getContext()
+        try {
+            Shaft.sGson = gson
+            Shaft.sSettings = Settings().apply { downloadLimitType = 2 }
+            ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", RuntimeEnvironment.getApplication())
+            ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", strictDb)
+
+            val manager = ReflectionHelpers.callConstructor(Manager::class.java)
+            val first = gson.fromJson(record(0).taskGson, DownloadItem::class.java).apply { uuid = "strict-0" }
+            val second = gson.fromJson(record(1).taskGson, DownloadItem::class.java).apply { uuid = "strict-1" }
+            manager.addTask(first)
+            manager.addTask(second)
+
+            val queryCount = {
+                val count = java.util.concurrent.atomic.AtomicInteger(-1)
+                val latch = CountDownLatch(1)
+                Thread {
+                    try {
+                        strictDb.openHelper.readableDatabase
+                            .query("SELECT COUNT(*) FROM illust_downloading_table").use { c ->
+                                if (c.moveToFirst()) count.set(c.getInt(0))
+                            }
+                    } finally {
+                        latch.countDown()
+                    }
+                }.start()
+                assertTrue(latch.await(5, TimeUnit.SECONDS))
+                count.get()
+            }
+
+            awaitCondition { queryCount() == 2 }
+
+            // Must succeed on the main thread without triggering Room's main-thread exception.
+            manager.clearOne(first.uuid)
+            assertEquals(listOf("strict-1"), manager.contentSnapshot().map { it.uuid })
+            awaitCondition { queryCount() == 1 }
+
+            manager.clearAll()
+            assertTrue(manager.contentSnapshot().isEmpty())
+            awaitCondition { queryCount() == 0 }
+        } finally {
+            AppDatabase.destroyInstance()
+            strictDb.close()
+            Shaft.sSettings = prevSettings
+            ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", prevContext)
+        }
     }
 
     /** 带 state / paused 的记录，用来验证冷启动恢复后的状态归一。 */
