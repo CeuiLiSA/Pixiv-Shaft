@@ -6,6 +6,7 @@ import ceui.loxia.User
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.config.RemoteAppConfig
+import ceui.pixiv.session.SessionManager
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -69,10 +70,14 @@ class WorkHarvester internal constructor(
     private val elapsedRealtimeMs: () -> Long,
     private val gsonProvider: () -> Gson,
     private val maxChunkUncompressedBytes: Int = MAX_CHUNK_UNCOMPRESSED_BYTES,
+    private val loggedInUidProvider: () -> Long = { 0L },
 ) {
 
     @Inject
-    constructor(remoteAppConfig: RemoteAppConfig) : this(
+    constructor(
+        remoteAppConfig: RemoteAppConfig,
+        sessionManager: SessionManager,
+    ) : this(
         configProvider = { remoteAppConfig.workHarvestConfig },
         onServerDisabled = { remoteAppConfig.markWorkHarvestDisabled() },
         transport = DefaultWorkHarvestTransport,
@@ -81,6 +86,13 @@ class WorkHarvester internal constructor(
         hmacSigner = { ShaftHmac.signHex(it) },
         elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
         gsonProvider = { defaultGson },
+        loggedInUidProvider = {
+            try {
+                sessionManager.loggedInUid
+            } catch (_: Throwable) {
+                0L
+            }
+        },
     )
 
     companion object {
@@ -238,6 +250,15 @@ class WorkHarvester internal constructor(
             return obj
         }
 
+        private val PUBLICITY_DEMOGRAPHIC_KEYS = setOf(
+            "gender",
+            "region",
+            "job",
+            "birth_year",
+            "birth_day",
+        )
+        private val NUMERIC_CODE_REGEX = Regex("^\\d+$")
+
         private fun sanitizeProfileByPublicity(detailObj: JsonObject) {
             val profileElem = detailObj.get("profile")
             if (profileElem == null || !profileElem.isJsonObject) return
@@ -267,6 +288,18 @@ class WorkHarvester internal constructor(
             val pawooElem = pub?.get("pawoo")
             if (pawooElem != null && pawooElem.isJsonPrimitive && pawooElem.asJsonPrimitive.isBoolean && !pawooElem.asBoolean) {
                 profile.remove("pawoo_url")
+            }
+            // Pixiv /v2/user/detail only returns numeric publicity codes ("0"/"1"/"2") for the
+            // logged-in user's own profile settings; strip them so personal privacy toggles are
+            // never uploaded even if a self-profile response slips through.
+            if (pub != null) {
+                for (key in PUBLICITY_DEMOGRAPHIC_KEYS) {
+                    val elem = pub.get(key) ?: continue
+                    val raw = if (elem.isJsonPrimitive) elem.asJsonPrimitive.asString.trim() else ""
+                    if (NUMERIC_CODE_REGEX.matches(raw)) {
+                        pub.remove(key)
+                    }
+                }
             }
         }
 
@@ -436,6 +469,8 @@ class WorkHarvester internal constructor(
     /** Fast non-blocking hook called when a full public Pixiv `user/detail` response is decoded. */
     fun observeUserDetail(snapshot: UserDetailSnapshot?) {
         if (snapshot == null || !canAcceptNow()) return
+        val selfUid = loggedInUidProvider()
+        if (selfUid > 0L && snapshot.id == selfUid) return
         val cfg = configProvider()
         if (!cfg.enabled) return
         if (!isEligibleUserDetail(snapshot)) return

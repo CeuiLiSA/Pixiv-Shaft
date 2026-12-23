@@ -1132,4 +1132,117 @@ class WorkHarvesterTest {
         assertEquals(1, seenStore.forcePersistCalls)
         assertTrue(seenStore.contains(WorkHarvester.packKey(WorkHarvester.KIND_ILLUST, 13L)))
     }
+
+    @Test
+    fun `sanitizeToJsonObject strips Pixiv v2 numeric self profile_publicity codes and demographics`() {
+        val snapshot = WorkHarvester.UserDetailSnapshot(
+            id = 20802014L,
+            user = sampleUser(20802014L),
+            profile = Profile(
+                gender = "male",
+                region = "Tokyo",
+                address_id = 13,
+                country_code = "JP",
+                birth = "1998-03-14",
+                birth_year = 1998,
+                birth_day = "03-14",
+                job = "Engineer",
+                job_id = 7,
+                total_illusts = 12,
+                twitter_url = "https://twitter.com/artist",
+            ),
+            profile_publicity = ceui.pixiv.api.model.ProfilePublicity(
+                gender = "0",
+                region = "2",
+                birth_year = "2",
+                birth_day = "0",
+                job = "1",
+                pawoo = false,
+            ),
+        )
+        val sanitized = WorkHarvester.sanitizeToJsonObject(gson, WorkHarvester.KIND_USER_DETAIL, snapshot)
+        assertNotNull(sanitized)
+        val profile = sanitized!!.getAsJsonObject("profile")
+        assertEquals(12, profile.get("total_illusts").asInt)
+        assertEquals("https://twitter.com/artist", profile.get("twitter_url").asString)
+        assertFalse(profile.has("gender"))
+        assertFalse(profile.has("region"))
+        assertFalse(profile.has("address_id"))
+        assertFalse(profile.has("country_code"))
+        assertFalse(profile.has("birth"))
+        assertFalse(profile.has("birth_year"))
+        assertFalse(profile.has("birth_day"))
+        assertFalse(profile.has("job"))
+        assertFalse(profile.has("job_id"))
+
+        val pub = sanitized.getAsJsonObject("profile_publicity")
+        assertFalse(pub.has("gender"))
+        assertFalse(pub.has("region"))
+        assertFalse(pub.has("birth_year"))
+        assertFalse(pub.has("birth_day"))
+        assertFalse(pub.has("job"))
+        assertEquals(false, pub.get("pawoo").asBoolean)
+    }
+
+    @Test
+    fun `observeUserDetail skips logged-in user self profile while keeping other artists`() = runBlocking {
+        val seenStore = MemorySeenStore()
+        val probedUserDetails = mutableListOf<Long>()
+        val cfg = WorkHarvestConfig(enabled = true, probeBatchSize = 10, ingestBatchSize = 50)
+        var configReads = 0
+        val transport = object : WorkHarvestTransport {
+            override suspend fun probe(request: WorkHarvestProbeReq): Response<WorkHarvestProbeResp> {
+                probedUserDetails.addAll(request.user_detail)
+                return Response.success(
+                    WorkHarvestProbeResp(ok = true, want = WorkHarvestWant()),
+                )
+            }
+
+            override suspend fun ingest(
+                contentEncoding: String,
+                bodySha256: String,
+                signature: String,
+                body: RequestBody,
+            ): Response<WorkHarvestIngestResp> = error("no ingest expected")
+        }
+        val harvester = WorkHarvester(
+            configProvider = {
+                configReads++
+                cfg
+            },
+            onServerDisabled = {},
+            transport = transport,
+            seenStore = seenStore,
+            hmacConfigured = { true },
+            hmacSigner = { "sig" },
+            elapsedRealtimeMs = { 1_000L },
+            gsonProvider = { gson },
+            loggedInUidProvider = { 31660292L },
+        )
+        harvester.start()
+
+        val selfSnapshot = WorkHarvester.UserDetailSnapshot(
+            id = 31660292L,
+            user = sampleUser(31660292L),
+            profile = Profile(total_illusts = 1),
+        )
+        val artistSnapshot = WorkHarvester.UserDetailSnapshot(
+            id = 1039353L,
+            user = sampleUser(1039353L),
+            profile = Profile(total_illusts = 416),
+        )
+        // Self-profile skip happens synchronously before reading config or scheduling IO enqueue.
+        harvester.observeUserDetail(selfSnapshot)
+        assertEquals(0, configReads)
+
+        harvester.observeUserDetail(artistSnapshot)
+        assertEquals(1, configReads)
+        val deadlineNs = System.nanoTime() + 2_000_000_000L
+        while (probedUserDetails.isEmpty() && System.nanoTime() < deadlineNs) {
+            harvester.flushInternal("test", forcePersist = true)
+            if (probedUserDetails.isEmpty()) kotlinx.coroutines.delay(15)
+        }
+
+        assertEquals(listOf(1039353L), probedUserDetails)
+    }
 }
