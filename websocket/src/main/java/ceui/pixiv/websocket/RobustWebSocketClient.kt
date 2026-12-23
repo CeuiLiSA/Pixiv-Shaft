@@ -674,33 +674,46 @@ class RobustWebSocketClient internal constructor(
         // [lastSentHeaders] so onAuthFailure can be told *exactly* what was
         // rejected, which matters for IToken.refreshTokenSync's failedToken
         // dedup contract.
-        val dynamicHeaders = authProvider?.headers().orEmpty()
-        reconnect.lastSentHeaders = dynamicHeaders
-        val mergedHeaders = if (dynamicHeaders.isEmpty()) {
-            config.headers
-        } else {
-            config.headers + dynamicHeaders
-        }
-
-        // Static config URL by default; auth providers that authenticate on
-        // the upgrade request's query string (e.g. HMAC-signed shaft-api-v2
-        // chat WS) override here to produce a fresh signature per attempt.
-        val effectiveUrl = authProvider?.dynamicUrl() ?: config.url
-        val request = Request.Builder()
-            .url(effectiveUrl)
-            .apply {
-                mergedHeaders.forEach { (k, v) -> addHeader(k, v) }
-                if (config.subProtocols.isNotEmpty()) {
-                    addHeader("Sec-WebSocket-Protocol", config.subProtocols.joinToString(", "))
-                }
+        val socket = try {
+            val dynamicHeaders = authProvider?.headers().orEmpty()
+            reconnect.lastSentHeaders = dynamicHeaders
+            val mergedHeaders = if (dynamicHeaders.isEmpty()) {
+                config.headers
+            } else {
+                config.headers + dynamicHeaders
             }
-            .build()
 
-        // newWebSocket starts the handshake on an OkHttp dispatcher thread
-        // and immediately returns the (not-yet-open) WebSocket handle.
-        // Delegated through [webSocketFactory] so tests can substitute a
-        // fake — production wires this to OkHttpClient::newWebSocket.
-        val socket = webSocketFactory(client, request, listener)
+            // Static config URL by default; auth providers that authenticate on
+            // the upgrade request's query string (e.g. HMAC-signed shaft-api-v2
+            // chat WS) override here to produce a fresh signature per attempt.
+            val effectiveUrl = authProvider?.dynamicUrl() ?: config.url
+            val request = Request.Builder()
+                .url(effectiveUrl)
+                .apply {
+                    mergedHeaders.forEach { (k, v) -> addHeader(k, v) }
+                    if (config.subProtocols.isNotEmpty()) {
+                        addHeader("Sec-WebSocket-Protocol", config.subProtocols.joinToString(", "))
+                    }
+                }
+                .build()
+
+            // newWebSocket starts the handshake on an OkHttp dispatcher thread
+            // and immediately returns the (not-yet-open) WebSocket handle.
+            // Delegated through [webSocketFactory] so tests can substitute a
+            // fake — production wires this to OkHttpClient::newWebSocket.
+            webSocketFactory(client, request, listener)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // Auth provider / request preparation failures (e.g. dynamicUrl()
+            // seeing uid=0 during a logout race before close() runs) must route
+            // through the same failure/backoff path as transport failures
+            // instead of escaping uncaught on the reconnect coroutine.
+            Timber.tag(TAG).w(t, "Connect preparation failed: ${t.message}")
+            _events.tryEmit(WebSocketEvent.Failure(t, responseCode = null))
+            reconnect.scheduleReconnect(FailureContext.Failure(t, httpCode = null))
+            return
+        }
         socketRef.set(socket)
     }
 

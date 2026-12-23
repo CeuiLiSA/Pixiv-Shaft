@@ -1594,4 +1594,65 @@ class RobustWebSocketClientTest {
         }
     }
     }
+
+    // ── 37. dynamicUrl() throwing during connect/reconnect ──────────────────
+
+    @Test
+    fun `dynamicUrl throwing during connect and reconnect enters backoff instead of crashing`() { runBlocking {
+        // First connect succeeds, server drops with 503-style failure on reconnect
+        // while dynamicUrl() throws (simulating logout race where uid becomes 0
+        // before close() cancels the scheduled reconnect coroutine), then succeeds
+        // once credentials become available again.
+        server.enqueueEchoUpgrade()
+
+        var throwCount = 0
+        val flakyAuth = object : WebSocketAuthProvider {
+            override fun headers(): Map<String, String> = emptyMap()
+            override fun dynamicUrl(): String {
+                throwCount += 1
+                if (throwCount <= 2) {
+                    throw IllegalStateException("uid not available yet (user not logged in?)")
+                }
+                return server.url()
+            }
+            override fun onAuthFailure(failedHeaders: Map<String, String>): Boolean = false
+        }
+
+        val uncaught = Collections.synchronizedList(mutableListOf<Throwable>())
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, t -> uncaught.add(t) }
+
+        val client = newClient(
+            url = "ws://placeholder.invalid/",
+            authProvider = flakyAuth,
+            reconnectStrategy = ExponentialBackoffWithJitter(
+                initialDelayMillis = 30,
+                maxDelayMillis = 60,
+                jitterFactor = 0.0,
+            ),
+        )
+        try {
+            val rec = EventRecorder(this, client)
+            try {
+                delay(30) // ensure collector subscribes to replay=0 events SharedFlow
+                client.connect()
+                client.awaitConnected()
+                assertTrue(client.state.value is WebSocketState.Connected)
+                assertTrue("dynamicUrl() must have been retried after throwing", throwCount >= 3)
+                assertTrue(
+                    "dynamicUrl() throw must surface as WebSocketEvent.Failure",
+                    synchronized(rec.events) {
+                        rec.events.any { it is WebSocketEvent.Failure && it.throwable is IllegalStateException }
+                    },
+                )
+                assertTrue("no uncaught exception may escape reconnect coroutine", uncaught.isEmpty())
+            } finally {
+                rec.stop()
+            }
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previousHandler)
+            client.close()
+        }
+    }
+    }
 }
