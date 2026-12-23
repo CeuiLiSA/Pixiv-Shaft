@@ -41,6 +41,34 @@ plugins {
     alias(libs.plugins.hilt) apply false
 }
 
+/**
+ * 以相对路径敏感度向 KSP 传入 Room schema 目录，避免 `$projectDir/schemas` 绝对路径进入
+ * Gradle Build Cache Key，导致多路 CI runner 或临时 worktree 下 KSP 缓存全部击穿。
+ * 不声明为 @OutputDirectory：schemas 目录存有 git 跟踪的历史迁移 JSON，且多变体共享同一目录。
+ */
+class RoomSchemaArgProvider implements org.gradle.process.CommandLineArgumentProvider {
+    private final File schemaDir
+
+    RoomSchemaArgProvider(File schemaDir) {
+        this.schemaDir = schemaDir
+    }
+
+    @org.gradle.api.tasks.InputDirectory
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    File getSchemaDir() {
+        return schemaDir
+    }
+
+    @Override
+    Iterable<String> asArguments() {
+        return ["room.schemaLocation=${schemaDir.path}".toString()]
+    }
+}
+
+ext.roomSchemaArgProvider = { File schemaDir ->
+    new RoomSchemaArgProvider(schemaDir)
+}
+
 // KSP1 模块需要独立 Kotlin Android 插件，其余 Android 库继续使用 AGP 内置 Kotlin。
 subprojects { subproj ->
     subproj.plugins.withId('com.android.application') {

@@ -43,8 +43,8 @@ kotlin {
 ksp {
     // 队列里躺的是用户还没生效的收藏/关注，销毁式迁移会静默吞掉它们，所以这个库
     // 不允许 fallbackToDestructiveMigration，必须手写 Migration —— 而手写 Migration
-    // 的前提是 schema JSON 有导出并入库。
-    arg('room.schemaLocation', "$projectDir/schemas")
+    // 的前提是 schema JSON 有导出并入库。用相对路径敏感 Provider 避免绝对路径打穿 Build Cache。
+    arg(rootProject.ext.roomSchemaArgProvider(file("$projectDir/schemas")))
 }
 
 dependencies {

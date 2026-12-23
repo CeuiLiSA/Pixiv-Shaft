@@ -39,7 +39,8 @@ kotlin {
 
 ksp {
     // 独立同步库不允许破坏式迁移；导出 schema JSON 以便后续手写并校验 Migration。
-    arg('room.schemaLocation', "$projectDir/schemas")
+    // 用相对路径敏感 Provider 避免绝对路径打穿 Build Cache。
+    arg(rootProject.ext.roomSchemaArgProvider(file("$projectDir/schemas")))
 }
 
 dependencies {

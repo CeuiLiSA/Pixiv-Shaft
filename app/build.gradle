@@ -261,8 +261,9 @@ androidComponents {
 
 ksp {
     // schema 是迁移测试的输入，也用于 code review；必须随版本一并提交。
-    // 同 :actionqueue 的写法，直接传 ksp arg，不额外引 androidx.room Gradle 插件。
-    arg('room.schemaLocation', "$projectDir/schemas")
+    // 同 :actionqueue 的写法，通过相对路径敏感的 CommandLineArgumentProvider 传 ksp arg，
+    // 既不额外引 androidx.room Gradle 插件，也不会把 $projectDir 绝对路径写进 Build Cache Key。
+    arg(rootProject.ext.roomSchemaArgProvider(file("$projectDir/schemas")))
     // Room 在 KSP 下默认生成 Kotlin，这里固定生成 Java，让产物与原先 kapt 的保持一致（差异只剩
     // KSP 读得到 Kotlin / @NonNull 可空性后省掉的 null 分支）。本模块 DAO/Entity 多是 Java，
     // 切 Kotlin codegen 后未标注类型的可空性要逐个审，判错就是运行时崩溃、编译期查不出来，要切就单独做。
