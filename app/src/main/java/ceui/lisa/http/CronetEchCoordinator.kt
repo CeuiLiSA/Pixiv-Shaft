@@ -216,6 +216,7 @@ internal class CronetEchCoordinator(
     private var fallbackToPlainQuic = false
     private var lastRefreshFailedAtMs = Long.MIN_VALUE
     private var lastProactiveProbeFailedAtMs = Long.MIN_VALUE
+    private var lastProactiveConfirmedAtMs = Long.MIN_VALUE
     private var lastRefreshedAtMs = Long.MIN_VALUE
 
     @Volatile
@@ -259,6 +260,7 @@ internal class CronetEchCoordinator(
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
+            lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
         }
         if (isTryEchEnabled()) {
@@ -272,6 +274,7 @@ internal class CronetEchCoordinator(
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
+            lastProactiveConfirmedAtMs = Long.MIN_VALUE
         }
         syncNativeConfig()
     }
@@ -392,14 +395,15 @@ internal class CronetEchCoordinator(
                 configBytes = fallbackBytes,
             )
         }
-        val updated = synchronized(lock) { !currentConfig.contentEquals(bytes) }
-        acceptNewConfig(bytes, source)
+        val updated = acceptNewConfig(bytes, source)
+        val resultSource = if (updated) source else synchronized(lock) { currentSource }
+        val resultBytes = if (updated) bytes.copyOf() else synchronized(lock) { currentConfig.copyOf() }
         return ApplyConfigResult(
             applied = true,
             updated = updated,
-            needEngineRotate = isTryEchEnabled() && isDirectConnectEnabled(),
-            source = source,
-            configBytes = bytes.copyOf(),
+            needEngineRotate = updated && isTryEchEnabled() && isDirectConnectEnabled(),
+            source = resultSource,
+            configBytes = resultBytes,
         )
     }
 
@@ -414,6 +418,7 @@ internal class CronetEchCoordinator(
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
+            lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
             changed
         }
@@ -547,14 +552,13 @@ internal class CronetEchCoordinator(
             var changed = false
             var applied = false
             if (applyRetryResult) {
-                changed = !matchesCurrent
                 val retrySource = if (useQuic) {
                     CronetEchConfigStore.SOURCE_QUIC_RETRY
                 } else {
                     captured.source
                 }
-                acceptNewConfig(retryBytes, retrySource)
-                applied = true
+                changed = acceptNewConfig(retryBytes, retrySource)
+                applied = changed
             }
             return TcpExchangeTestResult(
                 outcome = TcpExchangeOutcomeKind.RETRY_CONFIGS_CAPTURED,
@@ -580,7 +584,11 @@ internal class CronetEchCoordinator(
         }
         if (acceptedDelta > 0L) {
             if (!useQuic && !forceRetryProbe && initialSource == CronetEchConfigStore.SOURCE_SEED) {
-                acceptNewConfig(initialBytes, CronetEchConfigStore.SOURCE_TCP_CONFIRMED)
+                acceptNewConfig(
+                    initialBytes,
+                    CronetEchConfigStore.SOURCE_TCP_CONFIRMED,
+                    allowSameBytes = true,
+                )
             }
             return TcpExchangeTestResult(
                 outcome = TcpExchangeOutcomeKind.ACCEPTED_WITHOUT_RETRY,
@@ -729,17 +737,20 @@ internal class CronetEchCoordinator(
                 isLeader = false
             } else {
                 val now = clockMs()
-                if (!force && !allowFuseFallback &&
-                    lastProactiveProbeFailedAtMs != Long.MIN_VALUE &&
-                    now - lastProactiveProbeFailedAtMs < refreshCooldownMs
-                ) {
-                    return RefreshResult(
-                        canUseEch = false,
-                        configUpdated = false,
-                        fallbackPlainQuic = false,
-                        source = currentSource,
-                        needEngineRotate = false,
-                    )
+                if (!force && !allowFuseFallback) {
+                    val failedCooling = lastProactiveProbeFailedAtMs != Long.MIN_VALUE &&
+                        now - lastProactiveProbeFailedAtMs < refreshCooldownMs
+                    val confirmedCooling = lastProactiveConfirmedAtMs != Long.MIN_VALUE &&
+                        now - lastProactiveConfirmedAtMs < refreshCooldownMs
+                    if (failedCooling || confirmedCooling) {
+                        return RefreshResult(
+                            canUseEch = false,
+                            configUpdated = false,
+                            fallbackPlainQuic = false,
+                            source = currentSource,
+                            needEngineRotate = false,
+                        )
+                    }
                 }
                 if (!force && allowFuseFallback &&
                     lastRefreshFailedAtMs != Long.MIN_VALUE &&
@@ -969,8 +980,12 @@ internal class CronetEchCoordinator(
                 systemDnsFallback.queryEchConfig(SYSTEM_DNS_TIMEOUT_MS, cancelCheck)
             }.getOrNull()
             if (dnsBytes != null && DnsWireCodec.isValidEchConfigList(dnsBytes)) {
-                val changed = !dnsBytes.contentEquals(initialBytes)
-                acceptNewConfig(dnsBytes, CronetEchConfigStore.SOURCE_SYSTEM_DNS)
+                val changed = acceptNewConfig(dnsBytes, CronetEchConfigStore.SOURCE_SYSTEM_DNS)
+                val effectiveSource = if (changed) {
+                    CronetEchConfigStore.SOURCE_SYSTEM_DNS
+                } else {
+                    synchronized(lock) { currentSource }
+                }
                 Timber.tag(TAG).i(
                     "ECH config obtained via system DNS HTTPS(65) fallback (%d bytes, changed=%s)",
                     dnsBytes.size,
@@ -980,8 +995,8 @@ internal class CronetEchCoordinator(
                     canUseEch = true,
                     configUpdated = changed,
                     fallbackPlainQuic = false,
-                    source = CronetEchConfigStore.SOURCE_SYSTEM_DNS,
-                    needEngineRotate = true,
+                    source = effectiveSource,
+                    needEngineRotate = changed,
                 )
             }
         }
@@ -1036,17 +1051,21 @@ internal class CronetEchCoordinator(
                         }
                         if (captured != null) {
                             val retryBytes = captured.bytes
-                            val changed = !retryBytes.contentEquals(initialBytes)
                             val retrySource = captured.source
-                            acceptNewConfig(retryBytes, retrySource)
+                            val changed = acceptNewConfig(retryBytes, retrySource)
+                            val effectiveSource = if (changed) {
+                                retrySource
+                            } else {
+                                synchronized(lock) { currentSource }
+                            }
                             winnerFound.set(true)
                             winnerRef.set(
                                 RefreshResult(
                                     canUseEch = true,
                                     configUpdated = changed,
                                     fallbackPlainQuic = false,
-                                    source = retrySource,
-                                    needEngineRotate = true,
+                                    source = effectiveSource,
+                                    needEngineRotate = changed,
                                 ),
                             )
                             Timber.tag(TAG).i(
@@ -1068,12 +1087,16 @@ internal class CronetEchCoordinator(
                         // QUIC 可用；若直接判为恢复成功会跳过边缘容灾并锁死在 UDP 被阻断的节点上。
                         if (accepted && (!requireQuicOrRetry || isQuic)) {
                             if (initialSource == CronetEchConfigStore.SOURCE_SEED) {
-                                acceptNewConfig(initialBytes, CronetEchConfigStore.SOURCE_TCP_CONFIRMED)
+                                acceptNewConfig(
+                                    initialBytes,
+                                    CronetEchConfigStore.SOURCE_TCP_CONFIRMED,
+                                    allowSameBytes = true,
+                                )
                             } else {
                                 synchronized(lock) {
                                     fallbackToPlainQuic = false
                                     lastProactiveProbeFailedAtMs = Long.MIN_VALUE
-                                    lastRefreshedAtMs = clockMs()
+                                    lastProactiveConfirmedAtMs = clockMs()
                                 }
                                 syncNativeConfig()
                                 synchronized(lock) {
@@ -1140,24 +1163,40 @@ internal class CronetEchCoordinator(
         return winnerRef.get()
     }
 
-    private fun acceptNewConfig(bytes: ByteArray, source: String) {
-        val nowWall = wallClockMs()
-        runCatching { persistence.save(bytes, source, nowWall) }
+    private fun acceptNewConfig(
+        bytes: ByteArray,
+        source: String,
+        allowSameBytes: Boolean = false,
+    ): Boolean {
         synchronized(lock) {
+            if (!allowSameBytes && currentConfig.contentEquals(bytes)) {
+                return false
+            }
+        }
+        val nowWall = wallClockMs()
+        val updated = synchronized(lock) {
+            if (!allowSameBytes && currentConfig.contentEquals(bytes)) {
+                return@synchronized false
+            }
             currentConfig = bytes.copyOf()
             currentSource = source
             currentUpdatedAtMs = nowWall
             fallbackToPlainQuic = false
             lastRefreshFailedAtMs = Long.MIN_VALUE
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
+            lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = clockMs()
+            true
         }
+        if (!updated) return false
+        runCatching { persistence.save(bytes, source, nowWall) }
         syncNativeConfig()
         synchronized(lock) {
             quicRejectedBaselineAfterRefresh = runCatching {
                 nativeBridge.getObservationSnapshot().quicRejectedCount
             }.getOrDefault(0L)
         }
+        return true
     }
 
     private fun awaitRefreshFuture(
