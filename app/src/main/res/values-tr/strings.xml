@@ -1323,6 +1323,8 @@
     <string name="v3_label_bookmarks">Yer İşaretleri</string>
     <string name="v3_label_comments">Yorumlar</string>
     <string name="v3_no_comments_yet">Henüz yorum yok — ilk yorumu sen yap</string>
+    <string name="comments_disabled_by_author">Yaratıcı bu eserin yorumlarını kapattı</string>
+    <string name="comments_disabled_short">Yorumlar kapalı</string>
     <string name="v3_label_tags">Etiketler</string>
     <string name="v3_label_series">Seri</string>
     <string name="v3_label_related">İlgili</string>

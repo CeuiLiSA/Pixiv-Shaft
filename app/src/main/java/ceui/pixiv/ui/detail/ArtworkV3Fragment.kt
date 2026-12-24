@@ -34,6 +34,7 @@ import ceui.lisa.download.IllustDownload
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.Settings
+import ceui.pixiv.api.model.COMMENT_ACCESS_CONTROL_DISABLED
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
@@ -615,6 +616,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                         illust ?: return@collect
                         tabletStage?.bind(illust)
                         syncDescSection(illust)
+                        syncCommentsAccessControl(illust)
                         muteMask?.attach(illust)
                         val authorId = illust.user?.id ?: return@collect
                         attachArtistFollowObserver(authorId)
@@ -1918,8 +1920,39 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     // ── 底部内联评论输入栏(见 ArtworkCommentComposerHost) ─────────────────────────
 
+    /**
+     * 把详情接口 / 评论接口落池的 `comment_access_control` 同步到详情页评论区。
+     * 列表接口省略该字段（null），此时不动当前评论区态；只有明确收到 0/1 才翻转。
+     */
+    private fun syncCommentsAccessControl(illust: Illust) {
+        val control = illust.comment_access_control ?: return
+        val disabled = control == COMMENT_ACCESS_CONTROL_DISABLED
+        if (disabled && composerHost?.active == true) {
+            composerHost?.dismiss()
+            Common.showToast(R.string.comments_disabled_by_author)
+        }
+        var reenabled = false
+        feedViewModel.updateItems<ArtworkCommentsItem> { item ->
+            if (item.commentsDisabled && !disabled) reenabled = true
+            item.withCommentsDisabled(disabled)
+        }
+        if (reenabled) {
+            sectionLoader?.refreshIfTriggered(ArtworkSection.COMMENTS)
+        }
+    }
+
     /** 评论区「留下你的评论吧」入口(由 commentsRenderer 调)。 */
     internal fun showComposer() {
+        val disabled =
+            currentPool().current<Illust>(illustId)?.isCommentsDisabled == true ||
+                feedViewModel.uiState.value.items
+                    .filterIsInstance<ArtworkCommentsItem>()
+                    .firstOrNull()
+                    ?.commentsDisabled == true
+        if (disabled) {
+            Common.showToast(R.string.comments_disabled_by_author)
+            return
+        }
         composerHost?.show()
     }
 

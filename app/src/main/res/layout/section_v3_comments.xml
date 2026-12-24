@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -75,6 +76,43 @@
             android:text="@string/string_49"
             android:textColor="@color/v3_text_3"
             android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- 作者已关闭评论时的静态提示卡：居中图标 + 次要正文色（对比度 > 4.5:1），不可点击、无头像，
+         与上方「留下你的评论吧」交互胶囊清晰拉开视觉语义。match_parent 下 TextView 的 drawableStart
+         会贴在最左端而非紧贴居中文本，故用 LinearLayout + 18dp ImageView + TextView。 -->
+    <LinearLayout
+        android:id="@+id/comments_disabled_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="14dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="15dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="15dp"
+        android:visibility="gone"
+        tools:ignore="UseCompoundDrawables">
+
+        <ImageView
+            android:id="@+id/comments_disabled_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginEnd="8dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_comments_disabled_24"
+            app:tint="@color/v3_text_2" />
+
+        <TextView
+            android:id="@+id/comments_disabled_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/comments_disabled_by_author"
+            android:textColor="@color/v3_text_2"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 加载态骨架图:三张评论卡的卡内内容(头像 / 名字 / 时间 / 两行正文),尺寸照抄

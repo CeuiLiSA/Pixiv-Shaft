@@ -1323,6 +1323,8 @@
     <string name="v3_label_bookmarks">Bookmarks</string>
     <string name="v3_label_comments">Comments</string>
     <string name="v3_no_comments_yet">No comments yet — be the first to comment</string>
+    <string name="comments_disabled_by_author">Comments have been turned off by the creator</string>
+    <string name="comments_disabled_short">Comments off</string>
     <string name="v3_label_tags">Tags</string>
     <string name="v3_label_series">Series</string>
     <string name="v3_label_related">Related</string>

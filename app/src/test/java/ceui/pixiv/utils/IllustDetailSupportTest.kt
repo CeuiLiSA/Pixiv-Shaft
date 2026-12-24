@@ -605,4 +605,35 @@ class IllustDetailSupportTest {
             ReflectionHelpers.setField(Client, "_appApi", oldAppApi)
         }
     }
+
+    @Test
+    fun fetchIllustViaWebApi_mapsCommentOffToCommentAccessControl() = runBlocking {
+        val illustId = 980_000_030L
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "error": false,
+                  "body": {
+                    "illustTitle": "comments-off-web",
+                    "description": "",
+                    "illustType": 0,
+                    "pageCount": 1,
+                    "width": 1000,
+                    "height": 1000,
+                    "commentOff": 1,
+                    "urls": {
+                      "original": "https://i.pximg.net/img-original/img/2026/12/24/00/00/00/${illustId}_p0.png"
+                    }
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+
+        val illust = fetchIllustViaWebApi(illustId)
+        assertNotNull(illust)
+        assertEquals(1, illust!!.comment_access_control)
+        assertTrue(illust.isCommentsDisabled)
+    }
 }

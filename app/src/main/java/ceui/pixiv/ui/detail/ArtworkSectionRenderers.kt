@@ -225,20 +225,44 @@ data class ArtworkCommentsItem(
      * SnapshotRuntimeCache：那是 4 格 LRU，详情页还活着时就可能被别的快照挤掉，回查会误判成「未包含」。
      */
     val commentsExcludedFromSnapshot: Boolean = false,
+    /** 作者已关闭此作品的评论（`comment_access_control == 1`）：隐藏输入入口并呈现关闭提示。 */
+    val commentsDisabled: Boolean = false,
 ) : FeedItem {
     override val feedKey: Any get() = "artwork_comments"
 
-    /** 还在等首次拉取结果（本地也没有可展示的评论、也没有定论性失败）→ 渲染加载态。 */
+    /** 还在等首次拉取结果（本地也没有可展示的评论、未确认关闭、也没有定论性失败）→ 渲染加载态。 */
     val isLoading: Boolean
-        get() = !fetched && loadFailedMessage == null && comments == null
+        get() = !fetched && !commentsDisabled && loadFailedMessage == null && comments == null
 
     /** 懒加载拉到的评论并入(本地已发的排前,按 id 去重)。 */
-    fun withComments(loaded: List<Comment>) =
+    fun withComments(loaded: List<Comment>, commentsDisabled: Boolean = this.commentsDisabled) =
         copy(
-            comments = ((comments ?: emptyList()) + loaded).distinctBy { it.id },
+            comments = if (commentsDisabled) {
+                loaded.distinctBy { it.id }
+            } else {
+                ((comments ?: emptyList()) + loaded).distinctBy { it.id }
+            },
             fetched = true,
             loadFailedMessage = null,
+            commentsDisabled = commentsDisabled,
         )
+
+    /** 详情补拉 / 评论接口回写确认了评论开关态时同步状态。 */
+    fun withCommentsDisabled(disabled: Boolean): ArtworkCommentsItem = when {
+        commentsDisabled == disabled -> this
+        disabled -> copy(
+            commentsDisabled = true,
+            fetched = true,
+            comments = emptyList(),
+            loadFailedMessage = null,
+        )
+        else -> copy(
+            commentsDisabled = false,
+            fetched = false,
+            comments = null,
+            loadFailedMessage = null,
+        )
+    }
 
     /** 定论性失败(永久 404):不再等、不再重试,渲染报错文案。 */
     fun withLoadFailed(message: String) = copy(loadFailedMessage = message)
@@ -852,8 +876,8 @@ internal fun ArtworkV3Fragment.commentsRenderer() =
         fullSpan = true,
         attach = { cell ->
             // 按「拉过没有」判定，不是按「列表空不空」——本地发出的评论不能顶替服务端拉取
-            // （见 [ArtworkCommentsItem.fetched]）。
-            if (!cell.item.fetched) onSectionVisible(ArtworkSection.COMMENTS)
+            // （见 [ArtworkCommentsItem.fetched]）；详情接口已确认作者关闭评论时不必再发无意义请求。
+            if (!cell.item.fetched && !cell.item.commentsDisabled) onSectionVisible(ArtworkSection.COMMENTS)
         },
     ) { cell ->
         val item = cell.item
@@ -888,16 +912,24 @@ internal fun ArtworkV3Fragment.commentsRenderer() =
             ctx.startActivity(intent)
         }
 
+        val commentsDisabled = item.commentsDisabled
+        b.commentsMore.isVisible = !commentsDisabled || !item.comments.isNullOrEmpty()
         b.commentsMore.setTextColor(palette.textAccent)
         b.commentsMore.setOnClick { openCommentList() }
 
-        b.addCommentEntry.isVisible = !isSnapshotMode
-        b.addCommentAvatar.isVisible = !isSnapshotMode
-        if (!isSnapshotMode) {
-            val density = ctx.resources.displayMetrics.density
+        val showAddEntry = !isSnapshotMode && !commentsDisabled
+        b.addCommentEntry.isVisible = showAddEntry
+        b.addCommentAvatar.isVisible = showAddEntry
+        val density = ctx.resources.displayMetrics.density
+        if (showAddEntry) {
             b.addCommentEntry.background = palette.settingsCardBg(22f * density, (1 * density).toInt())
             b.addCommentAvatar.binding_loadUserIcon(SessionManager.loggedInUser)
             b.addCommentEntry.setOnClick { showComposer() }
+        }
+
+        b.commentsDisabledBanner.isVisible = commentsDisabled
+        if (commentsDisabled) {
+            b.commentsDisabledBanner.background = palette.settingsCardBg(22f * density, (1 * density).toInt())
         }
 
         renderCommentsPreview(b, item)
@@ -911,14 +943,15 @@ private fun ArtworkV3Fragment.renderCommentsPreview(
     val illustAuthorId = item.illustAuthorId
     val isLoading = item.isLoading
     b.commentsLoading.isVisible = isLoading
-    b.commentsList.isVisible = !isLoading
     if (isLoading) {
+        b.commentsList.isVisible = false
         b.commentsEmpty.isVisible = false
         return
     }
     // 非加载态时 comments 可能仍是 null(定论性失败),统一空列表处理。
     val comments = item.comments ?: emptyList()
-    b.commentsEmpty.isVisible = comments.isEmpty()
+    b.commentsList.isVisible = comments.isNotEmpty()
+    b.commentsEmpty.isVisible = comments.isEmpty() && !item.commentsDisabled
     // 同一个 TextView 兼任空态和失败态：快照未收录评论与已收录但为空要区分，失败优先显示报错(#592)。
     b.commentsEmpty.text = item.loadFailedMessage ?: ctx.getString(
         if (item.commentsExcludedFromSnapshot) {

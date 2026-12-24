@@ -1320,6 +1320,8 @@
     <string name="v3_label_bookmarks">ブックマーク</string>
     <string name="v3_label_comments">コメント</string>
     <string name="v3_no_comments_yet">まだコメントがありません — 最初のコメントをどうぞ</string>
+    <string name="comments_disabled_by_author">作者によりコメントがオフにされています</string>
+    <string name="comments_disabled_short">コメントオフ</string>
     <string name="v3_label_tags">タグ</string>
     <string name="v3_label_series">シリーズ</string>
     <string name="v3_label_related">関連作品</string>

@@ -1,9 +1,13 @@
 package ceui.pixiv.ui.comments
 
 import androidx.lifecycle.ViewModel
+import ceui.loxia.Novel
 import ceui.pixiv.api.API
+import ceui.pixiv.api.model.COMMENT_ACCESS_CONTROL_DISABLED
 import ceui.pixiv.api.model.Comment
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.feeds.FeedItem
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -41,6 +45,8 @@ class CommentsComposerViewModel internal constructor(
     private val apiProvider: Provider<API>,
     /** 发 / 删评论成功后失效 [target] 的第一页内存缓存，下一次进列表页拿服务端新页。 */
     private val firstPageCache: CommentsFirstPageCache = CommentsFirstPageCache.shared,
+    initialCommentsDisabled: Boolean = resolveInitialCommentsDisabled(target, firstPageCache),
+    private val onAccessControlChanged: (CommentTarget, Int) -> Unit = ::syncCommentAccessControlToPool,
 ) : ViewModel() {
 
     @AssistedInject
@@ -57,10 +63,14 @@ class CommentsComposerViewModel internal constructor(
         target: CommentTarget,
         api: API,
         firstPageCache: CommentsFirstPageCache = CommentsFirstPageCache.shared,
+        initialCommentsDisabled: Boolean = resolveInitialCommentsDisabled(target, firstPageCache),
+        onAccessControlChanged: (CommentTarget, Int) -> Unit = ::syncCommentAccessControlToPool,
     ) : this(
         target = target,
         apiProvider = Provider { api },
         firstPageCache = firstPageCache,
+        initialCommentsDisabled = initialCommentsDisabled,
+        onAccessControlChanged = onAccessControlChanged,
     )
 
     @AssistedFactory
@@ -72,6 +82,9 @@ class CommentsComposerViewModel internal constructor(
 
     private val sendMutex = Mutex()
 
+    private val _commentsDisabled = MutableStateFlow(initialCommentsDisabled)
+    val commentsDisabled: StateFlow<Boolean> = _commentsDisabled.asStateFlow()
+
     private val _editingComment = MutableStateFlow("")
     val editingComment: StateFlow<String> = _editingComment.asStateFlow()
     private var draftRevision = 0L
@@ -81,6 +94,14 @@ class CommentsComposerViewModel internal constructor(
     private var replyParentComment: Long? = null
     private var replyRevision = 0L
 
+    fun applyCommentAccessControl(commentAccessControl: Int?) {
+        if (commentAccessControl == null) return
+        val disabled = commentAccessControl == COMMENT_ACCESS_CONTROL_DISABLED
+        _commentsDisabled.value = disabled
+        if (disabled) cancelReply()
+        onAccessControlChanged(target, commentAccessControl)
+    }
+
     fun updateDraft(content: String) {
         if (_editingComment.value != content) {
             draftRevision++
@@ -89,6 +110,7 @@ class CommentsComposerViewModel internal constructor(
     }
 
     fun startReply(comment: Comment, parentCommentId: Long) {
+        if (_commentsDisabled.value) return
         replyRevision++
         replyParentComment = parentCommentId
         _replyToComment.value = comment
@@ -112,10 +134,12 @@ class CommentsComposerViewModel internal constructor(
         revision = replyRevision,
     )
 
-    /** 成功发出返回 (parentCommentId, 新评论)；parentCommentId<=0 表示顶层新评论。文本为空/请求无返回体时 null。 */
+    /** 成功发出返回 (parentCommentId, 新评论)；parentCommentId<=0 表示顶层新评论。文本为空/已关闭评论/请求无返回体时 null。 */
     suspend fun sendComment(): SentComment? {
+        if (_commentsDisabled.value) return null
         if (!sendMutex.tryLock()) return null
         try {
+            if (_commentsDisabled.value) return null
             val content = _editingComment.value.orEmpty()
             if (content.isBlank()) return null
             val sentDraftRevision = draftRevision
@@ -151,8 +175,10 @@ class CommentsComposerViewModel internal constructor(
     /** 「表情贴图」确认后单发(面板里点选、再点同一张,见 [CommentStampPickerAdapter]):comment 恒为空、只带 stamp_id(对齐官方 App 抓包行为,
      * 与打字互斥),沿用当前回复目标(若有)。 */
     suspend fun sendStamp(stampId: Long): SentComment? {
+        if (_commentsDisabled.value) return null
         if (!sendMutex.tryLock()) return null
         try {
+            if (_commentsDisabled.value) return null
             val reply = snapshotReply()
             val parentCommentId = reply.parentCommentId.takeIf { it > 0L }
             val resp = if (target.objectType == ObjectType.ILLUST) {
@@ -267,5 +293,27 @@ class CommentsComposerViewModel internal constructor(
         val next = if (translation == null) owner.translations - commentId
             else owner.translations + (commentId to translation)
         return items.toMutableList().also { it[index] = owner.copy(translations = next) }
+    }
+
+    companion object {
+        internal fun resolveInitialCommentsDisabled(
+            target: CommentTarget,
+            firstPageCache: CommentsFirstPageCache,
+        ): Boolean {
+            val cached = firstPageCache.get(target)?.payload?.comment_access_control
+            if (cached != null) return cached == COMMENT_ACCESS_CONTROL_DISABLED
+            return when (target.objectType) {
+                ObjectType.ILLUST -> ObjectPool.current<Illust>(target.objectId)?.isCommentsDisabled == true
+                ObjectType.NOVEL -> ObjectPool.current<Novel>(target.objectId)?.isCommentsDisabled == true
+                else -> false
+            }
+        }
+
+        private fun syncCommentAccessControlToPool(target: CommentTarget, commentAccessControl: Int) {
+            when (target.objectType) {
+                ObjectType.ILLUST -> ObjectPool.updateIllustCommentAccessControl(target.objectId, commentAccessControl)
+                ObjectType.NOVEL -> ObjectPool.updateNovelCommentAccessControl(target.objectId, commentAccessControl)
+            }
+        }
     }
 }

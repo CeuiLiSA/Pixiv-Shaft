@@ -442,6 +442,26 @@ object ObjectPool {
         } ?: entry.stateFlow.value as? Illust
     }
 
+    /** 只回写已有插画的评论开关（来自 /v3/illust/comments），保留其余字段与 viewer 态。 */
+    internal fun updateIllustCommentAccessControl(illustId: Long, commentAccessControl: Int) {
+        val entry = synchronized(lock) { store[ObjectKey(illustId, ObjectSpec.Illust)] } ?: return
+        entry.update(isMainThread()) { value ->
+            val current = value as? Illust ?: return@update null
+            if (current.comment_access_control == commentAccessControl) return@update null
+            current.copy(comment_access_control = commentAccessControl)
+        }
+    }
+
+    /** 只回写已有小说的评论开关（来自 /v3/novel/comments），保留其余字段与 viewer 态。 */
+    internal fun updateNovelCommentAccessControl(novelId: Long, commentAccessControl: Int) {
+        val entry = synchronized(lock) { store[ObjectKey(novelId, ObjectSpec.KNovel)] } ?: return
+        entry.update(isMainThread()) { value ->
+            val current = value as? Novel ?: return@update null
+            if (current.comment_access_control == commentAccessControl) return@update null
+            current.copy(comment_access_control = commentAccessControl)
+        }
+    }
+
     private fun <ObjectT : ModelObject> updateObjectPool(
         obj: ObjectT,
         isFullVersion: Boolean,

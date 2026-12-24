@@ -1462,6 +1462,14 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             intent.putExtra(Params.ILLUST_TITLE, illust.title)
             startActivity(intent)
         }
+        val commentsDisabled = illust.isCommentsDisabled
+        baseBind.comment.setImageResource(
+            if (commentsDisabled) R.drawable.ic_comments_disabled_24 else R.drawable.ic_chat_black_24dp
+        )
+        baseBind.comment.alpha = if (commentsDisabled) 0.55f else 1f
+        baseBind.comment.contentDescription = getString(
+            if (commentsDisabled) R.string.comments_disabled_by_author else R.string.comments
+        )
         baseBind.comment.setOnClick {
             val intent = Intent(mContext, TemplateActivity::class.java)
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMMENTS.key)

@@ -77,6 +77,13 @@ object ObjectType {
     const val NOVEL = "novel"
 }
 
+/** Pixiv `comment_access_control`：`0` = 允许评论，`1` = 作者已关闭评论。 */
+const val COMMENT_ACCESS_CONTROL_ENABLED = 0
+const val COMMENT_ACCESS_CONTROL_DISABLED = 1
+
+/** Pixiv 官方事务局账号（`pixiv事務局`），评论关闭时服务端会下发一条兼容老客户端的日文占位评论。 */
+const val PIXIV_OFFICIAL_USER_ID = 11L
+
 data class WebIllust(
     val alt: String? = null,
     val bookmarkData: Any? = null,
@@ -170,6 +177,8 @@ data class Illust(
     val visible: Boolean? = null,
     val width: Int = 0,
     val x_restrict: Int? = null,
+    /** 详情接口返回的评论权限：0=允许评论，1=作者已关闭评论；列表接口省略此字段，保持可空以免 merge 覆盖已有权威值。 */
+    val comment_access_control: Int? = null,
     /** 客户端装饰：首页「相关作品」标记。不属于 pixiv 原始模型，Gson / Serializable 都跳过。 */
     @Transient val isRelated: Boolean = false,
     /** 客户端装饰：trending / 榜单流水线注入的热度分。不属于 pixiv 原始模型，Gson / Serializable 都跳过。 */
@@ -188,6 +197,9 @@ data class Illust(
 
     /** ai_type==2 视为 AI 生成（与 Novel.isCreatedByAI 同口径）。 */
     fun isCreatedByAI(): Boolean = illust_ai_type == IllustAIType.CreatedByAI
+
+    /** 作者是否已关闭此作品的评论。 */
+    val isCommentsDisabled: Boolean get() = comment_access_control == COMMENT_ACCESS_CONTROL_DISABLED
 
     /** is_bookmarked 的非空视图，给 Java 调用方和三目表达式用。 */
     val isBookmarked: Boolean get() = is_bookmarked == true
@@ -502,6 +514,13 @@ data class Comment(
     fun displayCommentDate(): String {
         return DateParse.displayCreateDate(date)
     }
+
+    /**
+     * 当 `comment_access_control == 1` 时，Pixiv 服务端会在 `comments` 中塞入一条来自 `pixiv事務局`
+     * (uid=11) 的日文占位提示以兼容老客户端。仅在评论关闭态下按此判据识别并剥离。
+     */
+    fun isCommentsDisabledPlaceholder(): Boolean =
+        user.id == PIXIV_OFFICIAL_USER_ID && stamp == null && !has_replies
 }
 
 data class Stamp(
@@ -515,12 +534,22 @@ data class StampsResponse(
 
 data class CommentResponse(
     val comments: List<Comment> = listOf(),
-    val next_url: String? = null
+    val next_url: String? = null,
+    val comment_access_control: Int? = null,
 ): Serializable, KListShow<Comment> {
     override val displayList: List<Comment>
         get() = comments
     override val nextPageUrl: String?
         get() = next_url
+
+    val isCommentsDisabled: Boolean
+        get() = comment_access_control == COMMENT_ACCESS_CONTROL_DISABLED
+
+    /** 返回面向用户展示的真实评论列表：评论关闭时剥离服务端下发的 `pixiv事務局` 兼容占位条。 */
+    fun visibleComments(): List<Comment> {
+        if (!isCommentsDisabled) return comments
+        return comments.filterNot { it.isCommentsDisabledPlaceholder() }
+    }
 }
 
 data class PostCommentResponse(
@@ -624,6 +653,7 @@ data class WebIllustBody(
     val viewCount: Int = 0,
     val aiType: Int = 0,
     val bookmarkData: Any? = null,
+    val commentOff: Int? = null,
 ) : Serializable
 
 data class WebIllustUrls(

@@ -1319,6 +1319,8 @@
     <string name="v3_label_bookmarks">收藏</string>
     <string name="v3_label_comments">留言</string>
     <string name="v3_no_comments_yet">還沒有留言，來搶沙發吧</string>
+    <string name="comments_disabled_by_author">作者已關閉此作品的留言功能</string>
+    <string name="comments_disabled_short">留言已關閉</string>
     <string name="v3_label_tags">標籤</string>
     <string name="v3_label_series">系列</string>
     <string name="v3_label_related">相關作品</string>

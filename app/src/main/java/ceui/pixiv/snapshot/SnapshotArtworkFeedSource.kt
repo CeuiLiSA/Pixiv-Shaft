@@ -88,6 +88,7 @@ class SnapshotArtworkFeedSource(
                 comments = previewComments,
                 fetched = true,
                 commentsExcludedFromSnapshot = data.comments == null,
+                commentsDisabled = illust.isCommentsDisabled,
             )
         )
         return list

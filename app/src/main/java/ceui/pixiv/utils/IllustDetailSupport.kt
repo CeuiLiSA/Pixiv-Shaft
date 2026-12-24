@@ -343,6 +343,7 @@ private fun WebIllustBody.toIllust(illustId: Long, webPages: List<WebIllustPage>
         image_urls = body.urls?.toImageUrls(),
         meta_single_page = metaSinglePage,
         meta_pages = metaPages,
+        comment_access_control = body.commentOff,
     )
 }
 

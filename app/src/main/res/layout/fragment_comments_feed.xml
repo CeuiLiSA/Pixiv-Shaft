@@ -99,5 +99,48 @@
             android:id="@+id/comment_composer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+
+        <!-- 作者已关闭评论且列表仍有历史评论时替代输入栏的只读底条（空列表由正中空态表达，不重复显示）。 -->
+        <LinearLayout
+            android:id="@+id/comments_disabled_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/hairline_width"
+                android:background="@color/list_divider" />
+
+            <!-- match_parent 下居中图标 + 文本需用 LinearLayout（TextView drawableStart 会贴左缘） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp"
+                tools:ignore="UseCompoundDrawables">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="8dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_comments_disabled_24"
+                    app:tint="@color/v3_text_2" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/comments_disabled_by_author"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -1327,6 +1327,8 @@
     <string name="v3_label_bookmarks">Bookmark</string>
     <string name="v3_label_comments">Komentar</string>
     <string name="v3_no_comments_yet">Belum ada komentar, jadilah yang pertama</string>
+    <string name="comments_disabled_by_author">Komentar dinonaktifkan oleh pembuat</string>
+    <string name="comments_disabled_short">Komentar off</string>
     <string name="v3_label_tags">Tag</string>
     <string name="v3_label_series">Seri</string>
     <string name="v3_label_related">Karya terkait</string>

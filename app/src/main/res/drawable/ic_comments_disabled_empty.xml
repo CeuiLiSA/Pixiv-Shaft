@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  评论已关闭空态插画:对齐 ic_feed_error.xml 与 empty_img 的 120dp 细描边圆头 outline 风格,
+  运行时由 FeedFragment 以主题派生色 60% alpha SRC_IN 着色。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- 气泡右上半段 -->
+    <path
+        android:pathData="M38,30 L88,30 Q98,30 98,40 L98,68 Q98,78 88,78 L86,78"
+        android:strokeColor="#9E9E9E"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
+
+    <!-- 气泡左下半段 + 左下小尾巴 -->
+    <path
+        android:pathData="M22,40 L22,68 Q22,78 32,78 L36,78 L32,92 L48,78 L70,78"
+        android:strokeColor="#9E9E9E"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
+
+    <!-- 气泡内文字示意线（避开斜杠留呼吸缝） -->
+    <path
+        android:pathData="M36,48 L40,48 M56,48 L82,48 M36,60 L52,60 M68,60 L78,60"
+        android:strokeColor="#9E9E9E"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+
+    <!-- 禁用斜杠 -->
+    <path
+        android:pathData="M24,24 L96,96"
+        android:strokeColor="#9E9E9E"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+</vector>

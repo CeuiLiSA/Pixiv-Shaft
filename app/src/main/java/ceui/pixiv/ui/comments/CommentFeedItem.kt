@@ -33,7 +33,7 @@ data class CommentFeedItem(
 
 /** 翻页只产出新的主评论，从不携带已展开的回复（那是本地交互态，见 [CommentFeedItem]）。 */
 fun mapCommentsPage(response: CommentResponse, illustArthurId: Long, phase: FeedLoadPhase): List<FeedItem> {
-    return response.comments
+    return response.visibleComments()
         .filterNot { isSpamComment(it) }
         .map { CommentFeedItem(it, illustArthurId) }
 }

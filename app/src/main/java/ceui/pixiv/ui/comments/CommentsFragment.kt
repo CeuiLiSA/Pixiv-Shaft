@@ -9,6 +9,8 @@ import android.transition.TransitionSet
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
@@ -35,12 +37,14 @@ import ceui.pixiv.ui.common.launchSuspend
 import ceui.pixiv.ui.common.highlightItemAt
 import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
+import ceui.pixiv.feeds.FeedLoadPhase
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.snapshot.SnapshotCommentsFeedSource
 import ceui.pixiv.snapshot.SnapshotManagerFragment
+import ceui.pixiv.snapshot.SnapshotRuntimeCache
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.detail.showV3Menu
 import ceui.pixiv.ui.translate.verbatimWarningText
@@ -81,6 +85,29 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
 
     internal val isSnapshotMode: Boolean get() = args.snapshotId != null
 
+    /** 作者已关闭评论：在线模式以服务端返回的 `comment_access_control` 为准，快照模式读本地作品元数据。 */
+    internal val isCommentsDisabled: Boolean
+        get() = if (isSnapshotMode) {
+            args.snapshotId?.let { SnapshotRuntimeCache.get(it)?.illust?.isCommentsDisabled } == true
+        } else {
+            composer.commentsDisabled.value
+        }
+
+    /** 不允许发评论或回复（快照只读或作者关闭评论）。 */
+    internal val isReadOnlyMode: Boolean get() = isSnapshotMode || isCommentsDisabled
+
+    override val emptyStateText: CharSequence
+        get() = getString(
+            if (isCommentsDisabled) {
+                R.string.comments_disabled_by_author
+            } else {
+                ceui.pixiv.feeds.R.string.empty_list_1
+            },
+        )
+
+    override val emptyStateImageRes: Int
+        get() = if (isCommentsDisabled) R.drawable.ic_comments_disabled_empty else 0
+
     private val composer by viewModels<CommentsComposerViewModel>(
         extrasProducer = {
             defaultViewModelCreationExtras.withCreationCallback<CommentsComposerViewModel.Factory> { factory ->
@@ -100,21 +127,33 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
         if (snapshotId != null) {
             SnapshotCommentsFeedSource(snapshotId, illustArthurId, snapshotIsAuto)
         } else {
+            val composerVm = composer
             pixivFeedSource(
                 initialFetch = {
-                    if (objectType == ObjectType.ILLUST) {
+                    val resp = if (objectType == ObjectType.ILLUST) {
                         api.get().getIllustComments(objectId)
                     } else {
                         api.get().getNovelComments(objectId)
                     }
+                    composerVm.applyCommentAccessControl(resp.comment_access_control)
+                    resp
                 },
                 // 一级内存缓存:详情页评论预览刚拉过的整页直接接走,冷启命中即终态(不再补发网络,
                 // 下拉刷新走 load(null) 照常打网络)。见 CommentsFirstPageCache。
                 cache = CommentsFirstPageCache.shared.storeFor(CommentTarget(objectId, objectType)),
                 refreshAfterCacheHit = { false },
-            ) { resp, phase -> mapCommentsPage(resp, illustArthurId, phase) }
+            ) { resp, phase ->
+                if (phase == FeedLoadPhase.CacheRestore) {
+                    composerVm.applyCommentAccessControl(resp.comment_access_control)
+                }
+                mapCommentsPage(resp, illustArthurId, phase)
+            }
         }
     }
+
+    private var commentsBinding: FragmentCommentsFeedBinding? = null
+    private var composerController: CommentComposerController? = null
+    private var lastAppliedCommentsDisabled: Boolean? = null
 
     /** 刚发出、还没等到它上屏的顶层新评论 id——见 [applySendResult] / [onListCommitted]。 */
     private var pendingScrollHighlightCommentId: Long? = null
@@ -133,6 +172,8 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val binding = FragmentCommentsFeedBinding.bind(view)
+        commentsBinding = binding
+        lastAppliedCommentsDisabled = null
 
         // 标准 feeds toolbar 打法(对齐 PixivFragment.setUpToolbar(FragmentToolbarFeedBinding,…)):
         // 顶部状态栏高度一次性 padding,不用实时 insets(本页不再浮在模糊图上,无需每帧跟随)
@@ -144,19 +185,77 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
 
         if (isSnapshotMode) {
             binding.commentComposer.isVisible = false
+            binding.commentsDisabledBar.isVisible = false
             binding.bottomBar.isVisible = false
             binding.replyBanner.isVisible = false
         } else {
-            CommentComposerController.attach(
-                fragment = this,
-                view = binding.commentComposer,
-                panelRoot = binding.root,
-                panelContentView = feedBinding.feedListView,
-                palette = V3Palette.from(requireContext()),
-                composer = composer,
-                onSent = ::applySendResult,
-            )
+            // 输入栏尚未挂载（例如进页即已知作者关闭评论）时仍需为根容器保留底部导航栏安全区；
+            // 一旦 ensureComposerAttached 挂载 BottomPanelCoordinator，由它接管同一监听（含 IME）。
+            val baseBottomPadding = binding.root.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+                val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                v.updatePadding(bottom = baseBottomPadding + navBottom)
+                insets
+            }
+            ViewCompat.requestApplyInsets(binding.root)
+
             setUpReplyBanner(binding)
+            syncCommentsAccessUi(binding, composer.commentsDisabled.value)
+            viewLifecycleOwner.lifecycleScope.launch {
+                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    composer.commentsDisabled.collect { disabled ->
+                        syncCommentsAccessUi(binding, disabled)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        composerController = null
+        commentsBinding = null
+        lastAppliedCommentsDisabled = null
+        super.onDestroyView()
+    }
+
+    private fun ensureComposerAttached(binding: FragmentCommentsFeedBinding) {
+        if (composerController != null) return
+        composerController = CommentComposerController.attach(
+            fragment = this,
+            view = binding.commentComposer,
+            panelRoot = binding.root,
+            panelContentView = feedBinding.feedListView,
+            palette = V3Palette.from(requireContext()),
+            composer = composer,
+            onSent = ::applySendResult,
+        )
+    }
+
+    private fun syncCommentsAccessUi(binding: FragmentCommentsFeedBinding, disabled: Boolean) {
+        val changed = lastAppliedCommentsDisabled != null && lastAppliedCommentsDisabled != disabled
+        lastAppliedCommentsDisabled = disabled
+        val hasItems = feedViewModel.uiState.value.items.isNotEmpty()
+        if (disabled) {
+            composerController?.dismiss()
+            binding.replyBanner.isVisible = false
+            binding.commentComposer.isVisible = false
+            binding.commentsDisabledBar.isVisible = hasItems
+            binding.bottomBar.isVisible = hasItems
+        } else {
+            ensureComposerAttached(binding)
+            binding.commentsDisabledBar.isVisible = false
+            binding.commentComposer.isVisible = true
+            binding.bottomBar.isVisible = true
+        }
+        if (changed) {
+            refreshEmptyState()
+            if (hasItems) {
+                feedAdapter?.let { adapter ->
+                    if (adapter.itemCount > 0) {
+                        adapter.notifyItemRangeChanged(0, adapter.itemCount)
+                    }
+                }
+            }
         }
     }
 
@@ -165,7 +264,7 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 composer.replyToComment.collect { comment ->
-                    val visible = comment != null
+                    val visible = comment != null && !composer.commentsDisabled.value
                     if (binding.replyBanner.isVisible != visible) {
                         // 开启回复=从底部浮上来,取消回复=沉回去;ChangeBounds 顺带把因此挪位的
                         // 输入框行也一起补间,不然banner一冒出/收回,下面输入框会硬生生跳一下
@@ -177,7 +276,7 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
                         )
                     }
                     binding.replyBanner.isVisible = visible
-                    if (comment != null) {
+                    if (visible && comment != null) {
                         binding.replyBannerText.text = "${getString(R.string.string_176)} @${comment.user.name}"
                     }
                 }
@@ -201,6 +300,13 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
     /** [ceui.pixiv.feeds.FeedFragment] 的 diff-提交完成回调:此时 adapter 才真正反映了
      * [applySendResult] 里 mutateItems 之后的那份 state,滚动目标位置才是准的。 */
     override fun onListCommitted(state: FeedUiState) {
+        if (!isSnapshotMode && composer.commentsDisabled.value) {
+            commentsBinding?.let { binding ->
+                val showDisabledBar = state.items.isNotEmpty()
+                binding.commentsDisabledBar.isVisible = showDisabledBar
+                binding.bottomBar.isVisible = showDisabledBar
+            }
+        }
         val targetId = pendingScrollHighlightCommentId ?: return
         val top = state.items.firstOrNull()
         if (top is CommentFeedItem && top.comment.id == targetId) {
@@ -239,6 +345,7 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
     }
 
     override fun onClickReply(comment: Comment, parentCommentId: Long) {
+        if (isReadOnlyMode) return
         composer.startReply(comment, parentCommentId)
     }
 
@@ -273,7 +380,7 @@ class CommentsFragment : FeedFragment(R.layout.fragment_comments_feed), CommentA
                     }
                 }
             }
-            if (!isOwn) {
+            if (!isOwn && !isReadOnlyMode) {
                 item(getString(R.string.string_176), R.drawable.chat_ic_reply) {
                     onClickReply(comment, parentCommentId)
                 }

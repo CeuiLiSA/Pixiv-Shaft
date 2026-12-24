@@ -254,4 +254,31 @@ class ObjectPoolStateFlowTest {
 
         assertEquals(listOf(false, true), currentInsideCollector)
     }
+
+    @Test
+    fun `comment_access_control survives list merges and updates atomically from comments endpoints`() {
+        val illustId = 910_300_001L
+        val novelId = 910_300_002L
+        ObjectPool.update(Illust(id = illustId, title = "detail", comment_access_control = 1), isFullVersion = true)
+
+        // 列表接口不带 comment_access_control（null），合池时必须保留已有的 1
+        ObjectPool.updateIllust(Illust(id = illustId, title = "list", comment_access_control = null))
+        assertEquals(1, ObjectPool.current<Illust>(illustId)?.comment_access_control)
+        assertTrue(ObjectPool.current<Illust>(illustId)?.isCommentsDisabled == true)
+
+        // 评论接口或详情接口回写 0 时正确解锁
+        ObjectPool.updateIllustCommentAccessControl(illustId, 0)
+        assertEquals(0, ObjectPool.current<Illust>(illustId)?.comment_access_control)
+        assertFalse(ObjectPool.current<Illust>(illustId)?.isCommentsDisabled == true)
+
+        // 小说同口径：列表不覆盖已有 1，回写可更新
+        ObjectPool.update(Novel(id = novelId, title = "novel", comment_access_control = 1))
+        ObjectPool.update(Novel(id = novelId, title = "novel-list", comment_access_control = null))
+        assertEquals(1, ObjectPool.current<Novel>(novelId)?.comment_access_control)
+        assertTrue(ObjectPool.current<Novel>(novelId)?.isCommentsDisabled == true)
+
+        ObjectPool.updateNovelCommentAccessControl(novelId, 0)
+        assertEquals(0, ObjectPool.current<Novel>(novelId)?.comment_access_control)
+        assertFalse(ObjectPool.current<Novel>(novelId)?.isCommentsDisabled == true)
+    }
 }
