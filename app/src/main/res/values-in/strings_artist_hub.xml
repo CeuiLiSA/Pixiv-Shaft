@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artist_hub_eyebrow">ARTISTS</string>
+    <string name="artist_hub_title">Zona Kreator</string>
+    <string name="artist_hub_subtitle">Profil kreator · Plaza komisi · Jelajah tag &amp; alat gambar</string>
+    <string name="artist_hub_search_placeholder">Cari nama kreator, @akun, atau UID…</string>
+    <string name="artist_hub_hero_pulse_line">%1$s kreator · %2$s profil · %3$s buka komisi</string>
+    <string name="artist_hub_hero_pulse_simple">%1$s kreator · %2$s buka komisi</string>
+
+    <string name="artist_hub_tab_explore">Jelajah</string>
+    <string name="artist_hub_tab_request">Komisi</string>
+    <string name="artist_hub_tab_tags">Tag</string>
+    <string name="artist_hub_tab_archive">Sorotan</string>
+
+    <string name="artist_hub_kind_all">Semua</string>
+    <string name="artist_hub_kind_illust">Ilustrasi</string>
+    <string name="artist_hub_kind_manga">Manga</string>
+    <string name="artist_hub_kind_novel">Novel</string>
+
+    <string name="artist_hub_sort_popular">Populer</string>
+    <string name="artist_hub_sort_p50">Median</string>
+    <string name="artist_hub_sort_recent">Aktif</string>
+    <string name="artist_hub_sort_prolific">Produktif</string>
+    <string name="artist_hub_sort_short_popular">Populer</string>
+    <string name="artist_hub_sort_short_p50">Median</string>
+    <string name="artist_hub_sort_short_recent">Aktif</string>
+    <string name="artist_hub_sort_short_prolific">Produktif</string>
+
+    <string name="artist_hub_filter_title">Filter</string>
+    <string name="artist_hub_filter_count">Filter (%1$d)</string>
+    <string name="artist_hub_filter_request_only">Buka komisi</string>
+    <string name="artist_hub_filter_profile_only">Profil lengkap</string>
+    <string name="artist_hub_filter_exclude_ai">Kecualikan AI</string>
+    <string name="artist_hub_filter_reset">Reset</string>
+
+    <string name="artist_hub_badge_request">Buka Komisi</string>
+    <string name="artist_hub_badge_series">Seri</string>
+    <string name="artist_hub_metric_p50">Median %1$s</string>
+    <string name="artist_hub_metric_archive_ratio">%1$d/%2$d arsip</string>
+    <string name="artist_hub_metric_archive_only">%1$d arsip</string>
+    <string name="artist_hub_metric_series">Seri</string>
+    <string name="artist_hub_action_corpus_works">Karya Arsip</string>
+    <string name="artist_hub_action_profile">Profil Pixiv</string>
+
+    <string name="artist_hub_request_all_tags">Semua</string>
+    <string name="artist_hub_request_banner_title">Plaza Pixiv Request</string>
+    <string name="artist_hub_request_banner_desc">Temukan ilustrator yang menerima Pixiv Request dan lihat paketnya</string>
+
+    <string name="artist_hub_tags_filter_hint">Filter tag populer…</string>
+    <string name="artist_hub_tags_count_meta">%1$d kreator</string>
+    <string name="artist_hub_tags_request_meta">%1$d buka</string>
+
+    <string name="artist_hub_lens_prolific">Produktif</string>
+    <string name="artist_hub_lens_series">Kreator Seri</string>
+    <string name="artist_hub_lens_tools_heading">Jelajah Menurut Alat Gambar</string>
+
+    <string name="artist_hub_search_title">Cari Kreator Cepat</string>
+    <string name="artist_hub_search_hint">Nama kreator, @akun, atau UID…</string>
+    <string name="artist_hub_search_empty_prompt">Cari direktori kreator kami secara instan berdasarkan nama, @akun, atau UID</string>
+    <string name="artist_hub_search_no_results">Tidak ditemukan kreator yang cocok dengan "%1$s"</string>
+    <string name="artist_hub_directory_empty">Tidak ada kreator yang cocok dengan filter saat ini</string>
+    <string name="artist_hub_unavailable">Snapshot Zona Kreator sedang disiapkan, coba sebentar lagi</string>
+
+    <string name="rank_gate_benefit_artist_hub">Buka jelajah penuh Zona Kreator, Plaza Komisi, filter tag &amp; alat, serta pencarian cepat</string>
+</resources>

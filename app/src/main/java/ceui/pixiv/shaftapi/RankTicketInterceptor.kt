@@ -38,6 +38,8 @@ object RankTicketRoutes {
         "/v1/corpus/works",
         "/v1/corpus/topic-authors",
         "/v1/corpus/topic-updates",
+        "/v1/artists/directory",
+        "/v1/artists/search",
     )
 
     /** 相对 v2 BASE_URL 路径前缀，整条路由都属于 PRO 付费榜单（无需看 query）。 */
@@ -77,6 +79,8 @@ object RankTicketRoutes {
                 }
                 "/v1/corpus/topic-authors" -> TemplateRoute.CORPUS_TOPIC_AUTHORS
                 "/v1/corpus/topic-updates" -> TemplateRoute.CORPUS_TOPIC_UPDATES
+                "/v1/artists/directory",
+                "/v1/artists/search" -> TemplateRoute.ARTIST_HUB
                 else -> null
             }
         }

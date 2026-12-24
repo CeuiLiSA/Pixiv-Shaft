@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">Kısa, orta ve uzun roman sıralamaları</string>
     <string name="discover_rank_desc_ai">Yapay zeka ile üretilen eserler sıralaması</string>
     <string name="discover_rank_desc_artist">Tüm eserlerinin toplam yer imine göre çizer sıralaması</string>
+    <string name="discover_rank_desc_artist_hub">İstek açık çizerler, profiller, araçlar ve etiket keşfi</string>
     <string name="discover_rank_desc_trending_artists">Bugün, bu hafta ve bu ay hızla yükselen çizerler</string>
     <string name="discover_rank_desc_artist_avg">Eser başına yüksek ortalama yer imine sahip çizerler</string>
     <string name="discover_rank_desc_tag">Popüler etiketler ve temaya göre seçkin eserler</string>

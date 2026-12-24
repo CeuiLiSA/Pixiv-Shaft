@@ -36,6 +36,7 @@ enum class RankArtStyle {
     NOVEL_PAGES,
     AI_PRISM,
     ARTIST_CROWN,
+    ARTIST_HUB_STAGE,
     TRENDING_FLAME,
     AVG_STAR,
     TAG_LAYERS,
@@ -180,6 +181,13 @@ object DiscoverRankingsCatalog {
         ),
         DiscoverRankCategory.ARTISTS to listOf(
             RankCardEntry(
+                route = TemplateRoute.ARTIST_HUB,
+                titleRes = R.string.artist_hub_title,
+                subtitleRes = R.string.discover_rank_desc_artist_hub,
+                iconRes = R.drawable.ic_setcat_sparkle,
+                artStyle = RankArtStyle.ARTIST_HUB_STAGE,
+            ),
+            RankCardEntry(
                 route = TemplateRoute.ARTIST_RANK,
                 titleRes = R.string.artist_rank,
                 subtitleRes = R.string.discover_rank_desc_artist,
@@ -296,6 +304,7 @@ object DiscoverRankingsCatalog {
         "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
         "tag_rank" to TemplateRoute.TAG_RANK,
         "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
+        "artist_hub" to TemplateRoute.ARTIST_HUB,
         "month_rank" to TemplateRoute.MONTH_RANK,
         "year_rank" to TemplateRoute.YEAR_RANK,
     )

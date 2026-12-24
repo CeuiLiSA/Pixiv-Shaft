@@ -115,6 +115,13 @@ object DiscoverRankPolicy {
             benefitLineRes = R.string.rank_gate_benefit_corpus_library,
         ),
         RankAccessSpec(
+            route = TemplateRoute.ARTIST_HUB,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.artist_hub_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_artist_hub,
+        ),
+        RankAccessSpec(
             route = TemplateRoute.ARTIST_AVG_RANK,
             requiredTier = MembershipTier.MAX,
             titleRes = R.string.artist_avg_rank_title,

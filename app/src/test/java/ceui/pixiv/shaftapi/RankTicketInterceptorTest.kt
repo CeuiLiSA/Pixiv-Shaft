@@ -52,6 +52,8 @@ class RankTicketInterceptorTest {
             "https://pixshaft.com/v1/corpus/works?tag=test&cursor=abc",
             "https://pixshaft.com/v1/corpus/topic-authors?tag=test",
             "https://pixshaft.com/v1/corpus/topic-updates",
+            "https://pixshaft.com/v1/artists/directory?tab=request",
+            "https://pixshaft.com/v1/artists/search?q=mika",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&offset=60",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&month=2020-05",
             "http://36.138.103.18:30009/api/v1/discover/artists?sort=avg",
@@ -77,6 +79,8 @@ class RankTicketInterceptorTest {
         val unprotectedUrls = listOf(
             "https://pixshaft.com/v1/entitlement/rank-ticket",
             "https://pixshaft.com/v1/config",
+            "https://pixshaft.com/v1/artists/stats",
+            "http://pixshaft.com/v1/artists/directory",
             "http://pixshaft.com/v1/discover/tag-rank",
             "http://pixshaft.com/v1/discover/consistent-artists",
             "http://pixshaft.com/v1/discover/conversion-works",
@@ -125,6 +129,9 @@ class RankTicketInterceptorTest {
         assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works?kind=illust&sort=popular".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_TOPIC_AUTHORS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/topic-authors?tag=test".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_TOPIC_UPDATES, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/topic-updates".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.ARTIST_HUB, RankTicketRoutes.routeFor("https://pixshaft.com/v1/artists/directory?tab=request".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.ARTIST_HUB, RankTicketRoutes.routeFor("https://pixshaft.com/v1/artists/search?q=mika".toHttpUrl(), v2Base))
+        assertNull(RankTicketRoutes.routeFor("https://pixshaft.com/v1/artists/stats".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.YEAR_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?year=2020".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.MONTH_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?month=2026-11".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.UGOIRA_RANK, RankTicketRoutes.routeFor("http://36.138.103.18:30009/api/v1/discover/most-bookmarked?tag=ugoira".toHttpUrl(), v2Base))

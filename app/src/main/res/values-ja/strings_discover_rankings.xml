@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">短編・中編・長編ごとの人気小説ランキング</string>
     <string name="discover_rank_desc_ai">AI生成作品のブックマークランキング</string>
     <string name="discover_rank_desc_artist">全作品の累計ブックマーク数による絵師総合順位</string>
+    <string name="discover_rank_desc_artist_hub">リクエスト受付・詳細プロフィール・ツール別絵師探し</string>
     <string name="discover_rank_desc_trending_artists">日・週・月ごとにフォロー急上昇中の絵師</string>
     <string name="discover_rank_desc_artist_avg">作品あたりの平均ブクマ数が高い実力派絵師</string>
     <string name="discover_rank_desc_tag">人気タグ順位とテーマ別の高評価作品一覧</string>

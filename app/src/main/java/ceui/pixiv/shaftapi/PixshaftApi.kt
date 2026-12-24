@@ -180,6 +180,48 @@ interface PixshaftApi {
     @GET("v1/discover/rank-covers")
     suspend fun discoverRankCovers(): DiscoverRankCoversResponse
 
+    /**
+     * 画师专区（Artist Hub）全局统计、Hero 横幅图、热门题材与作画工具分桶。
+     * 公开只读聚合接口，不走 paidRankGate。
+     */
+    @GET("v1/artists/stats")
+    suspend fun artistHubStats(
+        @Query("r18") r18: Int = 0,
+    ): ArtistHubStatsResponse
+
+    /**
+     * 画师专区多维发现目录（融合 catalog.db 与 artist-profiles.db 离线快照）：
+     * 支持 tab（all / request / prolific / series）、作品类型、排序、热门标签、作画工具、
+     * 仅看可约稿、仅看完整档案、R-18 分级上限、排除 AI 与游标翻页。
+     */
+    @GET("v1/artists/directory")
+    suspend fun artistHubDirectory(
+        @Query("tab") tab: String = "all",
+        @Query("kind") kind: String = "all",
+        @Query("sort") sort: String = "popular",
+        @Query("tag") tag: String? = null,
+        @Query("tool") tool: String? = null,
+        @Query("accept_request") acceptRequest: Int? = null,
+        @Query("has_profile") hasProfile: Int? = null,
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): ArtistHubDirectoryResponse
+
+    /**
+     * 画师专区站内极速检索（按 UID / 昵称 / @账号），不消耗 Pixiv 借号配额。
+     */
+    @GET("v1/artists/search")
+    suspend fun artistHubSearch(
+        @Query("q") q: String,
+        @Query("accept_request") acceptRequest: Int? = null,
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 20,
+        @Query("cursor") cursor: String? = null,
+    ): ArtistHubSearchResponse
+
     @GET("v1/corpus/topic-authors")
     suspend fun corpusTopicAuthors(
         @Query("tag") tag: String,
@@ -777,6 +819,104 @@ data class DiscoverRankCoverItem(
     val user_id: Long = 0L,
     val square_medium: String? = null,
     val ai_type: Int = 0,
+)
+
+/** 画师专区（`GET /v1/artists/stats`）顶部 Hero 与分桶元数据。 */
+data class ArtistHubStatsResponse(
+    val ok: Boolean = false,
+    val built_at: Long = 0L,
+    val total_artists: Int = 0,
+    val corpus_total_artists: Int = 0,
+    val profiled_artists: Int = 0,
+    val accept_request_artists: Int = 0,
+    val series_artists: Int = 0,
+    val prolific_artists: Int = 0,
+    val hero_banners: List<String> = emptyList(),
+    val tool_buckets: List<ArtistHubToolBucket> = emptyList(),
+    val hot_tags: List<ArtistHubHotTag> = emptyList(),
+)
+
+data class ArtistHubToolBucket(
+    val key: String = "",
+    val label: String = "",
+    val count: Int = 0,
+)
+
+data class ArtistHubHotTag(
+    val name: String = "",
+    val artist_count: Int = 0,
+    val request_count: Int = 0,
+)
+
+/** 画师专区目录分页（`GET /v1/artists/directory`）。 */
+data class ArtistHubDirectoryResponse(
+    val tab: String = "all",
+    val kind: String = "all",
+    val sort: String = "popular",
+    val tag: String? = null,
+    val tool: String? = null,
+    val accept_request: Boolean = false,
+    val has_profile: Boolean = false,
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 20,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val artists: List<ArtistHubItem> = emptyList(),
+)
+
+/** 画师专区搜索分页（`GET /v1/artists/search`）。 */
+data class ArtistHubSearchResponse(
+    val q: String = "",
+    val accept_request: Boolean = false,
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 20,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val artists: List<ArtistHubItem> = emptyList(),
+)
+
+data class ArtistHubItem(
+    val user: User? = null,
+    val illusts: List<Illust> = emptyList(),
+    val novels: List<Novel> = emptyList(),
+    val profile: ArtistHubProfile? = null,
+    val stats: ArtistHubArtistStats? = null,
+    val top_tags: List<String> = emptyList(),
+    val badge_text: String? = null,
+)
+
+data class ArtistHubProfile(
+    val has_profile: Boolean = false,
+    val is_accept_request: Boolean = false,
+    val is_premium: Boolean = false,
+    val background_image_url: String? = null,
+    val comment_snippet: String? = null,
+    val twitter_url: String? = null,
+    val webpage: String? = null,
+    val tool: String? = null,
+    val tool_group: String? = null,
+    val tablet: String? = null,
+    val total_illusts: Int = 0,
+    val total_manga: Int = 0,
+    val total_novels: Int = 0,
+    val total_follow_users: Int = 0,
+    val illust_series: Int = 0,
+    val novel_series: Int = 0,
+)
+
+data class ArtistHubArtistStats(
+    val corpus_works: Int = 0,
+    val corpus_illusts: Int = 0,
+    val corpus_novels: Int = 0,
+    val total_bookmarks: Long = 0L,
+    val p50_bookmarks: Int = 0,
+    val max_bookmarks: Int = 0,
+    val latest_work_at: Long? = null,
 )
 
 /**

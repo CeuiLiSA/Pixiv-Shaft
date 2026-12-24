@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">단편·중편·장편별 인기 소설 랭킹</string>
     <string name="discover_rank_desc_ai">AI 생성 작품 북마크 랭킹</string>
     <string name="discover_rank_desc_artist">전체 작품 누적 북마크 기준 작가 종합 순위</string>
+    <string name="discover_rank_desc_artist_hub">리퀘스트 광장·작가 프로필·작업 도구·태그별 작가 찾기</string>
     <string name="discover_rank_desc_trending_artists">오늘·이번 주·이번 달 팔로우 급상승 작가</string>
     <string name="discover_rank_desc_artist_avg">작품당 평균 북마크가 높은 실력파 작가</string>
     <string name="discover_rank_desc_tag">인기 태그 순위와 테마별 고평가 작품 모음</string>

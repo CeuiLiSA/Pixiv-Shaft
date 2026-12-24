@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artist_hub_eyebrow">ARTISTS</string>
+    <string name="artist_hub_title">Artist Hub</string>
+    <string name="artist_hub_subtitle">Creator profiles, Pixiv Requests plaza, drawing tools &amp; tag discovery</string>
+    <string name="artist_hub_search_placeholder">Search artist name, @account, or UID…</string>
+    <string name="artist_hub_hero_pulse_line">%1$s artists · %2$s profiles · %3$s accepting requests</string>
+    <string name="artist_hub_hero_pulse_simple">%1$s artists · %2$s accepting requests</string>
+
+    <string name="artist_hub_tab_explore">Explore</string>
+    <string name="artist_hub_tab_request">Requests</string>
+    <string name="artist_hub_tab_tags">Tags</string>
+    <string name="artist_hub_tab_archive">Spotlight</string>
+
+    <string name="artist_hub_kind_all">All</string>
+    <string name="artist_hub_kind_illust">Illust</string>
+    <string name="artist_hub_kind_manga">Manga</string>
+    <string name="artist_hub_kind_novel">Novel</string>
+
+    <string name="artist_hub_sort_popular">Popular</string>
+    <string name="artist_hub_sort_p50">Median P50</string>
+    <string name="artist_hub_sort_recent">Recent</string>
+    <string name="artist_hub_sort_prolific">Prolific</string>
+    <string name="artist_hub_sort_short_popular">Popular</string>
+    <string name="artist_hub_sort_short_p50">Median</string>
+    <string name="artist_hub_sort_short_recent">Recent</string>
+    <string name="artist_hub_sort_short_prolific">Prolific</string>
+
+    <string name="artist_hub_filter_title">Filters</string>
+    <string name="artist_hub_filter_count">Filters (%1$d)</string>
+    <string name="artist_hub_filter_request_only">Accepting requests</string>
+    <string name="artist_hub_filter_profile_only">Full profile only</string>
+    <string name="artist_hub_filter_exclude_ai">Exclude AI artists</string>
+    <string name="artist_hub_filter_reset">Reset</string>
+
+    <string name="artist_hub_badge_request">Requests Open</string>
+    <string name="artist_hub_badge_series">Series</string>
+    <string name="artist_hub_metric_p50">Median %1$s</string>
+    <string name="artist_hub_metric_archive_ratio">%1$d/%2$d archived</string>
+    <string name="artist_hub_metric_archive_only">%1$d archived</string>
+    <string name="artist_hub_metric_series">Series</string>
+    <string name="artist_hub_action_corpus_works">Vault Works</string>
+    <string name="artist_hub_action_profile">Pixiv Profile</string>
+
+    <string name="artist_hub_request_all_tags">All Open</string>
+    <string name="artist_hub_request_banner_title">Pixiv Request Plaza</string>
+    <string name="artist_hub_request_banner_desc">Discover artists accepting Pixiv Requests and open their profile to view plans</string>
+
+    <string name="artist_hub_tags_filter_hint">Filter popular theme tags…</string>
+    <string name="artist_hub_tags_count_meta">%1$d artists</string>
+    <string name="artist_hub_tags_request_meta">%1$d open</string>
+
+    <string name="artist_hub_lens_prolific">Prolific</string>
+    <string name="artist_hub_lens_series">Series Creators</string>
+    <string name="artist_hub_lens_tools_heading">Explore by Drawing Tool</string>
+
+    <string name="artist_hub_search_title">Instant Artist Search</string>
+    <string name="artist_hub_search_hint">Artist name, @account, or UID…</string>
+    <string name="artist_hub_search_empty_prompt">Search our indexed creator catalog by name, @handle, or UID instantly</string>
+    <string name="artist_hub_search_no_results">No artists found matching "%1$s"</string>
+    <string name="artist_hub_directory_empty">No artists match the current filters</string>
+    <string name="artist_hub_unavailable">Artist Hub snapshot is warming up, please try again shortly</string>
+
+    <string name="rank_gate_benefit_artist_hub">Unlock full Artist Hub browsing, Request Plaza filters, tag &amp; tool lenses, and instant artist search</string>
+</resources>

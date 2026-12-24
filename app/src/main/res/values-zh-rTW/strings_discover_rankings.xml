@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">依短篇、中篇與長篇分類的小說收藏榜</string>
     <string name="discover_rank_desc_ai">AI 生成作品收藏排行</string>
     <string name="discover_rank_desc_artist">依全部作品累計收藏排名的畫師總榜</string>
+    <string name="discover_rank_desc_artist_hub">約稿廣場、畫師檔案、作畫工具與題材找畫師</string>
     <string name="discover_rank_desc_trending_artists">今日、本週與本月關注飆升的畫師</string>
     <string name="discover_rank_desc_artist_avg">依單作平均收藏篩選的高品質畫師</string>
     <string name="discover_rank_desc_tag">熱門標籤排行與對應高收藏作品牆</string>

@@ -123,6 +123,9 @@ enum class TemplateRoute(@JvmField val key: String) {
 
     /** 指定画师的站内高赞作品库（插画与小说）。 */
     CORPUS_ARTIST_WORKS("CorpusArtistWorks"),
+
+    /** 画师专区（融合全站作品库与画师完整档案：约稿广场、题材找画师、高产/连载/作画工具发现与极速检索）。 */
+    ARTIST_HUB("ArtistHub"),
     MY_ILLUST_COLLECTION("我的插画收藏"),
     MY_NOVEL_COLLECTION("我的小说收藏"),
 

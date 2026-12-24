@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">Top novels grouped by short, medium, and long length</string>
     <string name="discover_rank_desc_ai">Top bookmarked AI-generated works</string>
     <string name="discover_rank_desc_artist">Creators ranked by total bookmarks across all works</string>
+    <string name="discover_rank_desc_artist_hub">Request plaza, creator profiles, drawing tools, and tag discovery</string>
     <string name="discover_rank_desc_trending_artists">Fast-rising artists across today, this week, and this month</string>
     <string name="discover_rank_desc_artist_avg">Quality-focused creators ranked by average bookmarks per work</string>
     <string name="discover_rank_desc_tag">Top tags and high-bookmark work walls by theme</string>

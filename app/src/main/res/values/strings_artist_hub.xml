@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artist_hub_eyebrow">ARTISTS</string>
+    <string name="artist_hub_title">画师专区</string>
+    <string name="artist_hub_subtitle">融合全站收录与画师档案 · 约稿广场 · 按题材与工具发现宝藏画师</string>
+    <string name="artist_hub_search_placeholder">搜画师昵称、@账号或 UID…</string>
+    <string name="artist_hub_hero_pulse_line">收录 %1$s 画师 · %2$s 档案 · %3$s 位约稿中</string>
+    <string name="artist_hub_hero_pulse_simple">收录 %1$s 画师 · %2$s 位约稿中</string>
+
+    <string name="artist_hub_tab_explore">发现</string>
+    <string name="artist_hub_tab_request">约稿广场</string>
+    <string name="artist_hub_tab_tags">题材</string>
+    <string name="artist_hub_tab_archive">特色档案</string>
+
+    <string name="artist_hub_kind_all">全部</string>
+    <string name="artist_hub_kind_illust">插画</string>
+    <string name="artist_hub_kind_manga">漫画</string>
+    <string name="artist_hub_kind_novel">小说</string>
+
+    <string name="artist_hub_sort_popular">综合人气</string>
+    <string name="artist_hub_sort_p50">中位数实力</string>
+    <string name="artist_hub_sort_recent">近期活跃</string>
+    <string name="artist_hub_sort_prolific">高产作品</string>
+    <string name="artist_hub_sort_short_popular">人气</string>
+    <string name="artist_hub_sort_short_p50">实力</string>
+    <string name="artist_hub_sort_short_recent">活跃</string>
+    <string name="artist_hub_sort_short_prolific">高产</string>
+
+    <string name="artist_hub_filter_title">筛选</string>
+    <string name="artist_hub_filter_count">筛选 %1$d</string>
+    <string name="artist_hub_filter_request_only">仅看可约稿</string>
+    <string name="artist_hub_filter_profile_only">仅看完整档案</string>
+    <string name="artist_hub_filter_exclude_ai">排除 AI 画师</string>
+    <string name="artist_hub_filter_reset">重置筛选</string>
+
+    <string name="artist_hub_badge_request">约稿中</string>
+    <string name="artist_hub_badge_series">连载</string>
+    <string name="artist_hub_metric_p50">中位 %1$s藏</string>
+    <string name="artist_hub_metric_archive_ratio">收录 %1$d/%2$d 作</string>
+    <string name="artist_hub_metric_archive_only">收录 %1$d 作</string>
+    <string name="artist_hub_metric_series">连载作者</string>
+    <string name="artist_hub_action_corpus_works">站内高赞作品</string>
+    <string name="artist_hub_action_profile">Pixiv 主页</string>
+
+    <string name="artist_hub_request_all_tags">全部约稿</string>
+    <string name="artist_hub_request_banner_title">Pixiv Request 约稿广场</string>
+    <string name="artist_hub_request_banner_desc">直接筛选站内已开启约稿的画师，点击主页即可查看约稿方案</string>
+
+    <string name="artist_hub_tags_filter_hint">筛选热门题材标签…</string>
+    <string name="artist_hub_tags_count_meta">%1$d 位画师</string>
+    <string name="artist_hub_tags_request_meta">%1$d 可约稿</string>
+
+    <string name="artist_hub_lens_prolific">高产大触</string>
+    <string name="artist_hub_lens_series">连载作者</string>
+    <string name="artist_hub_lens_tools_heading">按作画工具找同好</string>
+
+    <string name="artist_hub_search_title">画师专区极速检索</string>
+    <string name="artist_hub_search_hint">输入画师名、@账号或 UID…</string>
+    <string name="artist_hub_search_empty_prompt">输入画师昵称、@账号或 UID 即可秒搜本地画师库，不消耗借号配额</string>
+    <string name="artist_hub_search_no_results">未在画师库中找到匹配「%1$s」的画师</string>
+    <string name="artist_hub_directory_empty">当前筛选条件下暂无符合的画师</string>
+    <string name="artist_hub_unavailable">画师专区快照正在准备中，请稍后再试</string>
+
+    <string name="rank_gate_benefit_artist_hub">解锁画师专区完整翻页、约稿广场筛选、题材找画师、作画工具同好与站内画师秒搜</string>
+</resources>

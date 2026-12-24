@@ -89,6 +89,7 @@ class DiscoverRankingsSectionTest {
             TemplateRoute.TRENDING_ARTISTS,
             TemplateRoute.TAG_RANK,
             TemplateRoute.CORPUS_LIBRARY,
+            TemplateRoute.ARTIST_HUB,
             TemplateRoute.ARTIST_AVG_RANK,
             TemplateRoute.YEAR_RANK,
             TemplateRoute.CONSISTENT_ARTISTS,
@@ -322,6 +323,7 @@ class DiscoverRankingsSectionTest {
             "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
             "tag_rank" to TemplateRoute.TAG_RANK,
             "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
+            "artist_hub" to TemplateRoute.ARTIST_HUB,
             "month_rank" to TemplateRoute.MONTH_RANK,
             "year_rank" to TemplateRoute.YEAR_RANK,
         )

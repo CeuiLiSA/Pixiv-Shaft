@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">Топ новелл по объёму: короткие, средние и длинные</string>
     <string name="discover_rank_desc_ai">Рейтинг работ, созданных с помощью ИИ</string>
     <string name="discover_rank_desc_artist">Рейтинг авторов по сумме закладок всех работ</string>
+    <string name="discover_rank_desc_artist_hub">Профили авторов, заявки, инструменты и поиск по тегам</string>
     <string name="discover_rank_desc_trending_artists">Авторы с быстрым ростом подписок за день, неделю и месяц</string>
     <string name="discover_rank_desc_artist_avg">Авторы с высоким средним числом закладок на работу</string>
     <string name="discover_rank_desc_tag">Популярные теги и лучшие работы по темам</string>

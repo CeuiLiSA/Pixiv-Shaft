@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="artist_hub_explore_feed_host" type="id" />
+    <item name="artist_hub_request_feed_host" type="id" />
+    <item name="artist_hub_tags_feed_host" type="id" />
+    <item name="artist_hub_archive_feed_host" type="id" />
+    <item name="artist_hub_search_feed_host" type="id" />
+</resources>

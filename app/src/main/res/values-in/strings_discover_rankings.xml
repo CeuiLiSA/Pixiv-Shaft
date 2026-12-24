@@ -23,6 +23,7 @@
     <string name="discover_rank_desc_novel_length">Peringkat novel berdasarkan panjang pendek, sedang, dan panjang</string>
     <string name="discover_rank_desc_ai">Peringkat bookmark karya buatan AI</string>
     <string name="discover_rank_desc_artist">Ilustrator menurut total bookmark seluruh karya</string>
+    <string name="discover_rank_desc_artist_hub">Buka komisi, profil kreator, alat gambar, dan pencarian tag</string>
     <string name="discover_rank_desc_trending_artists">Ilustrator yang sedang naik daun hari, minggu, dan bulan ini</string>
     <string name="discover_rank_desc_artist_avg">Ilustrator berkualitas dengan rata-rata bookmark tinggi</string>
     <string name="discover_rank_desc_tag">Tag terpopuler dan dinding karya pilihan per tema</string>

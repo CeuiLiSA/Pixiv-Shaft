@@ -55,6 +55,7 @@ class CorpusGatePolicyTest {
         TemplateRoute.CORPUS_LIBRARY,
         TemplateRoute.CORPUS_TAG_DETAIL,
         TemplateRoute.CORPUS_ARTIST_WORKS,
+        TemplateRoute.ARTIST_HUB,
     )
 
     @Before

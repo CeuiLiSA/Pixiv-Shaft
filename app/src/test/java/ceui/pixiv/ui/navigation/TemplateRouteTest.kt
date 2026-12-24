@@ -144,6 +144,7 @@ class TemplateRouteTest {
             "CORPUS_TOPIC_UPDATES" to "CorpusTopicUpdates",
             "CORPUS_SEARCH" to "CorpusSearch",
             "CORPUS_ARTIST_WORKS" to "CorpusArtistWorks",
+            "ARTIST_HUB" to "ArtistHub",
             "MY_ILLUST_COLLECTION" to "我的插画收藏",
             "MY_NOVEL_COLLECTION" to "我的小说收藏",
             "BOOKMARK_LIBRARY" to "收藏库",

@@ -384,7 +384,7 @@ internal class RankingBadgeArtView(
                 drawDot(canvas, w * 0.78f, h * 0.78f, 1.8f * unit)
             }
 
-            RankArtStyle.ARTIST_CROWN, RankArtStyle.TAG_LAYERS -> {
+            RankArtStyle.ARTIST_CROWN, RankArtStyle.ARTIST_HUB_STAGE, RankArtStyle.TAG_LAYERS -> {
                 motifPaint.color = Color.argb(40, 255, 255, 255)
                 canvas.withRotation(-24f, w * 0.5f, h * 0.5f) {
                     workRect.set(4f * unit, 18f * unit, 56f * unit, 42f * unit)
@@ -429,6 +429,7 @@ internal class RankingBadgeArtView(
             RankArtStyle.NOVEL_PAGES -> Triple(0xFF3730A3.toInt(), 0xFF4F46E5.toInt(), 0xFFC7D2FE.toInt())
             RankArtStyle.AI_PRISM -> Triple(0xFF4338CA.toInt(), 0xFF06B6D4.toInt(), 0xFFA5F3FC.toInt())
             RankArtStyle.ARTIST_CROWN -> Triple(0xFF6D28D9.toInt(), 0xFF8B5CF6.toInt(), 0xFFDDD6FE.toInt())
+            RankArtStyle.ARTIST_HUB_STAGE -> Triple(0xFF9D174D.toInt(), 0xFF7C3AED.toInt(), 0xFFFBCFE8.toInt())
             RankArtStyle.TRENDING_FLAME -> Triple(0xFFDC2626.toInt(), 0xFFF97316.toInt(), 0xFFFED7AA.toInt())
             RankArtStyle.AVG_STAR -> Triple(0xFFB45309.toInt(), 0xFFEAB308.toInt(), 0xFFFEF08A.toInt())
             RankArtStyle.TAG_LAYERS -> Triple(0xFF0E7490.toInt(), 0xFF14B8A6.toInt(), 0xFF99F6E4.toInt())

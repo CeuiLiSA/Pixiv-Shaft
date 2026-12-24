@@ -48,6 +48,8 @@ import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.transfer.DeviceTransferFragment
 import ceui.pixiv.ui.account.AccountSwitchV3Fragment
 import ceui.pixiv.ui.account.EmailBackupV3Fragment
+import ceui.pixiv.ui.artist.ArtistHubFragment
+import ceui.pixiv.ui.artist.ArtistHubNavigation
 import ceui.pixiv.ui.bulk.BulkSelectHandoff
 import ceui.pixiv.ui.bulk.BulkSelectV3Fragment
 import ceui.pixiv.ui.bulk.NovelBulkSelectV3Fragment
@@ -468,6 +470,12 @@ object TemplateRouteFactory {
                     artistName = intent.getStringExtra(CorpusNavigation.ARG_ARTIST_NAME),
                     artistAvatarUrl = intent.getStringExtra(CorpusNavigation.ARG_ARTIST_AVATAR),
                     initialKind = CorpusWorkKind.fromApi(intent.getStringExtra(CorpusNavigation.ARG_INITIAL_KIND)),
+                )
+            TemplateRoute.ARTIST_HUB ->
+                ArtistHubFragment.newInstance(
+                    initialTab = intent.getStringExtra(ArtistHubNavigation.ARG_INITIAL_TAB),
+                    initialTag = intent.getStringExtra(ArtistHubNavigation.ARG_INITIAL_TAG),
+                    initialTool = intent.getStringExtra(ArtistHubNavigation.ARG_INITIAL_TOOL),
                 )
             // 已注册或首次在线访问 → 进入本地库，边回填边浏览；全量完成后再开放筛选。
             // 带 Params.FLAG 的 intent 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，
