@@ -450,7 +450,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         baseBind.listContainer.addView(webView)
-        webView.loadUrl("https://accounts.pixiv.net/login")
+        // 登录前先清空残留的旧 Cookie 与站点数据，并等待回调完成后再加载登录页，
+        // 避免 checkAndSaveCookie() 在首帧把已失效的旧 PHPSESSID 误判为登录成功导致重定向循环。
+        clearWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
+            loginRedirectGuard.reset()
+            webView.loadUrl("https://accounts.pixiv.net/login")
+        }
     }
 
     private var cookieSaved = false
