@@ -514,7 +514,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             val currentCookie = SessionManager.normalizeWebCookie(
                 CookieManager.getInstance().getCookie("https://www.pixiv.net"),
             )
-            if (currentCookie != normalized) return@launch
+            if (currentCookie != normalized) {
+                checkAndSaveCookie(webView)
+                return@launch
+            }
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)
@@ -524,7 +527,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 }
                 WebSessionManager.CheckResult.UNAVAILABLE,
                 WebSessionManager.CheckResult.STALE ->
-                    handleVerifyUnavailable(webView, normalized, appUid)
+                    handleVerifyUnavailable(webView, normalized, appUid, generation)
             }
         }
     }
@@ -629,6 +632,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         webView: WebView,
         normalized: String,
         appUid: Long,
+        generation: Long,
     ) {
         webView.stopLoading()
         if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
@@ -639,9 +643,19 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
             },
             onForceSave = {
-                if (isAdded && view != null && loginWebView === webView && !cookieSaved) {
-                    commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
+                if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                    generation != verifyGeneration || SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
                 }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                )
+                if (currentCookie != normalized) {
+                    checkAndSaveCookie(webView)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
             },
         )
     }

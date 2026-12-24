@@ -180,7 +180,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         if (args.saveCookies) {
             // 登录流程：先按域清除 Pixiv 旧 Cookie 与站点数据（避免误伤 FANBOX），完成后再加载登录页。
             clearPixivWebViewCookiesAndSiteData(binding.webView) {
-                if (!isAdded || this@WebFragment.view == null) return@clearPixivWebViewCookiesAndSiteData
+                if (!isAdded || this@WebFragment.view !== view) return@clearPixivWebViewCookiesAndSiteData
                 redirectGuard.reset()
                 binding.webView.loadUrl(args.url)
             }
@@ -233,7 +233,10 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             val currentCookie = SessionManager.normalizeWebCookie(
                 CookieManager.getInstance().getCookie("https://www.pixiv.net"),
             )
-            if (currentCookie != normalized) return@launch
+            if (currentCookie != normalized) {
+                verifyAndSaveCookie(webView, url)
+                return@launch
+            }
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(webView, url, normalized, verifiedSuccess = true, appUid = appUid)
@@ -243,7 +246,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                 }
                 WebSessionManager.CheckResult.UNAVAILABLE,
                 WebSessionManager.CheckResult.STALE ->
-                    handleVerifyUnavailable(webView, url, normalized, appUid)
+                    handleVerifyUnavailable(webView, url, normalized, appUid, generation)
             }
         }
     }
@@ -344,6 +347,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         url: String?,
         normalized: String,
         appUid: Long,
+        generation: Long,
     ) {
         webView.stopLoading()
         if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
@@ -354,9 +358,19 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                 clearCookieAndReload(webView, rejectedCookie = normalized)
             },
             onForceSave = {
-                if (isAdded && view != null && !cookieSaved) {
-                    commitLoggedInCookie(webView, url, normalized, verifiedSuccess = false, appUid = appUid)
+                if (!isAdded || view == null || cookieSaved || generation != verifyGeneration ||
+                    SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
                 }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                )
+                if (currentCookie != normalized) {
+                    verifyAndSaveCookie(webView, url)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                commitLoggedInCookie(webView, url, normalized, verifiedSuccess = false, appUid = appUid)
             },
         )
     }
