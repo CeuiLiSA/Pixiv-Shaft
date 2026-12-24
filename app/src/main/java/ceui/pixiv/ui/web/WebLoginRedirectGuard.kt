@@ -112,7 +112,7 @@ internal fun clearPixivWebViewCookiesAndSiteData(
     onCleared: () -> Unit,
 ) {
     webView.stopLoading()
-    webView.clearCache(true)
+    // 不调用 clearCache(true)：它会清空全应用所有 WebView 共享的磁盘缓存（含 FANBOX 等其他站点）。
     webView.clearHistory()
     webView.clearFormData()
     val webStorage = WebStorage.getInstance()
