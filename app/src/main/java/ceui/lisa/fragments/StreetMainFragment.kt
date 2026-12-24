@@ -639,6 +639,18 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
             context = requireContext(),
             onRejectClear = {
+                if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                    generation != verifyGeneration || SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                )
+                if (currentCookie != normalized) {
+                    checkAndSaveCookie(webView)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
                 lastRejectedCookie = normalized
                 clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
             },

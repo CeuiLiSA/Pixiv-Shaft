@@ -354,6 +354,18 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
             context = requireContext(),
             onRejectClear = {
+                if (!isAdded || view == null || cookieSaved || generation != verifyGeneration ||
+                    SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                )
+                if (currentCookie != normalized) {
+                    verifyAndSaveCookie(webView, url)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
                 lastRejectedCookie = normalized
                 clearCookieAndReload(webView, rejectedCookie = normalized)
             },
