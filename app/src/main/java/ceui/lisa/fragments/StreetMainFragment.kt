@@ -511,6 +511,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             ) {
                 return@launch
             }
+            val currentCookie = SessionManager.normalizeWebCookie(
+                CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+            )
+            if (currentCookie != normalized) return@launch
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)

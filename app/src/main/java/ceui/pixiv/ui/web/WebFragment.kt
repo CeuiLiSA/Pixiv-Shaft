@@ -180,7 +180,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         if (args.saveCookies) {
             // 登录流程：先按域清除 Pixiv 旧 Cookie 与站点数据（避免误伤 FANBOX），完成后再加载登录页。
             clearPixivWebViewCookiesAndSiteData(binding.webView) {
-                if (!isAdded || view == null) return@clearPixivWebViewCookiesAndSiteData
+                if (!isAdded || this@WebFragment.view == null) return@clearPixivWebViewCookiesAndSiteData
                 redirectGuard.reset()
                 binding.webView.loadUrl(args.url)
             }
@@ -230,6 +230,10 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             if (generation != verifyGeneration) return@launch
             if (verifyingCookie == normalized) verifyingCookie = null
             if (!isAdded || view == null || cookieSaved || SessionManager.loggedInUid != appUid) return@launch
+            val currentCookie = SessionManager.normalizeWebCookie(
+                CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+            )
+            if (currentCookie != normalized) return@launch
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(webView, url, normalized, verifiedSuccess = true, appUid = appUid)
