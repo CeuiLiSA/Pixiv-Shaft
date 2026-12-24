@@ -1945,7 +1945,7 @@
     <string name="street_web_login_success">Berhasil masuk</string>
     <string name="street_csrf_failed">Gagal mendapatkan kredensial sesi web, silakan masuk sekali lagi.</string>
     <string name="web_login_redirect_loop_title">Loop Pengalihan Terdeteksi</string>
-    <string name="web_login_redirect_loop_message">Terdeteksi pengalihan berulang tanpa henti. Menghapus cookie dan data situs browser bawaan mungkin dapat mengatasinya. Hapus sekarang?</string>
+    <string name="web_login_redirect_loop_message">Terdeteksi pengalihan berulang tanpa henti. Menghapus semua cookie dan data situs yang tersimpan di browser bawaan aplikasi ini (termasuk FANBOX dan situs lainnya) mungkin dapat mengatasinya. Hapus sekarang?</string>
     <string name="web_login_redirect_loop_clear">Hapus</string>
     <string name="web_login_account_mismatch_title">Akun Tidak Cocok</string>
     <string name="web_login_account_mismatch_message">Login berhasil, tetapi akun ini tidak cocok dengan akun yang sedang login di Shaft.</string>

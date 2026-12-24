@@ -178,9 +178,9 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
 
         if (args.saveCookies) {
-            // 登录流程：先清除旧 Cookie 与站点数据，等待回调完成后再加载登录页，避免异步竞态。
-            clearWebViewCookiesAndSiteData(binding.webView) {
-                if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
+            // 登录流程：先按域清除 Pixiv 旧 Cookie 与站点数据（避免误伤 FANBOX），完成后再加载登录页。
+            clearPixivWebViewCookiesAndSiteData(binding.webView) {
+                if (!isAdded || view == null) return@clearPixivWebViewCookiesAndSiteData
                 redirectGuard.reset()
                 binding.webView.loadUrl(args.url)
             }
@@ -277,27 +277,34 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     private fun clearCookieAndReload(
         webView: WebView,
         rejectedCookie: String? = null,
+        clearAllSiteData: Boolean = false,
     ) {
         cancelActiveVerify()
         webView.stopLoading()
         clearStoredCookieIfMatches(rejectedCookie)
-        clearWebViewCookiesAndSiteData(webView) {
-            if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
-            cookieSaved = false
-            verifyingCookie = null
-            lastRejectedCookie = null
-            redirectGuard.reset()
-            webView.loadUrl(args.url)
+        val onCleared = {
+            if (isAdded && view != null) {
+                cookieSaved = false
+                verifyingCookie = null
+                lastRejectedCookie = null
+                redirectGuard.reset()
+                webView.loadUrl(args.url)
+            }
+        }
+        if (clearAllSiteData) {
+            clearWebViewCookiesAndSiteData(webView, onCleared)
+        } else {
+            clearPixivWebViewCookiesAndSiteData(webView, onCleared)
         }
     }
 
     private fun handleAccountMismatch(webView: WebView) {
         cancelActiveVerify()
         webView.stopLoading()
-        // 串号 Cookie 从未写入 MMKV，只清内置浏览器 Cookie 与站点数据，避免误删原本正确的会话。
+        // 串号 Cookie 从未写入 MMKV，只按域清 Pixiv Cookie 与站点数据，避免误删原本正确的会话与 FANBOX。
         var cleared = false
         var pendingAction: (() -> Unit)? = null
-        clearWebViewCookiesAndSiteData(webView) {
+        clearPixivWebViewCookiesAndSiteData(webView) {
             cleared = true
             val action = pendingAction
             pendingAction = null
@@ -429,7 +436,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
         redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
             if (!isAdded || view == null) return@showWebLoginRedirectLoopDialog
-            clearCookieAndReload(webView)
+            clearCookieAndReload(webView, clearAllSiteData = true)
         }
     }
 

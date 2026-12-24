@@ -45,6 +45,7 @@ import ceui.pixiv.session.WebSessionManager
 import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.web.WebLoginRedirectGuard
+import ceui.pixiv.ui.web.clearPixivWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
 import ceui.pixiv.ui.web.showWebLoginAccountMismatchDialog
@@ -457,10 +458,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         baseBind.listContainer.addView(webView)
-        // 登录前先清空残留的旧 Cookie 与站点数据，并等待回调完成后再加载登录页，
+        // 登录前先按域清空 Pixiv 残留的旧 Cookie 与站点数据（避免误伤 FANBOX），
         // 避免 checkAndSaveCookie() 在首帧把已失效的旧 PHPSESSID 误判为登录成功导致重定向循环。
-        clearWebViewCookiesAndSiteData(webView) {
-            if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
+        clearPixivWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
             loginRedirectGuard.reset()
             webView.loadUrl("https://accounts.pixiv.net/login")
         }
@@ -564,8 +565,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         cancelActiveVerify()
         webView.stopLoading()
         clearStoredCookieIfMatches(rejectedCookie)
-        clearWebViewCookiesAndSiteData(webView) {
-            if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
+        clearPixivWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
             cookieSaved = false
             verifyingCookie = null
             lastRejectedCookie = null
@@ -578,10 +579,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private fun handleAccountMismatch(webView: WebView) {
         cancelActiveVerify()
         webView.stopLoading()
-        // 串号 Cookie 从未写入 MMKV，只清内置浏览器 Cookie 与站点数据，避免误删原本正确的会话。
+        // 串号 Cookie 从未写入 MMKV，只按域清 Pixiv Cookie 与站点数据，避免误删原本正确的会话与 FANBOX。
         var cleared = false
         var pendingAction: (() -> Unit)? = null
-        clearWebViewCookiesAndSiteData(webView) {
+        clearPixivWebViewCookiesAndSiteData(webView) {
             cleared = true
             val action = pendingAction
             pendingAction = null

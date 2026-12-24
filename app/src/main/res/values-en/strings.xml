@@ -1920,7 +1920,7 @@
     <string name="street_web_login_success">Login successful</string>
     <string name="street_csrf_failed">Could not obtain the web session credential. Please sign in again.</string>
     <string name="web_login_redirect_loop_title">Redirect Loop Detected</string>
-    <string name="web_login_redirect_loop_message">An infinite redirect loop was detected. Clearing the built-in browser cookies and site data may resolve it. Clear now?</string>
+    <string name="web_login_redirect_loop_message">An infinite redirect loop was detected. Clearing all cookies and site data stored in this app\'s built-in browser (including FANBOX and other sites) may resolve it. Clear now?</string>
     <string name="web_login_redirect_loop_clear">Clear</string>
     <string name="web_login_account_mismatch_title">Account Mismatch</string>
     <string name="web_login_account_mismatch_message">Login succeeded, but this account does not match the account currently logged into Shaft.</string>

@@ -87,6 +87,51 @@ internal class WebLoginRedirectGuard(
  * 强制清空内置浏览器 Cookie、站点数据（WebStorage）、缓存、历史记录与表单数据，
  * 完成后在主线程回调 [onCleared]。
  */
+private val PIXIV_LOGIN_ORIGINS = listOf(
+    "https://www.pixiv.net",
+    "https://accounts.pixiv.net",
+)
+
+private const val EXPIRED_COOKIE_HOST_SUFFIX =
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure"
+private const val EXPIRED_COOKIE_DOMAIN_SUFFIX =
+    "Domain=.pixiv.net; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure"
+
+internal fun parseCookieNames(cookieHeader: String?): List<String> =
+    cookieHeader.orEmpty()
+        .split(';')
+        .mapNotNull { part -> part.substringBefore('=').trim().takeIf { it.isNotEmpty() } }
+        .distinct()
+
+/**
+ * 仅清理 Pixiv 登录相关域（`www.pixiv.net` / `accounts.pixiv.net` / `.pixiv.net`）的 Cookie 与站点数据，
+ * 避免误伤共享同一个 WebView `CookieManager` 的 FANBOX 等其他站点会话。
+ */
+internal fun clearPixivWebViewCookiesAndSiteData(
+    webView: WebView,
+    onCleared: () -> Unit,
+) {
+    webView.stopLoading()
+    webView.clearCache(true)
+    webView.clearHistory()
+    webView.clearFormData()
+    val webStorage = WebStorage.getInstance()
+    val cookieManager = CookieManager.getInstance()
+    for (origin in PIXIV_LOGIN_ORIGINS) {
+        webStorage.deleteOrigin(origin)
+        for (name in parseCookieNames(cookieManager.getCookie(origin))) {
+            cookieManager.setCookie(origin, "$name=; $EXPIRED_COOKIE_HOST_SUFFIX")
+            cookieManager.setCookie(origin, "$name=; $EXPIRED_COOKIE_DOMAIN_SUFFIX")
+        }
+    }
+    cookieManager.flush()
+    webView.post(onCleared)
+}
+
+/**
+ * 强制清空内置浏览器全部 Cookie、站点数据（WebStorage）、缓存、历史记录与表单数据，
+ * 仅在检测到无限重定向且用户确认清空时作为兜底使用；完成后在主线程回调 [onCleared]。
+ */
 internal fun clearWebViewCookiesAndSiteData(
     webView: WebView,
     onCleared: () -> Unit,

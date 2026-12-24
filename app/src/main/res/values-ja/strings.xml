@@ -1914,7 +1914,7 @@
     <string name="street_web_login_success">ログイン成功</string>
     <string name="street_csrf_failed">ウェブセッションの認証情報を取得できませんでした。もう一度ログインしてください。</string>
     <string name="web_login_redirect_loop_title">リダイレクトループを検出</string>
-    <string name="web_login_redirect_loop_message">ページが繰り返しリダイレクトされています。内蔵ブラウザの Cookie とサイトデータを消去すると解決する可能性があります。消去しますか？</string>
+    <string name="web_login_redirect_loop_message">ページが繰り返しリダイレクトされています。このアプリの内蔵ブラウザに保存されているすべての Cookie とサイトデータ（FANBOX などの他サイトを含む）を消去すると解決する可能性があります。消去しますか？</string>
     <string name="web_login_redirect_loop_clear">消去</string>
     <string name="web_login_account_mismatch_title">アカウント不一致</string>
     <string name="web_login_account_mismatch_message">ログインに成功しましたが、このアカウントは現在 Shaft にログインしているアカウントと一致しません。</string>
