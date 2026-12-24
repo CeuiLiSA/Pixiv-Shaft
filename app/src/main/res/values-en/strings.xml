@@ -2197,6 +2197,11 @@
     <string name="setting_max_concurrent_downloads_one">1 (serial · default)</string>
     <string name="setting_max_concurrent_downloads_n">%1$d in parallel</string>
     <string name="setting_max_concurrent_downloads_changed">Concurrent downloads set to %1$d</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d in parallel requires %2$s</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">Free supports 1–3 concurrent downloads. Subscribe to PRO for 8 in parallel, or MAX for 16.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">Free supports 1–3 concurrent downloads and PRO supports 8. Subscribe to MAX to unlock 16 in parallel.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">PRO supports up to 8 concurrent downloads. Upgrade to MAX to unlock 16 in parallel.</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">View %1$s plan</string>
     <string name="dlmgr_done_export_empty">No completed works to export</string>
     <string name="dlmgr_done_export_share_title">Export completed downloads</string>
     <string name="dlmgr_done_export_summary">Exported %1$d image link(s)</string>

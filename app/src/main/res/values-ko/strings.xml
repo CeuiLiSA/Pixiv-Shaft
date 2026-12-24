@@ -2191,6 +2191,11 @@
     <string name="setting_max_concurrent_downloads_one">1 (직렬 · 기본값)</string>
     <string name="setting_max_concurrent_downloads_n">%1$d개 병렬</string>
     <string name="setting_max_concurrent_downloads_changed">동시 다운로드 수가 %1$d로 설정됨</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d개 병렬은 %2$s 전용입니다</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">무료 버전은 1–3개 동시 다운로드를 지원합니다. PRO에서 8개, MAX에서 16개 병렬을 사용할 수 있습니다.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">무료 버전은 1–3개, PRO는 8개 동시 다운로드를 지원합니다. MAX를 구독하면 16개 병렬을 사용할 수 있습니다.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">현재 PRO는 최대 8개 동시 다운로드를 지원합니다. MAX로 업그레이드하면 16개 병렬을 사용할 수 있습니다.</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">%1$s 플랜 보기</string>
     <string name="dlmgr_done_export_empty">내보낼 완료된 작품이 없습니다</string>
     <string name="dlmgr_done_export_share_title">완료된 다운로드 내보내기</string>
     <string name="dlmgr_done_export_summary">%1$d개 이미지 직접 링크를 내보냈습니다</string>

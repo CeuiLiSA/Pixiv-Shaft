@@ -2197,6 +2197,11 @@
     <string name="setting_max_concurrent_downloads_one">1 (sıralı · varsayılan)</string>
     <string name="setting_max_concurrent_downloads_n">%1$d paralel</string>
     <string name="setting_max_concurrent_downloads_changed">Eş zamanlı indirme sayısı %1$d olarak ayarlandı</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d paralel indirme için %2$s gerekir</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">Ücretsiz sürüm 1–3 eş zamanlı indirmeyi destekler. PRO ile 8, MAX ile 16 paralel indirme açılır.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">Ücretsiz sürüm 1–3, PRO ise 8 eş zamanlı indirmeyi destekler. 16 paralel indirme için MAX planına geçin.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">Mevcut PRO planı en fazla 8 eş zamanlı indirmeyi destekler. 16 paralel indirme için MAX planına yükseltin.</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">%1$s planını incele</string>
     <string name="dlmgr_done_export_empty">Dışa aktarılacak tamamlanan eser yok</string>
     <string name="dlmgr_done_export_share_title">Tamamlanan indirmeleri dışa aktar</string>
     <string name="dlmgr_done_export_summary">%1$d resim doğrudan bağlantısı dışa aktarıldı</string>

@@ -144,8 +144,8 @@ class ManagerStagingConcurrencyTest {
             override fun getFileUri(): Uri = insert()
         }
 
-        // 单流 (maxConc=1) 到高并发 (maxConc=32) 口径一致：content:// 一律 staging，file:// / gif 直写。
-        for (concurrency in listOf(1, 2, 5, 8, 16, 20, Settings.MAX_CONCURRENT_DOWNLOADS)) {
+        // 单流 (maxConc=1) 到高并发 (maxConc=16) 口径一致：content:// 一律 staging，file:// / gif 直写。
+        for (concurrency in listOf(1, 2, 3, 8, Settings.MAX_CONCURRENT_DOWNLOADS)) {
             Shaft.sSettings.maxConcurrentDownloads = concurrency
             assertEquals(concurrency, Shaft.sSettings.maxConcurrentDownloads)
             assertTrue("maxConc=$concurrency MediaStore MUST stage", Manager.shouldUseStaging(mediaStoreFactory))

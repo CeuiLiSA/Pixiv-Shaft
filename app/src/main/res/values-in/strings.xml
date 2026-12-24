@@ -2220,6 +2220,11 @@
     <string name="setting_max_concurrent_downloads_one">1 (berurutan · default)</string>
     <string name="setting_max_concurrent_downloads_n">%1$d bersamaan</string>
     <string name="setting_max_concurrent_downloads_changed">Unduhan bersamaan diatur ke %1$d</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d bersamaan memerlukan %2$s</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">Versi gratis mendukung 1–3 unduhan bersamaan. Berlangganan PRO untuk 8 bersamaan, atau MAX untuk 16.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">Versi gratis mendukung 1–3 unduhan bersamaan dan PRO mendukung 8. Berlangganan MAX untuk membuka 16 bersamaan.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">Paket PRO saat ini mendukung hingga 8 unduhan bersamaan. Tingkatkan ke MAX untuk membuka 16 bersamaan.</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">Lihat paket %1$s</string>
     <string name="dlmgr_done_export_empty">Tidak ada karya selesai untuk diekspor</string>
     <string name="dlmgr_done_export_share_title">Ekspor unduhan selesai</string>
     <string name="dlmgr_done_export_summary">%1$d tautan langsung gambar diekspor</string>

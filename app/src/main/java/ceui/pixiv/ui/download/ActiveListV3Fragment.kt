@@ -63,7 +63,7 @@ import javax.inject.Inject
  * 完全替代旧的 1s 轮询 + DOWNLOAD_ING 广播 + tickle channel 三层架构 ——
  * 0 timer、0 broadcast。
  *
- * 并发下载（Settings.maxConcurrentDownloads，默认 1，上限 Settings.MAX_CONCURRENT_DOWNLOADS=32）：
+ * 并发下载（Settings.maxConcurrentDownloads，默认 1，上限 Settings.MAX_CONCURRENT_DOWNLOADS=16）：
  *   - 任意时刻 DOWNLOADING 数量 ≤ 用户配置的并发数
  *   - 其余可下载的 page 处于 INIT（等待）
  *   - 「不自动下载」入列的项是 PAUSED：没有任何自动唤醒源，只能由用户点播放键 / 「继续」启动

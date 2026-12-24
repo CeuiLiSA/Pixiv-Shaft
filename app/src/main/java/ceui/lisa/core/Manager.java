@@ -120,7 +120,7 @@ public class Manager {
     }
     /**
      * 多任务并发下载的运行句柄表（key = item.uuid），值是 {@link DownloadTask}（替代 Rx
-     * {@code Disposable}）。旧设计是单一 handle（串行），现在支持 1-32 并发：每个正在传的
+     * {@code Disposable}）。旧设计是单一 handle（串行），现在支持 1-16 并发：每个正在传的
      * page 各占一个 entry。stopOne(uuid) 只 cancel 那一个；stopAll() cancel 全部。
      */
     private final Map<String, DownloadTask> handles = new ConcurrentHashMap<>();
@@ -922,11 +922,8 @@ public class Manager {
      */
     public synchronized void pumpAvailableSlots() {
         if (!isRunning && releasedIllusts.isEmpty()) return;
-        int max = Shaft.sSettings.getMaxConcurrentDownloads();
-        if (max < 1) max = 1;
-        if (max > ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS) {
-            max = ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS;
-        }
+        int max = ceui.pixiv.download.DownloadConcurrencyPolicy.effectiveConcurrency(
+                Shaft.getContext(), Shaft.sSettings.getMaxConcurrentDownloads());
 
         int activeBefore = activeCount();
         int active = activeBefore;

@@ -12,20 +12,26 @@ import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.download.IllustDownload
-import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.DownloadLimitTypeUtil
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.queue.DownloadQueueDao
 import ceui.pixiv.db.queue.DownloadQueueEntity
 import ceui.pixiv.db.queue.QueueStatus
 import ceui.pixiv.db.queue.WorkType
+import ceui.pixiv.download.DownloadConcurrencyPolicy
+import ceui.pixiv.download.IllustCaptionExporter
 import ceui.pixiv.download.RecordedPageProbe
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.download.StorageSpaceGuard
+import ceui.pixiv.download.maintenance.MediaStoreOrphanCleaner
 import ceui.pixiv.download.toast.DownloadToastKind
 import ceui.pixiv.download.toast.DownloadToasts
-import ceui.pixiv.download.IllustCaptionExporter
-import ceui.pixiv.download.maintenance.MediaStoreOrphanCleaner
+import ceui.pixiv.ui.usage.MembershipTier
+import ceui.pixiv.ui.usage.PlanEntitlements
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,9 +52,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * 批量下载持久化队列消费者 —— 页级并发流水线。
@@ -90,7 +93,20 @@ import javax.inject.Singleton
  *   ```
  */
 @Singleton
-class QueueDownloadManager @Inject constructor(@ApplicationContext app: Context) {
+class QueueDownloadManager internal constructor(
+    app: Context,
+    private val currentTierProvider: () -> MembershipTier,
+) {
+    /**
+     * [entitlements] 用 Lazy：本类随 Application 注入，构造期不能提前触碰登录态与远程配置。
+     */
+    @Inject
+    constructor(
+        @ApplicationContext app: Context,
+        entitlements: dagger.Lazy<PlanEntitlements>,
+    ) : this(app, { entitlements.get().currentTier() })
+
+    internal constructor(app: Context) : this(app, { MembershipTier.FREE })
 
     /** 由 Hilt 以 @Singleton 构造并经 ServicesProvider 暴露；构造只存 context，不碰 DB。 */
     private val appContext: Context = app.applicationContext
@@ -776,7 +792,7 @@ class QueueDownloadManager @Inject constructor(@ApplicationContext app: Context)
      */
     private suspend fun fillSlots(): Boolean {
         val maxConcRaw = runCatching { Shaft.sSettings.getMaxConcurrentDownloads() }.getOrDefault(1)
-        val maxConc = maxConcRaw.coerceIn(1, ceui.lisa.utils.Settings.MAX_CONCURRENT_DOWNLOADS)
+        val maxConc = DownloadConcurrencyPolicy.effectiveConcurrency(maxConcRaw, currentTierProvider())
 
         // 防御性迭代上限。正常 budget = maxConc 次"添加"+ 至多 maxConc 次"拉行"
         // = 2*maxConc；+8 给 retry path 偶发返回 false 重拉的余量。命中说明上面

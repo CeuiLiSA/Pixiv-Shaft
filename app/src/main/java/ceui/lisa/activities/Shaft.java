@@ -1073,9 +1073,9 @@ public class Shaft extends Application implements ServicesProvider {
                 () -> cfEdgeDiscovery != null && cfEdgeDiscovery.hasActiveTraffic()));
     }
 
-    private static final int MAX_IDLE_IMAGE_CONNECTIONS = Settings.MAX_CONCURRENT_DOWNLOADS;
+    private static final int MAX_IDLE_IMAGE_CONNECTIONS = Math.max(24, Settings.MAX_CONCURRENT_DOWNLOADS);
     private static final int MAX_IMAGE_REQUESTS = 128;
-    private static final int MAX_IMAGE_REQUESTS_PER_HOST = Settings.MAX_CONCURRENT_DOWNLOADS;
+    private static final int MAX_IMAGE_REQUESTS_PER_HOST = Math.max(24, Settings.MAX_CONCURRENT_DOWNLOADS);
     private static final long IMAGE_CONNECTION_KEEP_ALIVE_MINUTES = 30L;
 
     private OkHttpClient buildOkHttpClient() {
@@ -1086,9 +1086,9 @@ public class Shaft extends Application implements ServicesProvider {
         // 必须是 network interceptor，且要挂在最外层才能连进度追踪自己的 body 包装一起盖住
         // ——ProgressTracker.install() 内部就是 addNetworkInterceptor，所以得先加自己再交给它。
         // 下载(Manager)、ugoira 由本 client newBuilder() 派生，自动继承；聊天 WebSocket 是独立 client，不在内。
-        // Glide 缩略图、原图加载(ResumableOkHttpFetcher)与下载共享同一个 32 槽连接池，
+        // Glide 缩略图、原图加载(ResumableOkHttpFetcher)与下载共享同一个 24 槽连接池，
         // 避免列表滑完点进详情时第一张原图遇到空池被迫冷握手；同时放宽 Dispatcher 的
-        // maxRequestsPerHost（OkHttp 默认仅 5），与高并发下载上限保持一致。
+        // maxRequestsPerHost（OkHttp 默认仅 5），给高并发下载与图片加载留足余量。
         okhttp3.Dispatcher imageDispatcher = new okhttp3.Dispatcher();
         imageDispatcher.setMaxRequests(MAX_IMAGE_REQUESTS);
         imageDispatcher.setMaxRequestsPerHost(MAX_IMAGE_REQUESTS_PER_HOST);

@@ -16,7 +16,6 @@ import ceui.lisa.R;
 import ceui.lisa.activities.BaseActivity;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
-import ceui.lisa.core.Manager;
 import ceui.lisa.databinding.FragmentSettingsDownloadBinding;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.DownloadLimitTypeUtil;
@@ -27,11 +26,18 @@ import ceui.pixiv.download.DownloadsRegistry;
 import ceui.pixiv.download.config.OverwritePolicy;
 import ceui.pixiv.download.toast.DownloadToasts;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.settings.DownloadConcurrencyDialog;
 import ceui.pixiv.ui.settings.DownloadToastDialog;
 import ceui.pixiv.ui.settings.RenameDownloadedFilesFlow;
+import ceui.pixiv.ui.usage.PlanEntitlements;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · 下载 */
+@AndroidEntryPoint
 public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSettingsDownloadBinding> {
+
+    @Inject PlanEntitlements entitlements;
 
     private RenameDownloadedFilesFlow renameFlow;
 
@@ -394,51 +400,23 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
                         })
                         .show());
 
-        // 同时下载数（默认 1=串行，上限 Settings.MAX_CONCURRENT_DOWNLOADS=32，便于对冲镜像站单连接限速）
-        final int[] CONCURRENCY_VALUES = new int[]{1, 2, 3, 4, 5, 8, 12, 16, 20, 32};
-        final String[] CONCURRENCY_NAMES = new String[CONCURRENCY_VALUES.length];
-        for (int i = 0; i < CONCURRENCY_VALUES.length; i++) {
-            int value = CONCURRENCY_VALUES[i];
-            CONCURRENCY_NAMES[i] = value == 1
-                    ? getString(R.string.setting_max_concurrent_downloads_one)
-                    : getString(R.string.setting_max_concurrent_downloads_n, value);
-        }
-        final Runnable refreshConcurrencyLabel = () -> {
-            int n = Shaft.sSettings.getMaxConcurrentDownloads();
-            baseBind.maxConcurrentDownloads.setText(n == 1
-                    ? getString(R.string.setting_max_concurrent_downloads_one)
-                    : getString(R.string.setting_max_concurrent_downloads_n, n));
-        };
-        refreshConcurrencyLabel.run();
-        baseBind.maxConcurrentDownloads.setOnClickListener(v -> {
-            int current = Shaft.sSettings.getMaxConcurrentDownloads();
-            int checkedIndex = 0;
-            for (int i = 0; i < CONCURRENCY_VALUES.length; i++) {
-                if (CONCURRENCY_VALUES[i] == current) {
-                    checkedIndex = i;
-                    break;
-                }
-            }
-            new WitDialog.CheckableDialogBuilder(mActivity)
-                    .setCheckedIndex(checkedIndex)
-                    .addItems(CONCURRENCY_NAMES, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            int chosen = CONCURRENCY_VALUES[which];
-                            if (chosen != Shaft.sSettings.getMaxConcurrentDownloads()) {
-                                Shaft.sSettings.setMaxConcurrentDownloads(chosen);
-                                Local.setSettings(Shaft.sSettings);
-                                refreshConcurrencyLabel.run();
-                                Common.showToast(getString(R.string.setting_max_concurrent_downloads_changed, chosen));
-                                // 即时生效：仅 pump 新增的槽位，不要 startAll —— 那会把
-                                // 用户手动暂停的 item 一并恢复，违反用户预期。
-                                try { Manager.get().pumpAvailableSlots(); } catch (Exception ignored) {}
-                            }
-                            dialog.dismiss();
-                        }
-                    })
-                    .show();
+        // 同时下载数：免费 1 / 2 / 3，PRO 8，MAX 16
+        refreshConcurrencyLabel();
+        entitlements.observeSnapshot(getViewLifecycleOwner(), snapshot -> {
+            refreshConcurrencyLabel();
+            return kotlin.Unit.INSTANCE;
         });
+        baseBind.maxConcurrentDownloads.setOnClickListener(v ->
+                DownloadConcurrencyDialog.show(mActivity, entitlements, this::refreshConcurrencyLabel));
+    }
+
+    private void refreshConcurrencyLabel() {
+        if (baseBind == null || mContext == null || entitlements == null) return;
+        baseBind.maxConcurrentDownloads.setText(
+                DownloadConcurrencyDialog.formatSummary(
+                        mContext,
+                        Shaft.sSettings.getMaxConcurrentDownloads(),
+                        entitlements.currentTier()));
     }
 
     private void refreshNovelEpubOnImagesRow() {
@@ -543,5 +521,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
         refreshAria2Label();
         // 从系统目录选择器返回时刷新 PDF 默认目录名。
         refreshPdfExportFolderRow();
+        // 订阅状态变更或过期后返回时同步同时下载数展示。
+        refreshConcurrencyLabel();
     }
 }

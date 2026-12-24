@@ -2191,6 +2191,11 @@
     <string name="setting_max_concurrent_downloads_one">1（直列 · デフォルト）</string>
     <string name="setting_max_concurrent_downloads_n">%1$d 並列</string>
     <string name="setting_max_concurrent_downloads_changed">同時ダウンロード数を %1$d に設定</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d 並列には %2$s が必要です</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">無料版は 1〜3 並列まで対応しています。PRO で 8 並列、MAX で 16 並列を解放できます。</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">無料版は 1〜3 並列、PRO は 8 並列まで対応しています。MAX に加入すると 16 並列を解放できます。</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">現在の PRO は最大 8 並列まで対応しています。MAX にアップグレードすると 16 並列を解放できます。</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">%1$s プランを見る</string>
     <string name="dlmgr_done_export_empty">エクスポート可能な完了作品がありません</string>
     <string name="dlmgr_done_export_share_title">完了したダウンロードをエクスポート</string>
     <string name="dlmgr_done_export_summary">%1$d 件の画像直リンクをエクスポート</string>

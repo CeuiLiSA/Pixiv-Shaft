@@ -1755,8 +1755,8 @@ public class Settings {
         this.downloadLimitType = downloadLimitType;
     }
 
-    /** 并发图片下载上限；默认仍为 1（串行），高并发用于对冲单连接限速场景。 */
-    public static final int MAX_CONCURRENT_DOWNLOADS = 32;
+    /** 并发图片下载上限；默认 1（串行），免费支持 1–3，PRO 支持 8，MAX 支持 16。 */
+    public static final int MAX_CONCURRENT_DOWNLOADS = 16;
 
     /** clamp 到 [1, MAX_CONCURRENT_DOWNLOADS]；老用户/损坏配置（值为 0 / 负数）按 1 处理 */
     public int getMaxConcurrentDownloads() {

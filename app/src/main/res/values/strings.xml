@@ -2382,6 +2382,11 @@
     <string name="setting_max_concurrent_downloads_one">1（串行 · 默认）</string>
     <string name="setting_max_concurrent_downloads_n">%1$d 个并发</string>
     <string name="setting_max_concurrent_downloads_changed">同时下载数已设为 %1$d</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d 个并发需要 %2$s</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">免费版支持 1–3 个同时下载。开通 PRO 可解锁 8 个并发，升级 MAX 可解锁 16 个并发。</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">免费版支持 1–3 个同时下载，PRO 支持 8 个并发，开通 MAX 即可解锁 16 个并发。</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">当前 PRO 支持最多 8 个同时下载，升级 MAX 即可解锁 16 个并发。</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">了解 %1$s 方案</string>
     <string name="dlmgr_done_export_empty">没有已完成的作品可导出</string>
     <string name="dlmgr_done_export_share_title">导出已完成下载</string>
     <string name="dlmgr_done_export_summary">已导出 %1$d 张图片直链</string>

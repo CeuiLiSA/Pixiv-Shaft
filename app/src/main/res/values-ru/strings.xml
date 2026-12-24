@@ -2209,6 +2209,11 @@
     <string name="setting_max_concurrent_downloads_one">1 (последовательно · по умолчанию)</string>
     <string name="setting_max_concurrent_downloads_n">%1$d параллельно</string>
     <string name="setting_max_concurrent_downloads_changed">Одновременных загрузок: %1$d</string>
+    <string name="setting_max_concurrent_downloads_tier_title">%1$d параллельно доступно в %2$s</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_pro">В бесплатной версии доступно 1–3 одновременных загрузки. PRO открывает 8, а MAX — 16.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max">В бесплатной версии доступно 1–3 загрузки, в PRO — 8. Оформите MAX, чтобы открыть 16 параллельных загрузок.</string>
+    <string name="setting_max_concurrent_downloads_tier_msg_max_from_pro">Текущий план PRO поддерживает до 8 загрузок. Перейдите на MAX, чтобы открыть 16.</string>
+    <string name="setting_max_concurrent_downloads_tier_cta">О плане %1$s</string>
     <string name="dlmgr_done_export_empty">Нет завершённых работ для экспорта</string>
     <string name="dlmgr_done_export_share_title">Экспорт завершённых загрузок</string>
     <string name="dlmgr_done_export_summary">Экспортировано прямых ссылок на изображения: %1$d</string>
