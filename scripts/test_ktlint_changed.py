@@ -5,10 +5,15 @@ Run with: python3 -m unittest discover -s scripts -p 'test_ktlint_changed.py'
 
 from __future__ import annotations
 
+import io
+import json
 import subprocess
 import tempfile
 import unittest
+import urllib.error
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 import ktlint_changed as checker
 
@@ -202,6 +207,81 @@ class KtlintChangedGitIntegrationTest(unittest.TestCase):
             cwd=self.root,
         )
         self.assertEqual({10}, targets["app/src/main/NewName.kt"])
+
+
+class KtlintStandaloneRunnerTest(unittest.TestCase):
+    def test_read_ktlint_version_and_download_urls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            toml = Path(tmp) / "libs.versions.toml"
+            toml.write_text('[versions]\nktlint = "1.8.0"\n', encoding="utf-8")
+            version = checker.read_ktlint_version(toml)
+        self.assertEqual("1.8.0", version)
+        urls = checker.ktlint_download_urls(version)
+        self.assertTrue(any("maven.apache.org" in u for u in urls))
+        self.assertTrue(any("googleapis.com" in u for u in urls))
+        self.assertTrue(any("aliyun.com" in u for u in urls))
+        self.assertTrue(any("github.com/pinterest/ktlint/releases/download/1.8.0/ktlint" in u for u in urls))
+
+    def test_download_ktlint_jar_falls_back_to_next_mirror_and_validates_zip(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+        valid_jar_bytes = buf.getvalue()
+
+        def fake_urlopen(req, timeout=30):
+            url = req.full_url
+            if "fail-1" in url:
+                raise urllib.error.URLError("connection reset")
+            if "bad-zip" in url:
+                return io.BytesIO(b"not a jar")
+            return io.BytesIO(valid_jar_bytes)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "ktlint-cli-1.8.0-all.jar"
+            with mock.patch("ktlint_changed.urllib.request.urlopen", side_effect=fake_urlopen) as mocked:
+                result = checker.download_ktlint_jar(
+                    version="1.8.0",
+                    dest=dest,
+                    urls=[
+                        "https://fail-1.example/ktlint.jar",
+                        "https://bad-zip.example/ktlint.jar",
+                        "https://ok.example/ktlint.jar",
+                    ],
+                )
+            self.assertEqual(dest, result)
+            self.assertEqual(valid_jar_bytes, dest.read_bytes())
+            self.assertEqual(3, mocked.call_count)
+
+    def test_run_standalone_ktlint_accepts_exit_code_1_and_batches_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jar = root / "ktlint.jar"
+            jar.write_bytes(b"placeholder")
+            calls = []
+
+            def fake_run(cmd, cwd, stdout, stderr, text):
+                calls.append(cmd)
+                reporter_arg = next(a for a in cmd if a.startswith("--reporter=json,output="))
+                report_path = Path(reporter_arg.split("output=", 1)[1])
+                file_args = [a for a in cmd if a.endswith(".kt")]
+                report_path.write_text(
+                    json.dumps([{"file": f, "errors": []} for f in file_args]),
+                    encoding="utf-8",
+                )
+                return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+
+            with mock.patch("ktlint_changed.subprocess.run", side_effect=fake_run):
+                report = checker.run_standalone_ktlint(
+                    files=["A.kt", "B.kt", "C.kt"],
+                    jar_path=jar,
+                    cwd=root,
+                    batch_size=2,
+                )
+
+            self.assertEqual(2, len(calls))
+            self.assertEqual(["A.kt", "B.kt", "C.kt"], [e["file"] for e in report])
+            self.assertIn("-jar", calls[0])
+            self.assertIn("--relative", calls[0])
 
 
 if __name__ == "__main__":
