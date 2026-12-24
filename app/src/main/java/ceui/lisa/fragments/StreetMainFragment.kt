@@ -44,6 +44,9 @@ import ceui.pixiv.session.SessionManager
 import ceui.pixiv.session.WebSessionManager
 import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.web.PIXIV_LOGIN_URL
+import ceui.pixiv.ui.web.PIXIV_WEB_HOME_URL
+import ceui.pixiv.ui.web.PIXIV_WEB_ORIGIN
 import ceui.pixiv.ui.web.WebLoginRedirectGuard
 import ceui.pixiv.ui.web.clearPixivWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
@@ -315,7 +318,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, true)
         for (c in cookies.split(";")) {
-            cm.setCookie("https://www.pixiv.net", c.trim())
+            cm.setCookie(PIXIV_WEB_ORIGIN, c.trim())
         }
         cm.flush()
 
@@ -333,7 +336,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 val webView = view ?: return
                 extractCsrfToken(webView) { token ->
                     // 顺便更新 cookie（WebView 可能刷新了 cf_clearance 等）
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net")?.let { freshCookie ->
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN)?.let { freshCookie ->
                         // 只在仍是登录态时回写:会话过期后 WebView 拿到的是匿名 PHPSESSID,
                         // 覆盖上去等于把已登录的那份悄悄降级成匿名。
                         if (SessionManager.isLoggedInWebCookie(freshCookie)) {
@@ -349,7 +352,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             }
         }
         baseBind.listContainer.addView(webView)
-        webView.loadUrl("https://www.pixiv.net/")
+        webView.loadUrl(PIXIV_WEB_HOME_URL)
     }
 
     private fun showWebLoginDialog() {
@@ -463,7 +466,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         clearPixivWebViewCookiesAndSiteData(webView) {
             if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
             loginRedirectGuard.reset()
-            webView.loadUrl("https://accounts.pixiv.net/login")
+            webView.loadUrl(PIXIV_LOGIN_URL)
         }
     }
 
@@ -475,7 +478,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     private fun checkAndSaveCookie(webView: WebView) {
         if (cookieSaved) return
-        val rawCookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
+        val rawCookie = CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN) ?: return
         // 必须是「已登录」的 PHPSESSID(<uid>_<hash>)。这里曾经只判 contains("PHPSESSID"),
         // 而登录页一加载 pixiv 就先发匿名 PHPSESSID —— 于是 onPageFinished 第一帧就判成功、
         // 跳走首页、cleanupWebView 把登录框拆掉,用户压根没机会输账号密码;存下的匿名 cookie
@@ -512,7 +515,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 return@launch
             }
             val currentCookie = SessionManager.normalizeWebCookie(
-                CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
             )
             if (currentCookie != normalized) {
                 checkAndSaveCookie(webView)
@@ -562,7 +565,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         // Cookie 拿到了，接下来用 WebView 加载 pixiv.net 首页来提取 CSRF token
         // （OkHttp 拿不到 token 因为 Cloudflare/SSR 限制，但 WebView 可以执行 JS）
         baseBind.toolbarTitle.text = getString(R.string.street_title)
-        loginWebView?.loadUrl("https://www.pixiv.net/")
+        loginWebView?.loadUrl(PIXIV_WEB_HOME_URL)
     }
 
     private fun clearCookieAndReloadLogin(
@@ -580,7 +583,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 lastRejectedCookie = null
                 loginRedirectGuard.reset()
                 baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
-                webView.loadUrl("https://accounts.pixiv.net/login")
+                webView.loadUrl(PIXIV_LOGIN_URL)
             }
         }
         if (clearAllSiteData) {
@@ -620,7 +623,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                         lastRejectedCookie = null
                         loginRedirectGuard.reset()
                         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
-                        webView.loadUrl("https://accounts.pixiv.net/login")
+                        webView.loadUrl(PIXIV_LOGIN_URL)
                     }
                 }
                 if (cleared) reloginAction() else pendingAction = reloginAction
@@ -645,7 +648,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                     return@showWebLoginVerifyUnavailableDialog
                 }
                 val currentCookie = SessionManager.normalizeWebCookie(
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
                 if (currentCookie != normalized) {
                     checkAndSaveCookie(webView)
@@ -661,7 +664,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                     return@showWebLoginVerifyUnavailableDialog
                 }
                 val currentCookie = SessionManager.normalizeWebCookie(
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
                 if (currentCookie != normalized) {
                     checkAndSaveCookie(webView)

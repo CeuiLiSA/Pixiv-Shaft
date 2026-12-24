@@ -8,6 +8,7 @@ import android.webkit.WebView
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import ceui.lisa.R
+import ceui.pixiv.api.ClientManager
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import java.net.URI
@@ -89,9 +90,14 @@ internal class WebLoginRedirectGuard(
  * 强制清空内置浏览器 Cookie、站点数据（WebStorage）、缓存、历史记录与表单数据，
  * 完成后在主线程回调 [onCleared]。
  */
+internal const val PIXIV_WEB_ORIGIN = ClientManager.WEB_API_HOST
+internal const val PIXIV_WEB_HOME_URL = "$PIXIV_WEB_ORIGIN/"
+internal const val PIXIV_ACCOUNTS_ORIGIN = "https://accounts.pixiv.net"
+internal const val PIXIV_LOGIN_URL = "$PIXIV_ACCOUNTS_ORIGIN/login"
+
 private val PIXIV_LOGIN_ORIGINS = listOf(
-    "https://www.pixiv.net",
-    "https://accounts.pixiv.net",
+    PIXIV_WEB_ORIGIN,
+    PIXIV_ACCOUNTS_ORIGIN,
 )
 
 private const val EXPIRED_COOKIE_HOST_SUFFIX =

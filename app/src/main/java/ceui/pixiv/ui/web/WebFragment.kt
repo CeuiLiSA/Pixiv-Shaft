@@ -202,7 +202,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     private fun verifyAndSaveCookie(webView: WebView, url: String?) {
         // 始终从 www.pixiv.net 域取 cookie，确保拿到 PHPSESSID。只认已登录的那种
         // （<uid>_<hash>）——匿名 PHPSESSID 存下去会把 hasWebCookie 骗成真。
-        val rawCookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
+        val rawCookie = CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN) ?: return
         if (!SessionManager.isLoggedInWebCookie(rawCookie)) return
 
         val normalized = SessionManager.normalizeWebCookie(rawCookie)
@@ -231,7 +231,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             if (verifyingCookie == normalized) verifyingCookie = null
             if (!isAdded || view == null || cookieSaved || SessionManager.loggedInUid != appUid) return@launch
             val currentCookie = SessionManager.normalizeWebCookie(
-                CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
             )
             if (currentCookie != normalized) {
                 verifyAndSaveCookie(webView, url)
@@ -360,7 +360,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                     return@showWebLoginVerifyUnavailableDialog
                 }
                 val currentCookie = SessionManager.normalizeWebCookie(
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
                 if (currentCookie != normalized) {
                     verifyAndSaveCookie(webView, url)
@@ -376,7 +376,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                     return@showWebLoginVerifyUnavailableDialog
                 }
                 val currentCookie = SessionManager.normalizeWebCookie(
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net"),
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
                 if (currentCookie != normalized) {
                     verifyAndSaveCookie(webView, url)
