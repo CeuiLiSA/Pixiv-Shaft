@@ -1913,6 +1913,9 @@
     <string name="street_web_login_toolbar">pixiv Webにログイン</string>
     <string name="street_web_login_success">ログイン成功</string>
     <string name="street_csrf_failed">ウェブセッションの認証情報を取得できませんでした。もう一度ログインしてください。</string>
+    <string name="web_login_redirect_loop_title">リダイレクトループを検出</string>
+    <string name="web_login_redirect_loop_message">ページが繰り返しリダイレクトされています。内蔵ブラウザの Cookie とサイトデータを消去すると解決する可能性があります。消去しますか？</string>
+    <string name="web_login_redirect_loop_clear">消去</string>
     <string name="street_title">Web ホーム</string>
     <string name="comic_reader_back">戻る</string>
     <string name="comic_reader_more">その他</string>

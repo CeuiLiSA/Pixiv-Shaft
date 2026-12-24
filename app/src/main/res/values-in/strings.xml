@@ -1944,6 +1944,9 @@
     <string name="street_web_login_toolbar">Masuk ke Pixiv versi web</string>
     <string name="street_web_login_success">Berhasil masuk</string>
     <string name="street_csrf_failed">Gagal mendapatkan kredensial sesi web, silakan masuk sekali lagi.</string>
+    <string name="web_login_redirect_loop_title">Loop Pengalihan Terdeteksi</string>
+    <string name="web_login_redirect_loop_message">Terdeteksi pengalihan berulang tanpa henti. Menghapus cookie dan data situs browser bawaan mungkin dapat mengatasinya. Hapus sekarang?</string>
+    <string name="web_login_redirect_loop_clear">Hapus</string>
     <string name="street_title">Beranda Web</string>
     <string name="street_label_trending_tags">Tag populer</string>
     <string name="street_pickup_comment">%1$s: %2$s</string>

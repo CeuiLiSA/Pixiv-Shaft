@@ -1912,6 +1912,9 @@
     <string name="street_web_login_toolbar">登入 Pixiv 網頁版</string>
     <string name="street_web_login_success">登入成功</string>
     <string name="street_csrf_failed">未能取得網頁工作階段憑證，請重新登入一次。</string>
+    <string name="web_login_redirect_loop_title">偵測到無限重新導向</string>
+    <string name="web_login_redirect_loop_message">偵測到頁面反覆重新導向，清除內建瀏覽器 Cookie 和網站資料或許能解決。是否清除？</string>
+    <string name="web_login_redirect_loop_clear">清除</string>
     <string name="street_title">Web 首頁</string>
     <string name="comic_reader_back">返回</string>
     <string name="comic_reader_more">更多</string>
