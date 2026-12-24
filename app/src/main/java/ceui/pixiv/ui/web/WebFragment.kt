@@ -30,6 +30,7 @@ import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,6 +60,8 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     private var cookieSaved = false
     private var verifyingCookie: String? = null
     private var lastRejectedCookie: String? = null
+    private var verifyJob: Job? = null
+    private var verifyGeneration: Long = 0L
 
     private inner class CsrfBridge {
         @JavascriptInterface
@@ -133,7 +136,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
 
                 if (view != null) {
                     refreshLayout.isRefreshing = false
-                    if (args.saveCookies && redirectGuard.recordNavigation(url)) {
+                    if (args.saveCookies && !cookieSaved && redirectGuard.recordNavigation(url)) {
                         handleRedirectLoopDetected(view)
                     }
                 }
@@ -145,7 +148,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                 error: WebResourceError?,
             ) {
                 super.onReceivedError(view, request, error)
-                if (args.saveCookies && view != null &&
+                if (args.saveCookies && !cookieSaved && view != null &&
                     request?.isForMainFrame == true &&
                     error?.errorCode == ERROR_REDIRECT_LOOP
                 ) {
@@ -170,11 +173,17 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             setAcceptThirdPartyCookies(binding.webView, true)
         }
 
+        // 注册 JS Bridge 用于接收 CSRF token
+        binding.webView.addJavascriptInterface(CsrfBridge(), "CsrfBridge")
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
+
         if (args.saveCookies) {
-            // 登录流程：清除旧 cookie，确保干净的登录状态
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.removeAllCookies(null)
-            cookieManager.flush()
+            // 登录流程：先清除旧 Cookie 与站点数据，等待回调完成后再加载登录页，避免异步竞态。
+            clearWebViewCookiesAndSiteData(binding.webView) {
+                if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
+                redirectGuard.reset()
+                binding.webView.loadUrl(args.url)
+            }
         } else {
             // 非登录流程：注入已同步的 Cookie，确保需要登录的页面能正常加载
             val savedCookies = prefStore.getString(SessionManager.COOKIE_KEY, "")
@@ -186,14 +195,8 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                 }
                 cookieManager.flush()
             }
+            binding.webView.loadUrl(args.url)
         }
-
-        // 注册 JS Bridge 用于接收 CSRF token
-        binding.webView.addJavascriptInterface(CsrfBridge(), "CsrfBridge")
-
-        // 加载 URL
-        binding.webView.loadUrl(args.url)
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
     }
 
     private fun verifyAndSaveCookie(webView: WebView, url: String?) {
@@ -217,24 +220,42 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             return
         }
 
+        verifyJob?.cancel()
+        val generation = ++verifyGeneration
         verifyingCookie = normalized
-        viewLifecycleOwner.lifecycleScope.launch {
+        verifyJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 WebSessionManager.verify(appUid, normalized)
             }
+            if (generation != verifyGeneration) return@launch
             if (verifyingCookie == normalized) verifyingCookie = null
-            if (!isAdded || view == null || cookieSaved) return@launch
+            if (!isAdded || view == null || cookieSaved || SessionManager.loggedInUid != appUid) return@launch
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(webView, url, normalized, verifiedSuccess = true, appUid = appUid)
                 WebSessionManager.CheckResult.EXPIRED -> {
                     lastRejectedCookie = normalized
-                    clearCookieAndReload(webView)
+                    clearCookieAndReload(webView, rejectedCookie = normalized)
                 }
                 WebSessionManager.CheckResult.UNAVAILABLE,
                 WebSessionManager.CheckResult.STALE ->
                     handleVerifyUnavailable(webView, url, normalized, appUid)
             }
+        }
+    }
+
+    private fun cancelActiveVerify() {
+        verifyGeneration++
+        verifyJob?.cancel()
+        verifyJob = null
+        verifyingCookie = null
+    }
+
+    private fun clearStoredCookieIfMatches(rejectedCookie: String?) {
+        val current = SessionManager.normalizeWebCookie(prefStore.getString(SessionManager.COOKIE_KEY, ""))
+        if (rejectedCookie == null || current == rejectedCookie) {
+            prefStore.removeValueForKey(SessionManager.COOKIE_KEY)
+            CsrfTokenProvider.clear()
         }
     }
 
@@ -253,10 +274,13 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         extractCsrfTokenIfNeeded(webView, url)
     }
 
-    private fun clearCookieAndReload(webView: WebView) {
+    private fun clearCookieAndReload(
+        webView: WebView,
+        rejectedCookie: String? = null,
+    ) {
+        cancelActiveVerify()
         webView.stopLoading()
-        prefStore.removeValueForKey(SessionManager.COOKIE_KEY)
-        CsrfTokenProvider.clear()
+        clearStoredCookieIfMatches(rejectedCookie)
         clearWebViewCookiesAndSiteData(webView) {
             if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
             cookieSaved = false
@@ -268,10 +292,9 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     }
 
     private fun handleAccountMismatch(webView: WebView) {
+        cancelActiveVerify()
         webView.stopLoading()
-        // 无论用户最终选择取消还是重新登录，都必须立即清空这份串号 Cookie 与站点数据。
-        prefStore.removeValueForKey(SessionManager.COOKIE_KEY)
-        CsrfTokenProvider.clear()
+        // 串号 Cookie 从未写入 MMKV，只清内置浏览器 Cookie 与站点数据，避免误删原本正确的会话。
         var cleared = false
         var pendingAction: (() -> Unit)? = null
         clearWebViewCookiesAndSiteData(webView) {
@@ -317,7 +340,7 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             context = requireContext(),
             onRejectClear = {
                 lastRejectedCookie = normalized
-                clearCookieAndReload(webView)
+                clearCookieAndReload(webView, rejectedCookie = normalized)
             },
             onForceSave = {
                 if (isAdded && view != null && !cookieSaved) {
@@ -411,9 +434,9 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     }
 
     override fun onDestroyView() {
+        cancelActiveVerify()
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
-        verifyingCookie = null
         lastRejectedCookie = null
         super.onDestroyView()
     }

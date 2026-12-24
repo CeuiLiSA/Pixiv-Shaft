@@ -61,6 +61,7 @@ import com.tencent.mmkv.MMKV
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -402,7 +403,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (view != null && loginRedirectGuard.recordNavigation(url)) {
+                if (!cookieSaved && view != null && loginRedirectGuard.recordNavigation(url)) {
                     handleLoginRedirectLoop(view)
                 }
             }
@@ -413,7 +414,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 error: WebResourceError?,
             ) {
                 super.onReceivedError(view, request, error)
-                if (view != null &&
+                if (!cookieSaved && view != null &&
                     request?.isForMainFrame == true &&
                     error?.errorCode == ERROR_REDIRECT_LOOP
                 ) {
@@ -468,6 +469,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private var cookieSaved = false
     private var verifyingCookie: String? = null
     private var lastRejectedCookie: String? = null
+    private var verifyJob: Job? = null
+    private var verifyGeneration: Long = 0L
 
     private fun checkAndSaveCookie(webView: WebView) {
         if (cookieSaved) return
@@ -493,24 +496,46 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             return
         }
 
+        verifyJob?.cancel()
+        val generation = ++verifyGeneration
         verifyingCookie = normalized
-        viewLifecycleOwner.lifecycleScope.launch {
+        verifyJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 WebSessionManager.verify(appUid, normalized)
             }
+            if (generation != verifyGeneration) return@launch
             if (verifyingCookie == normalized) verifyingCookie = null
-            if (!isAdded || view == null || loginWebView !== webView || cookieSaved) return@launch
+            if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                SessionManager.loggedInUid != appUid
+            ) {
+                return@launch
+            }
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
                     commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)
                 WebSessionManager.CheckResult.EXPIRED -> {
                     lastRejectedCookie = normalized
-                    clearCookieAndReloadLogin(webView)
+                    clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
                 }
                 WebSessionManager.CheckResult.UNAVAILABLE,
                 WebSessionManager.CheckResult.STALE ->
                     handleVerifyUnavailable(webView, normalized, appUid)
             }
+        }
+    }
+
+    private fun cancelActiveVerify() {
+        verifyGeneration++
+        verifyJob?.cancel()
+        verifyJob = null
+        verifyingCookie = null
+    }
+
+    private fun clearStoredCookieIfMatches(rejectedCookie: String?) {
+        val current = SessionManager.normalizeWebCookie(MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, ""))
+        if (rejectedCookie == null || current == rejectedCookie) {
+            MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
+            CsrfTokenProvider.clear()
         }
     }
 
@@ -532,10 +557,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         loginWebView?.loadUrl("https://www.pixiv.net/")
     }
 
-    private fun clearCookieAndReloadLogin(webView: WebView) {
+    private fun clearCookieAndReloadLogin(
+        webView: WebView,
+        rejectedCookie: String? = null,
+    ) {
+        cancelActiveVerify()
         webView.stopLoading()
-        MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
-        CsrfTokenProvider.clear()
+        clearStoredCookieIfMatches(rejectedCookie)
         clearWebViewCookiesAndSiteData(webView) {
             if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
             cookieSaved = false
@@ -548,10 +576,9 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     private fun handleAccountMismatch(webView: WebView) {
+        cancelActiveVerify()
         webView.stopLoading()
-        // 无论用户最终选择取消还是重新登录，都必须立即清空这份串号 Cookie 与站点数据。
-        MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
-        CsrfTokenProvider.clear()
+        // 串号 Cookie 从未写入 MMKV，只清内置浏览器 Cookie 与站点数据，避免误删原本正确的会话。
         var cleared = false
         var pendingAction: (() -> Unit)? = null
         clearWebViewCookiesAndSiteData(webView) {
@@ -597,7 +624,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             context = requireContext(),
             onRejectClear = {
                 lastRejectedCookie = normalized
-                clearCookieAndReloadLogin(webView)
+                clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
             },
             onForceSave = {
                 if (isAdded && view != null && loginWebView === webView && !cookieSaved) {
@@ -625,9 +652,9 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     private fun cleanupWebView() {
+        cancelActiveVerify()
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
-        verifyingCookie = null
         lastRejectedCookie = null
         loginWebView?.let {
             baseBind.listContainer.removeView(it)
@@ -640,6 +667,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     override fun onDestroyView() {
+        cancelActiveVerify()
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
         loginWebView?.destroy()
