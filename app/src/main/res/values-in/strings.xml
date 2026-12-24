@@ -1955,6 +1955,11 @@
     <string name="web_login_verify_unavailable_message">Saat ini tidak dapat memastikan apakah login ini valid. Paksa lanjutkan dan simpan?</string>
     <string name="web_login_verify_unavailable_reject">Tidak</string>
     <string name="web_login_verify_unavailable_force">Paksa Lanjutkan</string>
+    <string name="web_login_ready_verifying">Memverifikasi status login…</string>
+    <string name="web_login_ready_message">Login tampaknya berhasil</string>
+    <string name="web_login_ready_collapse">Tutup</string>
+    <string name="web_login_ready_return">Kembali Sekarang</string>
+    <string name="web_login_ready_expand">Tampilkan bilah selesai login</string>
     <string name="street_title">Beranda Web</string>
     <string name="street_label_trending_tags">Tag populer</string>
     <string name="street_pickup_comment">%1$s: %2$s</string>

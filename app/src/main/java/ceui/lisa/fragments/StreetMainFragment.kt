@@ -3,6 +3,9 @@ package ceui.lisa.fragments
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -11,7 +14,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -23,6 +31,7 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
+import ceui.lisa.databinding.BarWebLoginReadyBinding
 import ceui.lisa.databinding.FragmentBaseListBinding
 import ceui.lisa.databinding.ItemStreetContentBinding
 import ceui.lisa.databinding.ItemStreetRailBinding
@@ -42,6 +51,7 @@ import ceui.pixiv.api.model.StreetThumbnail
 import ceui.pixiv.api.model.StreetTrendTag
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.web.PIXIV_LOGIN_URL
@@ -59,6 +69,7 @@ import ceui.pixiv.widgets.LoadMoreScrollListener
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.widgets.scrollUpFrom
 import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import com.tencent.mmkv.MMKV
@@ -144,6 +155,7 @@ private const val RAIL_CELL_SIZE_DP = 120
 
 /** pixiv 对「评论本体是表情/贴纸」的 pickup 回的占位串，没有可读文本。 */
 private const val PICKUP_STAMP_PLACEHOLDER = "(normal)"
+private const val MENU_ID_SHOW_LOGIN_READY = 0x574C52
 
 class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
@@ -158,6 +170,14 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun initView() {
         baseBind.toolbar.setNavigationOnClickListener { activity?.finish() }
+        baseBind.toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == MENU_ID_SHOW_LOGIN_READY) {
+                showLoginReadyBar()
+                true
+            } else {
+                false
+            }
+        }
         baseBind.toolbarTitle.text = getString(R.string.street_title)
         // 列数随列表宽度自适应（平板 / 横屏多排几列，#1087），手机竖屏仍是 STREET_SPAN_COUNT
         baseBind.recyclerView.layoutManager =
@@ -374,6 +394,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
         cancelActiveVerify()
+        removeLoginReadyBar()
         cookieSaved = false
         lastRejectedCookie = null
         loginRedirectGuard.reset()
@@ -406,8 +427,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (!cookieSaved && view != null && loginRedirectGuard.recordNavigation(url)) {
-                    handleLoginRedirectLoop(view)
+                if (!cookieSaved && view != null) {
+                    if (loginRedirectGuard.recordNavigation(url)) {
+                        handleLoginRedirectLoop(view)
+                    } else {
+                        // 不必等整页资源加载完，跳转开始时就尝试核对 Cookie 并给出实时校验浮条。
+                        checkAndSaveCookie(view)
+                    }
                 }
             }
 
@@ -502,6 +528,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         verifyJob?.cancel()
         val generation = ++verifyGeneration
         verifyingCookie = normalized
+        showLoginReadyBar(LoginReadyBarState.VERIFYING)
         verifyJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 WebSessionManager.verify(appUid, normalized)
@@ -517,6 +544,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
             )
             if (currentCookie != normalized) {
+                removeLoginReadyBar()
                 checkAndSaveCookie(webView)
                 return@launch
             }
@@ -525,11 +553,14 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                     commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)
                 WebSessionManager.CheckResult.EXPIRED -> {
                     lastRejectedCookie = normalized
+                    removeLoginReadyBar()
                     clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
                 }
                 WebSessionManager.CheckResult.UNAVAILABLE,
-                WebSessionManager.CheckResult.STALE ->
+                WebSessionManager.CheckResult.STALE -> {
+                    removeLoginReadyBar()
                     handleVerifyUnavailable(webView, normalized, appUid, generation)
+                }
             }
         }
     }
@@ -561,10 +592,127 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             WebSessionManager.recordSuccess(appUid, normalized)
         }
 
-        // Cookie 拿到了，接下来用 WebView 加载 pixiv.net 首页来提取 CSRF token
-        // （OkHttp 拿不到 token 因为 Cloudflare/SSR 限制，但 WebView 可以执行 JS）
-        baseBind.toolbarTitle.text = getString(R.string.street_title)
-        loginWebView?.loadUrl(PIXIV_WEB_HOME_URL)
+        // Cookie 已核验并落库：在底部浮出「登录似乎已成功 / 收起 / 立即返回」提示条，
+        // 不强制跳走当前页面（如「确认安全设置」）；用户既可立即返回，也可继续走完到首页后自动收尾。
+        showLoginReadyBar(LoginReadyBarState.READY)
+    }
+
+    private enum class LoginReadyBarState { VERIFYING, READY }
+
+    private var loginReadyBar: BarWebLoginReadyBinding? = null
+    private var loginReadyMenuItem: MenuItem? = null
+    private var loginReadyBarState: LoginReadyBarState = LoginReadyBarState.READY
+
+    private fun ensureLoginReadyMenuItem(): MenuItem {
+        loginReadyMenuItem?.let { return it }
+        val icon = AppCompatResources.getDrawable(mContext, R.drawable.ic_check_circle_black_24dp)
+            ?.mutate()
+            ?.also { it.setTint(ToolbarThemeColors.foreground(mContext)) }
+        return baseBind.toolbar.menu.add(
+            Menu.NONE,
+            MENU_ID_SHOW_LOGIN_READY,
+            Menu.NONE,
+            R.string.web_login_ready_expand,
+        ).apply {
+            this.icon = icon
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            isVisible = false
+            loginReadyMenuItem = this
+        }
+    }
+
+    private fun showLoginReadyBar(state: LoginReadyBarState = loginReadyBarState) {
+        if (!isAdded || view == null || loginWebView == null) return
+        loginReadyBarState = state
+        val barBinding = loginReadyBar ?: BarWebLoginReadyBinding.inflate(
+            layoutInflater,
+            baseBind.listContainer,
+            false,
+        ).also { b ->
+            val palette = V3Palette.from(mContext)
+            val cornerPx = 22.ppppx.toFloat()
+            val strokePx = 1.ppppx.coerceAtLeast(1)
+            b.root.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerPx
+                setColor(palette.cardFill)
+                setStroke(strokePx, palette.cardHairline)
+            }
+            b.webLoginReadyIcon.setColorFilter(palette.textAccent)
+            b.webLoginReadyProgress.indeterminateTintList = android.content.res.ColorStateList.valueOf(palette.textAccent)
+            b.webLoginReadyReturn.background = palette.pillPrimary(999f * resources.displayMetrics.density)
+            val onPrimary = if (ColorUtils.calculateLuminance(palette.primary) > 0.5) {
+                Color.BLACK
+            } else {
+                Color.WHITE
+            }
+            b.webLoginReadyReturn.setTextColor(onPrimary)
+            b.webLoginReadyCollapse.setOnClickListener { hideLoginReadyBar() }
+            b.webLoginReadyReturn.setOnClickListener {
+                cleanupWebView()
+                Toaster.showShort(getString(R.string.street_web_login_success))
+                if (autoStartWebLogin()) {
+                    activity?.finish()
+                } else {
+                    viewModel.refresh()
+                }
+            }
+            ViewCompat.setOnApplyWindowInsetsListener(b.root) { v, insets ->
+                val bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+                v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = 12.ppppx + bottomInset
+                }
+                insets
+            }
+            baseBind.listContainer.addView(b.root)
+            ViewCompat.requestApplyInsets(b.root)
+            loginReadyBar = b
+        }
+
+        val isVerifying = state == LoginReadyBarState.VERIFYING
+        barBinding.webLoginReadyProgress.isVisible = isVerifying
+        barBinding.webLoginReadyIcon.isVisible = !isVerifying
+        barBinding.webLoginReadyMessage.setText(
+            if (isVerifying) R.string.web_login_ready_verifying else R.string.web_login_ready_message,
+        )
+        barBinding.webLoginReadyReturn.isVisible = !isVerifying
+
+        ensureLoginReadyMenuItem().isVisible = false
+        barBinding.root.animate().cancel()
+        if (!barBinding.root.isVisible) {
+            barBinding.root.visibility = View.VISIBLE
+            barBinding.root.alpha = 0f
+            barBinding.root.translationY = 16.ppppx.toFloat()
+        }
+        barBinding.root.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .start()
+    }
+
+    private fun hideLoginReadyBar() {
+        val bar = loginReadyBar?.root ?: return
+        ensureLoginReadyMenuItem().isVisible = true
+        bar.animate().cancel()
+        bar.animate()
+            .alpha(0f)
+            .translationY(16.ppppx.toFloat())
+            .setDuration(150L)
+            .withEndAction {
+                bar.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun removeLoginReadyBar() {
+        loginReadyBar?.root?.let { root ->
+            root.animate().cancel()
+            baseBind.listContainer.removeView(root)
+        }
+        loginReadyBar = null
+        baseBind.toolbar.menu.removeItem(MENU_ID_SHOW_LOGIN_READY)
+        loginReadyMenuItem = null
     }
 
     private fun clearCookieAndReloadLogin(
@@ -577,6 +725,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         clearStoredCookieIfMatches(rejectedCookie)
         val onCleared = {
             if (isAdded && view != null && loginWebView === webView) {
+                removeLoginReadyBar()
                 cookieSaved = false
                 verifyingCookie = null
                 lastRejectedCookie = null
@@ -685,6 +834,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     private fun cleanupWebView() {
         cancelActiveVerify()
+        removeLoginReadyBar()
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
         lastRejectedCookie = null
@@ -700,6 +850,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun onDestroyView() {
         cancelActiveVerify()
+        removeLoginReadyBar()
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
         loginWebView?.destroy()

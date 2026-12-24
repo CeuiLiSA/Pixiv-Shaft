@@ -1924,6 +1924,11 @@
     <string name="web_login_verify_unavailable_message">現在このログインが有効か確認できません。このまま強制的に保存しますか？</string>
     <string name="web_login_verify_unavailable_reject">いいえ</string>
     <string name="web_login_verify_unavailable_force">強制続行</string>
+    <string name="web_login_ready_verifying">ログイン状態を確認しています…</string>
+    <string name="web_login_ready_message">ログインできたようです</string>
+    <string name="web_login_ready_collapse">閉じる</string>
+    <string name="web_login_ready_return">すぐ戻る</string>
+    <string name="web_login_ready_expand">ログイン完了バーを表示</string>
     <string name="street_title">Web ホーム</string>
     <string name="comic_reader_back">戻る</string>
     <string name="comic_reader_more">その他</string>

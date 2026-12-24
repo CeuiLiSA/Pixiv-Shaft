@@ -2086,6 +2086,11 @@
     <string name="web_login_verify_unavailable_message">当前无法确认登录是否有效，是否强制继续以保存登录？</string>
     <string name="web_login_verify_unavailable_reject">否</string>
     <string name="web_login_verify_unavailable_force">强制继续</string>
+    <string name="web_login_ready_verifying">正在确认登录状态…</string>
+    <string name="web_login_ready_message">登录似乎已成功</string>
+    <string name="web_login_ready_collapse">收起</string>
+    <string name="web_login_ready_return">立即返回</string>
+    <string name="web_login_ready_expand">显示登录完成提示</string>
     <string name="street_title">Web 首页</string>
     <string name="street_label_trending_tags">热门标签</string>
     <!-- pickup：某条内容是被谁的哪句评论捞上首页的 -->
