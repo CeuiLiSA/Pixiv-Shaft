@@ -153,6 +153,20 @@ object WebSessionManager {
     }
 
     /**
+     * Debug 测试专用：制造「Web 登录态伪失效」状态。
+     * 只清 MMKV 里的 Web Cookie / CSRF Token 并把状态标为 [STATUS_FAILED]，
+     * 刻意不动 WebView `CookieManager` 里的真实 Cookie，用于验证重登流程是否会提前清干净并规避无限重定向。
+     */
+    @JvmStatic
+    fun markFailedForTesting(uid: Long) {
+        SessionManager.clearWebCookie()
+        if (uid <= 0L) return
+        prefStore.encode(lastFailKey(uid), System.currentTimeMillis())
+        prefStore.encode(statusKey(uid), STATUS_FAILED)
+        prefStore.removeValueForKey(successCookieKey(uid))
+    }
+
+    /**
      * 主动清除账号名下的 Web 登录态：清空 Web Cookie，并清理持久化记录。
      */
     @JvmStatic
