@@ -5,6 +5,8 @@ import android.os.SystemClock
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewFeature
 import ceui.lisa.R
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -118,14 +120,22 @@ internal fun clearPixivWebViewCookiesAndSiteData(
     val webStorage = WebStorage.getInstance()
     val cookieManager = CookieManager.getInstance()
     for (origin in PIXIV_LOGIN_ORIGINS) {
-        webStorage.deleteOrigin(origin)
         for (name in parseCookieNames(cookieManager.getCookie(origin))) {
             cookieManager.setCookie(origin, "$name=; $EXPIRED_COOKIE_HOST_SUFFIX")
             cookieManager.setCookie(origin, "$name=; $EXPIRED_COOKIE_DOMAIN_SUFFIX")
         }
     }
     cookieManager.flush()
-    webView.post(onCleared)
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+        WebStorageCompat.deleteBrowsingDataForSite(webStorage, "pixiv.net") {
+            webView.post(onCleared)
+        }
+    } else {
+        for (origin in PIXIV_LOGIN_ORIGINS) {
+            webStorage.deleteOrigin(origin)
+        }
+        webView.post(onCleared)
+    }
 }
 
 /**
