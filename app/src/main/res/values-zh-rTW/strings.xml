@@ -1924,9 +1924,10 @@
     <string name="web_login_verify_unavailable_reject">否</string>
     <string name="web_login_verify_unavailable_force">強制繼續</string>
     <string name="web_login_ready_verifying">正在確認登入狀態…</string>
-    <string name="web_login_ready_message">登入似乎已成功</string>
+    <string name="web_login_ready_finishing">正在完成登入…</string>
+    <string name="web_login_ready_message">登入似乎已成功，但有些流程尚未完成</string>
     <string name="web_login_ready_collapse">收起</string>
-    <string name="web_login_ready_return">立即返回</string>
+    <string name="web_login_ready_return">下一步</string>
     <string name="web_login_ready_expand">顯示登入完成提示</string>
     <string name="street_title">Web 首頁</string>
     <string name="comic_reader_back">返回</string>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/web_login_ready_bar"
     android:layout_width="match_parent"
@@ -9,71 +9,99 @@
     android:layout_marginEnd="12dp"
     android:layout_marginBottom="12dp"
     android:elevation="6dp"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
     android:paddingStart="14dp"
-    android:paddingTop="8dp"
-    android:paddingEnd="8dp"
-    android:paddingBottom="8dp">
+    android:paddingTop="6dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="6dp">
 
-    <ProgressBar
-        android:id="@+id/web_login_ready_progress"
-        style="?android:attr/progressBarStyleSmall"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:layout_marginEnd="10dp"
-        android:indeterminate="true"
-        android:visibility="gone" />
-
-    <ImageView
-        android:id="@+id/web_login_ready_icon"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:layout_marginEnd="10dp"
-        android:importantForAccessibility="no"
-        app:srcCompat="@drawable/ic_check_circle_black_24dp" />
-
-    <TextView
-        android:id="@+id/web_login_ready_message"
+    <androidx.constraintlayout.helper.widget.Flow
+        android:id="@+id/web_login_ready_flow"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
-        android:layout_weight="1"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:text="@string/web_login_ready_message"
-        android:textColor="@color/v3_text_1"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        app:constraint_referenced_ids="web_login_ready_status,web_login_ready_actions"
+        app:flow_horizontalBias="0"
+        app:flow_horizontalGap="8dp"
+        app:flow_horizontalStyle="spread_inside"
+        app:flow_lastHorizontalBias="1"
+        app:flow_lastHorizontalStyle="packed"
+        app:flow_verticalAlign="center"
+        app:flow_verticalGap="2dp"
+        app:flow_wrapMode="chain"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
-    <TextView
-        android:id="@+id/web_login_ready_collapse"
+    <LinearLayout
+        android:id="@+id/web_login_ready_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="4dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:minHeight="48dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="@string/web_login_ready_collapse"
-        android:textColor="@color/v3_text_2"
-        android:textSize="13sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        app:layout_constrainedWidth="true">
 
-    <TextView
-        android:id="@+id/web_login_ready_return"
+        <ProgressBar
+            android:id="@+id/web_login_ready_progress"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="10dp"
+            android:indeterminate="true"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/web_login_ready_icon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="10dp"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_check_circle_black_24dp" />
+
+        <TextView
+            android:id="@+id/web_login_ready_message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/web_login_ready_message"
+            android:textColor="@color/v3_text_1"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/web_login_ready_actions"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:minHeight="48dp"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:text="@string/web_login_ready_return"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-</LinearLayout>
+        <TextView
+            android:id="@+id/web_login_ready_return"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="@string/web_login_ready_return"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/web_login_ready_collapse"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/web_login_ready_collapse"
+            android:scaleType="center"
+            app:srcCompat="@drawable/ic_close_black_24dp"
+            app:tint="@color/v3_text_2" />
+
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

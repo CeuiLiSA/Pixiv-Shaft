@@ -1931,9 +1931,10 @@
     <string name="web_login_verify_unavailable_reject">No</string>
     <string name="web_login_verify_unavailable_force">Force Continue</string>
     <string name="web_login_ready_verifying">Verifying login status…</string>
-    <string name="web_login_ready_message">Login appears successful</string>
+    <string name="web_login_ready_finishing">Finishing login…</string>
+    <string name="web_login_ready_message">Login appears successful, but some steps aren\'t complete yet</string>
     <string name="web_login_ready_collapse">Hide</string>
-    <string name="web_login_ready_return">Return Now</string>
+    <string name="web_login_ready_return">Next</string>
     <string name="web_login_ready_expand">Show login completion bar</string>
     <string name="debug_web_login_expired_title">Simulate Web Login Expiration</string>
     <string name="debug_web_login_expired_desc">Marks the in-app Web session expired and clears MMKV only, keeping browser cookies intact to test redirect-loop protection</string>

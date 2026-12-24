@@ -1925,9 +1925,10 @@
     <string name="web_login_verify_unavailable_reject">아니요</string>
     <string name="web_login_verify_unavailable_force">강제 계속</string>
     <string name="web_login_ready_verifying">로그인 상태를 확인하는 중…</string>
-    <string name="web_login_ready_message">로그인이 완료된 것 같습니다</string>
+    <string name="web_login_ready_finishing">로그인을 마무리하는 중…</string>
+    <string name="web_login_ready_message">로그인이 완료된 것 같지만, 일부 절차가 아직 끝나지 않았습니다</string>
     <string name="web_login_ready_collapse">접기</string>
-    <string name="web_login_ready_return">바로 돌아가기</string>
+    <string name="web_login_ready_return">다음</string>
     <string name="web_login_ready_expand">로그인 완료 바 표시</string>
     <string name="street_title">웹 홈</string>
     <string name="comic_reader_back">뒤로</string>

@@ -1943,9 +1943,10 @@
     <string name="web_login_verify_unavailable_reject">Нет</string>
     <string name="web_login_verify_unavailable_force">Продолжить</string>
     <string name="web_login_ready_verifying">Проверка статуса входа…</string>
-    <string name="web_login_ready_message">Похоже, вход выполнен</string>
+    <string name="web_login_ready_finishing">Завершение входа…</string>
+    <string name="web_login_ready_message">Похоже, вход выполнен, но некоторые шаги ещё не завершены</string>
     <string name="web_login_ready_collapse">Скрыть</string>
-    <string name="web_login_ready_return">Вернуться</string>
+    <string name="web_login_ready_return">Далее</string>
     <string name="web_login_ready_expand">Показать панель завершения входа</string>
     <string name="street_title">Веб-главная</string>
     <string name="comic_reader_back">Назад</string>

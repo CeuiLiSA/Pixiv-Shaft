@@ -1931,9 +1931,10 @@
     <string name="web_login_verify_unavailable_reject">Hayır</string>
     <string name="web_login_verify_unavailable_force">Zorla Devam Et</string>
     <string name="web_login_ready_verifying">Giriş durumu doğrulanıyor…</string>
-    <string name="web_login_ready_message">Giriş başarılı görünüyor</string>
+    <string name="web_login_ready_finishing">Giriş tamamlanıyor…</string>
+    <string name="web_login_ready_message">Giriş başarılı görünüyor ancak bazı adımlar henüz tamamlanmadı</string>
     <string name="web_login_ready_collapse">Gizle</string>
-    <string name="web_login_ready_return">Hemen Dön</string>
+    <string name="web_login_ready_return">İleri</string>
     <string name="web_login_ready_expand">Giriş tamamlandı çubuğunu göster</string>
     <string name="street_title">Web Ana Sayfa</string>
     <string name="comic_reader_back">Geri</string>

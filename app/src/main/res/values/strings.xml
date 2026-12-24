@@ -2087,9 +2087,10 @@
     <string name="web_login_verify_unavailable_reject">否</string>
     <string name="web_login_verify_unavailable_force">强制继续</string>
     <string name="web_login_ready_verifying">正在确认登录状态…</string>
-    <string name="web_login_ready_message">登录似乎已成功</string>
+    <string name="web_login_ready_finishing">正在完成登录…</string>
+    <string name="web_login_ready_message">登录似乎已成功，但有些流程没有走完</string>
     <string name="web_login_ready_collapse">收起</string>
-    <string name="web_login_ready_return">立即返回</string>
+    <string name="web_login_ready_return">下一步</string>
     <string name="web_login_ready_expand">显示登录完成提示</string>
     <string name="debug_web_login_expired_title">让 Web 登录态伪失效</string>
     <string name="debug_web_login_expired_desc">仅将 App 内 Web 登录状态标为失效并清 MMKV，不动内置浏览器 Cookie，用于测试防无限重定向</string>

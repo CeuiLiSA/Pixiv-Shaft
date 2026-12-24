@@ -396,6 +396,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         cancelActiveVerify()
         removeLoginReadyBar()
         cookieSaved = false
+        extractingCsrf = false
         lastRejectedCookie = null
         loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
@@ -456,25 +457,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 if (!cookieSaved) {
                     view?.let { checkAndSaveCookie(it) }
                 } else if (url?.contains("www.pixiv.net") == true) {
-                    // 登录完成后 WebView 加载了首页，用 JS 提取 CSRF token
                     val webView = view ?: return
-                    extractCsrfToken(webView) { token ->
-                        cleanupWebView()
-                        if (token != null) {
-                            Toaster.showShort(getString(R.string.street_web_login_success))
-                            if (autoStartWebLogin()) {
-                                // 从标签筛选空态进入：登录完成直接返回来源页，来源页在 onResume 里自动刷新
-                                activity?.finish()
-                            } else {
-                                viewModel.refresh()
-                            }
-                        } else {
-                            // 这里曾经无条件报「登录成功」，紧接着 refresh() 再弹一条
-                            // 「CSRF token 未就绪」——两条自相矛盾的 toast 一起糊在用户脸上，
-                            // 而 WebView 已销毁，除了退出重进没有任何重试手段。
-                            onCsrfUnavailable()
-                        }
-                    }
+                    completeLoginOnHomePage(webView)
                 }
             }
 
@@ -592,12 +576,43 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             WebSessionManager.recordSuccess(appUid, normalized)
         }
 
-        // Cookie 已核验并落库：在底部浮出「登录似乎已成功 / 收起 / 立即返回」提示条，
-        // 不强制跳走当前页面（如「确认安全设置」）；用户既可立即返回，也可继续走完到首页后自动收尾。
-        showLoginReadyBar(LoginReadyBarState.READY)
+        // 若首页已先一步加载完（直接跳过安全设置页，或校验比首页加载慢半拍返回），立即自动提取 CSRF 收尾；
+        // 否则停留在「确认安全设置」等中间页，浮出「登录似乎已成功，但有些流程没有走完 / 收起 / 下一步」。
+        val currentWebView = loginWebView
+        if (currentWebView != null && currentWebView.url?.contains("www.pixiv.net") == true) {
+            completeLoginOnHomePage(currentWebView)
+        } else {
+            showLoginReadyBar(LoginReadyBarState.READY)
+        }
     }
 
-    private enum class LoginReadyBarState { VERIFYING, READY }
+    private var extractingCsrf = false
+
+    private fun completeLoginOnHomePage(webView: WebView) {
+        if (extractingCsrf || !isAdded || view == null || loginWebView !== webView) return
+        extractingCsrf = true
+        showLoginReadyBar(LoginReadyBarState.FINISHING)
+        extractCsrfToken(webView) { token ->
+            if (!isAdded || view == null || loginWebView !== webView) return@extractCsrfToken
+            cleanupWebView()
+            if (token != null) {
+                Toaster.showShort(getString(R.string.street_web_login_success))
+                if (autoStartWebLogin()) {
+                    // 从标签筛选空态进入：登录完成直接返回来源页，来源页在 onResume 里自动刷新
+                    activity?.finish()
+                } else {
+                    viewModel.refresh()
+                }
+            } else {
+                // 这里曾经无条件报「登录成功」，紧接着 refresh() 再弹一条
+                // 「CSRF token 未就绪」——两条自相矛盾的 toast 一起糊在用户脸上，
+                // 而 WebView 已销毁，除了退出重进没有任何重试手段。
+                onCsrfUnavailable()
+            }
+        }
+    }
+
+    private enum class LoginReadyBarState { VERIFYING, READY, FINISHING }
 
     private var loginReadyBar: BarWebLoginReadyBinding? = null
     private var loginReadyMenuItem: MenuItem? = null
@@ -649,12 +664,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             b.webLoginReadyReturn.setTextColor(onPrimary)
             b.webLoginReadyCollapse.setOnClickListener { hideLoginReadyBar() }
             b.webLoginReadyReturn.setOnClickListener {
-                cleanupWebView()
-                Toaster.showShort(getString(R.string.street_web_login_success))
-                if (autoStartWebLogin()) {
-                    activity?.finish()
+                val webView = loginWebView ?: return@setOnClickListener
+                if (webView.url?.contains("www.pixiv.net") == true) {
+                    completeLoginOnHomePage(webView)
                 } else {
-                    viewModel.refresh()
+                    // 从「确认安全设置」页主动进入下一步：加载首页提取 CSRF Token 后自动收尾返回。
+                    showLoginReadyBar(LoginReadyBarState.FINISHING)
+                    webView.loadUrl(PIXIV_WEB_HOME_URL)
                 }
             }
             ViewCompat.setOnApplyWindowInsetsListener(b.root) { v, insets ->
@@ -669,13 +685,17 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             loginReadyBar = b
         }
 
-        val isVerifying = state == LoginReadyBarState.VERIFYING
-        barBinding.webLoginReadyProgress.isVisible = isVerifying
-        barBinding.webLoginReadyIcon.isVisible = !isVerifying
+        val isBusy = state != LoginReadyBarState.READY
+        barBinding.webLoginReadyProgress.isVisible = isBusy
+        barBinding.webLoginReadyIcon.isVisible = !isBusy
         barBinding.webLoginReadyMessage.setText(
-            if (isVerifying) R.string.web_login_ready_verifying else R.string.web_login_ready_message,
+            when (state) {
+                LoginReadyBarState.VERIFYING -> R.string.web_login_ready_verifying
+                LoginReadyBarState.FINISHING -> R.string.web_login_ready_finishing
+                LoginReadyBarState.READY -> R.string.web_login_ready_message
+            },
         )
-        barBinding.webLoginReadyReturn.isVisible = !isVerifying
+        barBinding.webLoginReadyReturn.isVisible = !isBusy
 
         ensureLoginReadyMenuItem().isVisible = false
         barBinding.root.animate().cancel()
@@ -727,6 +747,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             if (isAdded && view != null && loginWebView === webView) {
                 removeLoginReadyBar()
                 cookieSaved = false
+                extractingCsrf = false
                 verifyingCookie = null
                 lastRejectedCookie = null
                 loginRedirectGuard.reset()
@@ -835,6 +856,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private fun cleanupWebView() {
         cancelActiveVerify()
         removeLoginReadyBar()
+        extractingCsrf = false
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
         lastRejectedCookie = null
@@ -851,6 +873,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     override fun onDestroyView() {
         cancelActiveVerify()
         removeLoginReadyBar()
+        extractingCsrf = false
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
         loginWebView?.destroy()
