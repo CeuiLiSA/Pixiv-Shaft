@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.StringRes
@@ -354,8 +356,9 @@ public open class WitSegmentedControl @JvmOverloads constructor(
     private val density: Float = resources.displayMetrics.density.coerceAtLeast(0.5f)
     private val touchSlop: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    private val segmentTextSizePx: Float
-    private val segmentHorizontalPaddingPx: Int
+    private var segmentTextSizePx: Float
+    private var segmentHorizontalPaddingPx: Int
+    private var fillWidth: Boolean
 
     private var items: List<Item> = emptyList()
     private val segmentViews = ArrayList<SegmentLabelView>(4)
@@ -365,6 +368,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
     private val track = SlidingTrackLayout(context)
     private val physics = ThumbPhysics()
     private val scratchGeometry = MutableThumbGeometry()
+    private val scratchRevealRect = Rect()
     private val wallBumpState = ThresholdHapticState(
         activateThreshold = WALL_BUMP_ACTIVATE,
         deactivateThreshold = WALL_BUMP_DEACTIVATE,
@@ -380,6 +384,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
     private var currentHoverIndex: Int = 0
     private var didDrag: Boolean = false
     private var crossedOtherSegment: Boolean = false
+    private var yieldHorizontalDragToScrollParent: Boolean = false
     private var pendingReleaseAtMs: Long = 0L
 
     private var frameLoopRunning: Boolean = false
@@ -440,6 +445,10 @@ public open class WitSegmentedControl @JvmOverloads constructor(
             R.styleable.WitSegmentedControl_wit_segmentHorizontalPadding,
             context.dp(DEFAULT_HORIZONTAL_PADDING_DP),
         )
+        fillWidth = ta.getBoolean(
+            R.styleable.WitSegmentedControl_wit_segmentFillWidth,
+            false,
+        )
         ta.recycle()
 
         minimumHeight = context.dp(44)
@@ -453,8 +462,59 @@ public open class WitSegmentedControl @JvmOverloads constructor(
 
         addView(
             track,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+            LayoutParams(
+                if (fillWidth) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL,
+            ),
         )
+    }
+
+    /**
+     * When `true`, the track stretches to match this control's width and divides space equally
+     * across segments (`0dp` + `weight = 1f`). When `false` (default), segments hug their natural
+     * text widths and shrink proportionally only when constrained.
+     */
+    public fun setFillWidth(fill: Boolean) {
+        if (fillWidth == fill) return
+        fillWidth = fill
+        val trackLp = track.layoutParams as? LayoutParams
+        if (trackLp != null) {
+            trackLp.width = if (fill) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            track.layoutParams = trackLp
+        }
+        segmentViews.forEach { tv ->
+            tv.layoutParams = buildSegmentLayoutParams(tv)
+        }
+        track.requestLayout()
+    }
+
+    /** Updates segment label text size in `sp` for future and currently attached segments. */
+    public fun setSegmentTextSizeSp(sp: Float) {
+        val nextPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+        if (abs(nextPx - segmentTextSizePx) < 0.01f) return
+        segmentTextSizePx = nextPx
+        segmentViews.forEach { tv ->
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, nextPx)
+            if (!fillWidth) {
+                (tv.layoutParams as? LinearLayout.LayoutParams)?.weight = tv.desiredNaturalWidthPx.coerceAtLeast(1f)
+            }
+        }
+        track.requestLayout()
+    }
+
+    /** Updates segment horizontal inner padding in `px` for future and currently attached segments. */
+    public fun setSegmentHorizontalPaddingPx(px: Int) {
+        if (px == segmentHorizontalPaddingPx) return
+        segmentHorizontalPaddingPx = px
+        val verticalPad = context.dp(4)
+        segmentViews.forEach { tv ->
+            tv.setPadding(px, verticalPad, px, verticalPad)
+            if (!fillWidth) {
+                (tv.layoutParams as? LinearLayout.LayoutParams)?.weight = tv.desiredNaturalWidthPx.coerceAtLeast(1f)
+            }
+        }
+        track.requestLayout()
     }
 
     /** Re-derives track, pill surface, theme hairline rim, shadow tint, and active text colors from [newPalette]. */
@@ -603,17 +663,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
                 )
             }
             segmentViews.add(tv)
-            // Proportional weight on wrap_content: natural fit when space permits,
-            // proportional shrinking (long labels yield first) when constrained on narrow screens.
-            track.addView(
-                tv,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                ).apply {
-                    weight = tv.desiredNaturalWidthPx.coerceAtLeast(1f)
-                },
-            )
+            track.addView(tv, buildSegmentLayoutParams(tv))
         }
 
         if (items.isNotEmpty()) {
@@ -634,6 +684,71 @@ public open class WitSegmentedControl @JvmOverloads constructor(
             track.invalidate()
         }
     }
+
+    /**
+     * Submits a new list of [Item]s while preserving in-flight animations and selection when keys
+     * and accent definitions are unchanged (for example when unread/item count suffixes update live).
+     */
+    @JvmOverloads
+    public fun submitItems(
+        newItems: List<Item>,
+        selectedKey: String? = null,
+        animate: Boolean = false,
+    ) {
+        val sameStructure = newItems.size == items.size &&
+            newItems.indices.all { i ->
+                val prev = items[i]
+                val next = newItems[i]
+                prev.key == next.key &&
+                    prev.activeTextColor == next.activeTextColor &&
+                    prev.activeThumbFill == next.activeThumbFill &&
+                    prev.activeThumbStroke == next.activeThumbStroke &&
+                    prev.activeFontWeight == next.activeFontWeight
+            }
+
+        if (sameStructure) {
+            items = newItems.toList()
+            var labelChanged = false
+            for (i in newItems.indices) {
+                val tv = segmentViews[i]
+                val nextLabel = newItems[i].label
+                if (tv.text?.toString() != nextLabel.toString()) {
+                    tv.text = nextLabel
+                    if (!fillWidth) {
+                        (tv.layoutParams as? LinearLayout.LayoutParams)?.weight =
+                            tv.desiredNaturalWidthPx.coerceAtLeast(1f)
+                    }
+                    labelChanged = true
+                }
+            }
+            if (labelChanged) {
+                track.requestLayout()
+            }
+            if (selectedKey != null) {
+                selectKey(selectedKey, animate)
+            }
+            return
+        }
+
+        setItems(newItems)
+        if (selectedKey != null) {
+            selectKey(selectedKey, animate = false)
+        }
+    }
+
+    private fun buildSegmentLayoutParams(tv: SegmentLabelView): LinearLayout.LayoutParams =
+        if (fillWidth) {
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        } else {
+            // Proportional weight on wrap_content: natural fit when space permits,
+            // proportional shrinking (long labels yield first) when constrained on narrow screens.
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+            ).apply {
+                weight = tv.desiredNaturalWidthPx.coerceAtLeast(1f)
+            }
+        }
 
     public fun setOnSegmentSelectedListener(listener: OnSegmentSelectedListener?) {
         this.listener = listener
@@ -672,6 +787,9 @@ public open class WitSegmentedControl @JvmOverloads constructor(
             activePointerId == MotionEvent.INVALID_POINTER_ID
         applyTargetColors(item, animate = shouldAnimate)
         moveThumbToIndex(index, animate = shouldAnimate)
+        if (changed) {
+            revealSegmentInScrollAncestor(index, smooth = shouldAnimate)
+        }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -711,9 +829,13 @@ public open class WitSegmentedControl @JvmOverloads constructor(
                 val touchedIndex = nearestSegmentIndex(bounds, downTrackX)
                 currentHoverIndex = touchedIndex
 
-                // Shield horizontal scrub from parent ViewPager / HorizontalScrollView;
-                // released immediately if vertical scroll intent dominates.
-                parent?.requestDisallowInterceptTouchEvent(true)
+                // Shield horizontal scrub from parent ViewPager; when nested inside an actually
+                // overflowing HorizontalScrollView, let the scroller own horizontal drags so
+                // off-screen segments remain reachable while taps still animate cleanly.
+                yieldHorizontalDragToScrollParent = findOverflowingHorizontalScroller() != null
+                if (!yieldHorizontalDragToScrollParent) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
 
                 if (!physics.initialized) {
                     val initB = bounds[initialSelectedIndex]
@@ -765,6 +887,14 @@ public open class WitSegmentedControl @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(false)
                     finishGesture(event, bounds, cancelled = true)
                     return false
+                }
+
+                if (yieldHorizontalDragToScrollParent) {
+                    if (abs(dx) > touchSlop) {
+                        finishGesture(event, bounds, cancelled = true)
+                        return false
+                    }
+                    return true
                 }
 
                 if (!didDrag && abs(dx) > touchSlop * 0.45f) {
@@ -848,6 +978,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
         val wasCrossed = crossedOtherSegment
         didDrag = false
         crossedOtherSegment = false
+        yieldHorizontalDragToScrollParent = false
 
         val finalBounds = bounds[targetIndex]
         val changed = targetIndex != initialSelectedIndex
@@ -890,6 +1021,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
         if (!cancelled && !farVerticalCancel && targetIndex in items.indices) {
             val key = items[targetIndex].key
             if (changed) {
+                revealSegmentInScrollAncestor(targetIndex, smooth = motionEnabled())
                 if (!wasDragged) {
                     WitHaptics.selection(this)
                 }
@@ -930,6 +1062,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
                 moveThumbToIndex(index, animate = false)
             }
             applySettledSelectionFlags()
+            revealSegmentInScrollAncestor(index, smooth = shouldAnimate)
             listener?.onSelect(index, key)
         } else {
             WitHaptics.tick(this)
@@ -1017,6 +1150,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
         activePointerId = MotionEvent.INVALID_POINTER_ID
         didDrag = false
         crossedOtherSegment = false
+        yieldHorizontalDragToScrollParent = false
         wallBumpState.reset()
         val seg = segmentViews.getOrNull(selectedIndex)
         if (seg != null && seg.width > 0) {
@@ -1040,6 +1174,7 @@ public open class WitSegmentedControl @JvmOverloads constructor(
         activePointerId = MotionEvent.INVALID_POINTER_ID
         didDrag = false
         crossedOtherSegment = false
+        yieldHorizontalDragToScrollParent = false
         wallBumpState.reset()
         track.scaleX = 1f
         track.scaleY = 1f
@@ -1133,6 +1268,60 @@ public open class WitSegmentedControl @JvmOverloads constructor(
         return out
     }
 
+    private fun findOverflowingHorizontalScroller(): HorizontalScrollView? {
+        var p = parent
+        while (p is View) {
+            if (p is HorizontalScrollView && (p.canScrollHorizontally(-1) || p.canScrollHorizontally(1))) {
+                return p
+            }
+            p = p.parent
+        }
+        return null
+    }
+
+    private fun revealSegmentInScrollAncestor(index: Int, smooth: Boolean) {
+        val seg = segmentViews.getOrNull(index) ?: return
+        var p = parent
+        var scroller: HorizontalScrollView? = null
+        while (p is View) {
+            if (p is HorizontalScrollView) {
+                scroller = p
+                break
+            }
+            p = p.parent
+        }
+        val host = scroller ?: return
+        val contentChild = host.getChildAt(0) ?: return
+        val runReveal = {
+            val viewportWidth = host.width - host.paddingLeft - host.paddingRight
+            if (viewportWidth > 0 && seg.width > 0 && seg.isAttachedToWindow) {
+                scratchRevealRect.set(0, 0, seg.width, seg.height)
+                try {
+                    host.offsetDescendantRectToMyCoords(seg, scratchRevealRect)
+                    val margin = context.dp(6)
+                    val segLeft = scratchRevealRect.left + host.scrollX - host.paddingLeft - margin
+                    val segRight = scratchRevealRect.right + host.scrollX - host.paddingLeft + margin
+                    val maxScroll = (contentChild.width - viewportWidth).coerceAtLeast(0)
+                    val target = when {
+                        segLeft < host.scrollX -> segLeft
+                        segRight > host.scrollX + viewportWidth -> segRight - viewportWidth
+                        else -> null
+                    }?.coerceIn(0, maxScroll)
+                    if (target != null && target != host.scrollX) {
+                        if (smooth && laidOut) host.smoothScrollTo(target, 0) else host.scrollTo(target, 0)
+                    }
+                } catch (_: IllegalArgumentException) {
+                    // View detached between layout & callback.
+                }
+            }
+        }
+        if (seg.width > 0 && host.width > 0) {
+            runReveal()
+        } else {
+            seg.doOnLayout { runReveal() }
+        }
+    }
+
     private fun toUnscaledTrackX(parentLocalX: Float): Float {
         val rawInTrack = parentLocalX - track.left - track.translationX
         val sx = track.scaleX.takeIf { abs(it) > 0.01f } ?: 1f
@@ -1171,6 +1360,11 @@ public open class WitSegmentedControl @JvmOverloads constructor(
 
         override fun setText(text: CharSequence?, type: BufferType?) {
             super.setText(text, type)
+            if (ready) recomputeNaturalWidth()
+        }
+
+        override fun setTextSize(unit: Int, size: Float) {
+            super.setTextSize(unit, size)
             if (ready) recomputeNaturalWidth()
         }
 

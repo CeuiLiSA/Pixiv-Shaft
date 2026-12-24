@@ -34,7 +34,6 @@ import ceui.lisa.transformer.CpuBlurTransformation
 import ceui.lisa.utils.GlideUtil
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.discovery.DiscoverViewModel
-import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
@@ -51,6 +50,7 @@ import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.DataSource
@@ -69,7 +69,7 @@ private const val DISCOVER_STAGE_DP = 124
  *
  * Mirrors the redesigned Artlist List & 1st-level Detail visual language:
  * - Glowing vertical gradient accent bar + editorial heading + live stats subtitle + "See all" action
- * - Zero-latency curated lane pills (Featured / Recommended / Fresh) matching [ceui.pixiv.ui.v3.V3FilterPillBar]
+ * - Zero-latency curated lane switcher powered by [WitSegmentedControl] (Featured / Recommended / Fresh)
  * - Cover-tinted gallery cards with a stacked square cover, curator link, and in-place saving.
  * - Offline and empty states retain access to the artlist browser.
  */
@@ -185,19 +185,29 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     }
 
     // ── Lane Filter Strip ───────────────────────────────────────────────────────
-    private val lanePillRow = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private val laneControl = WitSegmentedControl(context).apply {
+        setSegmentTextSizeSp(13f)
+        setSegmentHorizontalPaddingPx(context.dp(12))
+        setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    val lane = Lane.entries.firstOrNull { it.name == key } ?: return
+                    if (activeLane != lane) {
+                        selectLane(lane, scrollToStart = true)
+                    }
+                }
+            },
+        )
     }
     private val laneScroller = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
+        clipChildren = false
         clipToPadding = false
         setPadding(context.dp(20), context.dp(2), context.dp(20), context.dp(4))
-        addView(lanePillRow, LayoutParams(-2, -2))
+        addView(laneControl, LayoutParams(-2, -2))
         isVisible = false
     }
-    private val laneChips = linkedMapOf<Lane, TextView>()
 
     // ── Horizontal Carousel ─────────────────────────────────────────────────────
     private val skeletonAdapter = DiscoverArtlistSkeletonAdapter(
@@ -339,29 +349,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
         header.addView(seeAllButton, LayoutParams(-2, -2).apply { marginStart = context.dp(2) })
         addView(header, LayoutParams(-1, -2))
 
-        // Assemble Lane Pills
-        Lane.entries.forEach { lane ->
-            val labelRes = when (lane) {
-                Lane.FEATURED -> R.string.artlist_discover_lane_featured
-                Lane.RECOMMENDED -> R.string.artlist_recommended
-                Lane.FRESH -> R.string.artlist_discover_lane_fresh
-            }
-            val chip = buildLaneChip(context.getString(labelRes)).apply {
-                setOnClickListener { v ->
-                    if (activeLane != lane) {
-                        WitHaptics.selection(v)
-                        selectLane(lane, scrollToStart = true)
-                    }
-                }
-            }
-            laneChips[lane] = chip
-            lanePillRow.addView(
-                chip,
-                LayoutParams(-2, -2).apply {
-                    if (lanePillRow.childCount > 0) marginStart = context.dp(8)
-                },
-            )
-        }
+        // Assemble Lane Segmented Control
         addView(laneScroller, LayoutParams(-1, -2))
 
         // Assemble Gallery Carousel & Fallback Card
@@ -494,7 +482,7 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     private fun selectLane(lane: Lane, scrollToStart: Boolean) {
         val laneChanged = renderedLane != lane
         activeLane = lane
-        laneChips.forEach { (k, chip) -> applyLaneChipStyle(chip, selected = k == lane) }
+        laneControl.selectKey(lane.name, animate = laneChanged)
 
         val items = itemsForLane(latestState, lane)
         val savingIds = latestState.savingIds
@@ -600,17 +588,15 @@ class DiscoverArtlistSection @JvmOverloads constructor(
     private fun updateLanePills(available: List<Lane>) {
         laneScroller.isVisible = available.size >= 2
         if (!laneScroller.isVisible) return
-        var firstVisible = true
-        Lane.entries.forEach { lane ->
-            val chip = laneChips[lane] ?: return@forEach
-            val shown = lane in available
-            chip.isVisible = shown
-            if (shown) {
-                (chip.layoutParams as? LayoutParams)?.marginStart = if (firstVisible) 0 else context.dp(8)
-                firstVisible = false
+        val items = available.map { lane ->
+            val labelRes = when (lane) {
+                Lane.FEATURED -> R.string.artlist_discover_lane_featured
+                Lane.RECOMMENDED -> R.string.artlist_recommended
+                Lane.FRESH -> R.string.artlist_discover_lane_fresh
             }
-            applyLaneChipStyle(chip, selected = lane == activeLane)
+            WitSegmentedControl.Item(key = lane.name, label = context.getString(labelRes))
         }
+        laneControl.submitItems(items, selectedKey = activeLane.name, animate = false)
     }
 
     private fun bindFallbackCard(error: String?) {
@@ -624,35 +610,6 @@ class DiscoverArtlistSection @JvmOverloads constructor(
             fallbackPrimaryBtn.setText(R.string.artlist_create)
         }
     }
-
-    private fun buildLaneChip(text: CharSequence): TextView =
-        context.label(text, 13f, 500, context.color(R.color.v3_text_2)).apply {
-            fontFeatureSettings = "tnum"
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            minHeight = context.dp(48)
-            setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(6))
-            isClickable = true
-            isFocusable = true
-            pressScale(0.96f)
-            applyLaneChipStyle(this, selected = false)
-        }
-
-    private fun applyLaneChipStyle(chip: TextView, selected: Boolean) {
-        val insetY = context.dp(7)
-        val stroke = context.hairlinePx()
-        val pill = shape(
-            context.dpF(999f),
-            if (selected) palette.alpha20 else palette.alpha08,
-            if (selected) palette.alpha30 else palette.alpha15,
-            stroke,
-        )
-        chip.background = ZeroPaddingInsetDrawable(pill, 0, insetY, 0, insetY)
-        chip.setTextColor(if (selected) palette.textAccent else context.color(R.color.v3_text_2))
-        chip.typeface = context.v3Font(if (selected) 600 else 500)
-        chip.isSelected = selected
-    }
-
 
     private fun computeCardWidthPx(containerWidthPx: Int): Int {
         val w = if (containerWidthPx > 0) containerWidthPx else resources.displayMetrics.widthPixels

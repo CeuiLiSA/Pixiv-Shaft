@@ -11,11 +11,16 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.children
 import ceui.lisa.R
+import ceui.lisa.databinding.FragmentEmailBackupV3Binding
+import ceui.lisa.databinding.FragmentLeftBinding
 import ceui.lisa.databinding.FragmentNewRightBinding
+import ceui.lisa.databinding.ItemFolderDetailHeroBinding
+import ceui.lisa.databinding.ItemReaderSettingSegmentedBinding
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import java.util.Locale
@@ -280,5 +285,194 @@ class WitSegmentedControlUiTest {
                 ColorUtils.setAlphaComponent(darkThumbFill, 255),
             ) >= 4.5,
         )
+    }
+
+    @Test
+    fun `fillWidth stretches track across host with equal segment widths`() {
+        val ctx = themedContext(night = false, themeRes = R.style.AppTheme_Index0)
+        val host = FrameLayout(ctx)
+        val control = WitSegmentedControl(ctx).apply {
+            setFillWidth(true)
+            setItems(
+                listOf(
+                    WitSegmentedControl.Item("a", "短"),
+                    WitSegmentedControl.Item("b", "一段相对更长的选项文案"),
+                ),
+            )
+            selectKey("b", animate = false)
+        }
+        host.addView(control, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        layoutAndDraw(host, widthDp = 360, heightDp = 120)
+
+        val track = control.getChildAt(0)
+        val labels = collectLabels(control)
+        assertEquals(2, labels.size)
+        assertEquals("Track must stretch to match parent width", host.width, track.width)
+        assertTrue(
+            "Equal-weight segments should split width evenly (got ${labels[0].width} vs ${labels[1].width})",
+            kotlin.math.abs(labels[0].width - labels[1].width) <= 2,
+        )
+        assertTrue(labels[1].isSelected)
+    }
+
+    @Test
+    fun `submitItems updates live badge labels in place while preserving selection`() {
+        val ctx = themedContext(night = false, themeRes = R.style.AppTheme_Index0)
+        val host = FrameLayout(ctx)
+        val control = WitSegmentedControl(ctx)
+        val selections = mutableListOf<String>()
+        control.setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    selections += key
+                }
+            },
+        )
+        control.submitItems(
+            listOf(
+                WitSegmentedControl.Item("all", "全部"),
+                WitSegmentedControl.Item("reply", "评论"),
+                WitSegmentedControl.Item("like", "点赞"),
+            ),
+            selectedKey = "reply",
+        )
+        host.addView(control, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        layoutAndDraw(host, widthDp = 360, heightDp = 120)
+
+        val initialLabels = collectLabels(control)
+        assertEquals(1, control.selectedSegmentIndex)
+        assertEquals("评论", initialLabels[1].text.toString())
+
+        // Live unread count update should mutate label in place without resetting selection or firing onSelect.
+        control.submitItems(
+            listOf(
+                WitSegmentedControl.Item("all", "全部"),
+                WitSegmentedControl.Item("reply", "评论 · 12"),
+                WitSegmentedControl.Item("like", "点赞 · 3"),
+            ),
+            selectedKey = "reply",
+        )
+        layoutAndDraw(host, widthDp = 360, heightDp = 120)
+
+        val updatedLabels = collectLabels(control)
+        assertTrue("Segment label view instance should be reused in place", initialLabels[1] === updatedLabels[1])
+        assertEquals("评论 · 12", updatedLabels[1].text.toString())
+        assertEquals("点赞 · 3", updatedLabels[2].text.toString())
+        assertEquals(1, control.selectedSegmentIndex)
+        assertTrue(updatedLabels[1].isSelected)
+        assertTrue("Programmatic submitItems must not invoke onSelect", selections.isEmpty())
+    }
+
+    @Test
+    fun `overflowing HorizontalScrollView parent stays scrollable while taps still select segments`() {
+        val ctx = themedContext(night = false, themeRes = R.style.AppTheme_Index0)
+        val scroller = object : HorizontalScrollView(ctx) {
+            var disallowInterceptRequested = false
+            override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                if (disallowIntercept) disallowInterceptRequested = true
+                super.requestDisallowInterceptTouchEvent(disallowIntercept)
+            }
+        }
+        val control = WitSegmentedControl(ctx).apply {
+            setItems(
+                listOf(
+                    WitSegmentedControl.Item("0", "Category Alpha One"),
+                    WitSegmentedControl.Item("1", "Category Beta Two"),
+                    WitSegmentedControl.Item("2", "Category Gamma Three"),
+                    WitSegmentedControl.Item("3", "Category Delta Four"),
+                    WitSegmentedControl.Item("4", "Category Epsilon Five"),
+                ),
+            )
+        }
+        scroller.addView(control, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        layoutAndDraw(scroller, widthDp = 120, heightDp = 100)
+
+        assertTrue(
+            "Control (${control.width}px) should overflow 120dp (${scroller.width}px) viewport",
+            control.width > scroller.width,
+        )
+        assertTrue("Scroller must report horizontal scrollability", scroller.canScrollHorizontally(1))
+
+        val labels = collectLabels(control)
+        val track = control.getChildAt(0)
+        val tapX = track.left + (labels[1].left + labels[1].right) * 0.5f
+        val tapY = control.height * 0.5f
+        val t0 = SystemClock.uptimeMillis()
+        control.dispatchTouchEvent(motionEvent(t0, t0, MotionEvent.ACTION_DOWN, tapX, tapY))
+        assertFalse(
+            "Overflowing HorizontalScrollView must not be blocked from intercepting horizontal drags",
+            scroller.disallowInterceptRequested,
+        )
+        control.dispatchTouchEvent(motionEvent(t0, t0 + 25L, MotionEvent.ACTION_UP, tapX, tapY))
+        assertEquals(1, control.selectedSegmentIndex)
+        assertTrue(labels[1].isSelected)
+    }
+
+    @Test
+    fun `migrated layouts host WitSegmentedControl cleanly in day and night on narrow screens`() {
+        for (night in listOf(false, true)) {
+            val ctx = themedContext(night = night, fontScale = 1.15f, themeRes = R.style.AppTheme_Index0)
+
+            // 1. UserV3CollectionFragment layout
+            val colRoot = LayoutInflater.from(ctx).inflate(R.layout.fragment_user_v3_collection, FrameLayout(ctx), false)
+            val colControl = colRoot.findViewById<WitSegmentedControl>(R.id.collection_seg_control)
+            colControl.setSegments(R.string.string_164, R.string.string_192)
+            layoutAndDraw(colRoot, widthDp = 360, heightDp = 160)
+            assertEquals(2, collectLabels(colControl).size)
+            assertTrue(colControl.width > 0)
+
+            // 2. FragmentLeft wide header layout
+            val leftBinding = FragmentLeftBinding.inflate(LayoutInflater.from(ctx))
+            leftBinding.wideHeader.visibility = View.VISIBLE
+            leftBinding.wideTabs.setSegments(R.string.type_illust, R.string.type_manga, R.string.type_novel)
+            layoutAndDraw(leftBinding.wideHeader, widthDp = 720, heightDp = 200)
+            assertEquals(3, collectLabels(leftBinding.wideTabs).size)
+            assertTrue(leftBinding.wideTabs.width > 0)
+
+            // 3. Community notifications filter layout
+            val notifRoot = LayoutInflater.from(ctx).inflate(R.layout.fragment_community_notifications, FrameLayout(ctx), false)
+            val notifControl = notifRoot.findViewById<WitSegmentedControl>(R.id.community_notif_filter_control)
+            notifControl.setSegments(
+                R.string.community_notif_filter_all,
+                R.string.community_notif_filter_reply,
+                R.string.community_notif_filter_like,
+                R.string.community_notif_filter_artlist,
+                R.string.community_notif_filter_follow,
+            )
+            layoutAndDraw(notifRoot, widthDp = 360, heightDp = 200)
+            assertEquals(5, collectLabels(notifControl).size)
+
+            // 4. Folder detail hero layout
+            val folderBinding = ItemFolderDetailHeroBinding.inflate(LayoutInflater.from(ctx))
+            folderBinding.heroFilterControl.setItems(
+                listOf(
+                    WitSegmentedControl.Item("all", "全部 12"),
+                    WitSegmentedControl.Item("artist", "画师 5"),
+                    WitSegmentedControl.Item("artlist", "画单 3"),
+                    WitSegmentedControl.Item("tag", "标签 4"),
+                ),
+            )
+            layoutAndDraw(folderBinding.root, widthDp = 360, heightDp = 500)
+            assertEquals(4, collectLabels(folderBinding.heroFilterControl).size)
+
+            // 5. Email backup V3 layout (fillWidth)
+            val backupBinding = FragmentEmailBackupV3Binding.inflate(LayoutInflater.from(ctx))
+            backupBinding.segmentControl.setSegments(R.string.email_backup_seg_backup, R.string.email_backup_seg_restore)
+            layoutAndDraw(backupBinding.formContainer, widthDp = 360, heightDp = 300)
+            assertEquals(2, collectLabels(backupBinding.segmentControl).size)
+
+            // 6. Reader setting segmented row layout (fillWidth)
+            val readerBinding = ItemReaderSettingSegmentedBinding.inflate(LayoutInflater.from(ctx))
+            readerBinding.labelText.text = "翻页方式"
+            readerBinding.segmentedControl.setItems(
+                listOf(
+                    WitSegmentedControl.Item("0", "滚动"),
+                    WitSegmentedControl.Item("1", "平移"),
+                    WitSegmentedControl.Item("2", "无动画"),
+                ),
+            )
+            layoutAndDraw(readerBinding.root, widthDp = 360, heightDp = 160)
+            assertEquals(3, collectLabels(readerBinding.segmentedControl).size)
+        }
     }
 }

@@ -67,6 +67,7 @@ import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.rowShape
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -91,9 +92,9 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
     private lateinit var pageScrollView: NestedScrollView
     private lateinit var heroPresetBadge: TextView
     private lateinit var heroStorageChip: TextView
-    private val heroBucketButtons = LinkedHashMap<Bucket, TextView>()
+    private lateinit var heroBucketControl: WitSegmentedControl
     private lateinit var heroTreeView: PathTreePreviewView
-    private lateinit var heroScenarioStrip: LinearLayout
+    private lateinit var heroScenarioControl: WitSegmentedControl
     private lateinit var heroScenarioScroll: HorizontalScrollView
     private lateinit var heroEditBtn: TextView
 
@@ -158,7 +159,6 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
     }
 
     override fun onDestroyView() {
-        heroBucketButtons.clear()
         bucketRowHandles.clear()
         lastPresetRailSignature = null
         super.onDestroyView()
@@ -337,33 +337,34 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) },
         )
 
-        // 作品类型快切胶囊条
-        val bucketStrip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        heroBucketButtons.clear()
-        DownloadPathCatalog.PRIMARY_BUCKETS.forEachIndexed { idx, bucket ->
-            val btn = ctx.label(getString(DownloadPathCatalog.bucketShortLabelRes(bucket)), 13f, 500, ctx.color(R.color.v3_text_2)).apply {
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                minHeight = ctx.dp(48)
-                isClickable = true
-                isFocusable = true
-                pressScale()
-                setOnClickListener {
-                    WitHaptics.selection(it)
-                    viewModel.selectHeroBucket(bucket)
-                }
-            }
-            heroBucketButtons[bucket] = btn
-            bucketStrip.addView(
-                btn,
-                LinearLayout.LayoutParams(-2, -2).apply { if (idx > 0) marginStart = ctx.dp(8) },
+        // 作品类型快切分段条
+        heroBucketControl = WitSegmentedControl(ctx).apply {
+            setSegmentTextSizeSp(13f)
+            setSegmentHorizontalPaddingPx(ctx.dp(12))
+            setItems(
+                DownloadPathCatalog.PRIMARY_BUCKETS.map { bucket ->
+                    WitSegmentedControl.Item(
+                        key = bucket.name,
+                        label = getString(DownloadPathCatalog.bucketShortLabelRes(bucket)),
+                    )
+                },
+            )
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val bucket = DownloadPathCatalog.PRIMARY_BUCKETS.firstOrNull { it.name == key } ?: return
+                        viewModel.selectHeroBucket(bucket)
+                    }
+                },
             )
         }
         hero.addView(
             HorizontalScrollView(ctx).apply {
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
-                addView(bucketStrip)
+                clipChildren = false
+                clipToPadding = false
+                addView(heroBucketControl, FrameLayout.LayoutParams(-2, -2))
             },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) },
         )
@@ -384,16 +385,33 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
         }
         hero.addView(treeContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) })
 
-        // 预览底栏：左侧场景快切胶囊 + 右侧「编辑此规则 ›」直达入口
+        // 预览底栏：左侧场景快切分段控件 + 右侧「编辑此规则 ›」直达入口
         val bottomRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
-        heroScenarioStrip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        heroScenarioControl = WitSegmentedControl(ctx).apply {
+            setSegmentTextSizeSp(12f)
+            setSegmentHorizontalPaddingPx(ctx.dp(10))
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val scenario = TemplateSamples.PreviewScenario.entries.firstOrNull { it.name == key } ?: return
+                        if (viewModel.state.value.heroScenario != scenario) {
+                            viewModel.selectHeroScenario(scenario)
+                        }
+                    }
+                },
+            )
+        }
         heroScenarioScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(heroScenarioStrip)
+            clipChildren = false
+            clipToPadding = false
+            addView(heroScenarioControl, FrameLayout.LayoutParams(-2, -2))
         }
         heroEditBtn = ctx.label(getString(R.string.dp_hero_edit_this), 13f, 600, v3.textAccent).apply {
             gravity = Gravity.CENTER
@@ -1018,27 +1036,8 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
         val resolved = config.resolve(state.heroBucket)
         heroStorageChip.text = "${storageShortLabel(resolved.storage)} ›"
 
-        // 更新桶切换胶囊态
-        val insetY = ctx.dp(7)
-        heroBucketButtons.forEach { (bucket, btn) ->
-            val selected = bucket == state.heroBucket
-            val bg = if (selected) {
-                shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
-            } else {
-                shape(ctx.dpF(999f), v3.alpha08, v3.alpha15, ctx.hairlinePx())
-            }
-            btn.isSelected = selected
-            btn.typeface = ctx.v3Font(if (selected) 600 else 500)
-            btn.setTextColor(if (selected) v3.textAccent else ctx.color(R.color.v3_text_2))
-            btn.background = InsetDrawable(
-                ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
-                0,
-                insetY,
-                0,
-                insetY,
-            )
-            btn.setPadding(ctx.dp(14), ctx.dp(6) + insetY, ctx.dp(14), ctx.dp(6) + insetY)
-        }
+        // 更新桶切换分段态
+        heroBucketControl.selectKey(state.heroBucket.name, animate = true)
 
         // 更新文件树内容
         val pages = TemplateSamples.previewPages(
@@ -1063,52 +1062,20 @@ class DownloadPathSettingsFragment : Fragment(R.layout.fragment_download_path_se
             is TemplateSamples.PagesPreview.Failure -> heroTreeView.renderError(pages.message)
         }
 
-        // 更新场景切换微胶囊
+        // 更新场景切换分段控件
         val scenarios = TemplateSamples.scenariosFor(state.heroBucket)
-        heroScenarioStrip.removeAllViews()
         heroScenarioScroll.isVisible = scenarios.size > 1
         if (scenarios.size > 1) {
-            val sInset = ctx.dp(9)
-            scenarios.forEachIndexed { idx, scenario ->
-                val selected = scenario == state.heroScenario
-                val bg = if (selected) {
-                    shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
-                } else {
-                    shape(ctx.dpF(999f), v3.alpha08, v3.alpha15, ctx.hairlinePx())
-                }
-                val chip = ctx.label(
-                    scenarioLabel(state.heroBucket, scenario),
-                    11.5f,
-                    if (selected) 600 else 500,
-                    if (selected) v3.textAccent else ctx.color(R.color.v3_text_2),
-                ).apply {
-                    gravity = Gravity.CENTER
-                    isSingleLine = true
-                    minHeight = ctx.dp(48)
-                    background = InsetDrawable(
-                        ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
-                        0,
-                        sInset,
-                        0,
-                        sInset,
+            heroScenarioControl.submitItems(
+                newItems = scenarios.map { scenario ->
+                    WitSegmentedControl.Item(
+                        key = scenario.name,
+                        label = scenarioLabel(state.heroBucket, scenario),
                     )
-                    setPadding(ctx.dp(11), ctx.dp(4) + sInset, ctx.dp(11), ctx.dp(4) + sInset)
-                    isClickable = true
-                    isFocusable = true
-                    isSelected = selected
-                    pressScale()
-                    setOnClickListener {
-                        if (state.heroScenario != scenario) {
-                            WitHaptics.selection(it)
-                            viewModel.selectHeroScenario(scenario)
-                        }
-                    }
-                }
-                heroScenarioStrip.addView(
-                    chip,
-                    LinearLayout.LayoutParams(-2, -2).apply { if (idx > 0) marginStart = ctx.dp(6) },
-                )
-            }
+                },
+                selectedKey = state.heroScenario.name,
+                animate = true,
+            )
         }
     }
 

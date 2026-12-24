@@ -41,7 +41,6 @@ import ceui.lisa.utils.Dev;
 import ceui.lisa.utils.MyOnTabSelectedListener;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.SystemBarMetrics;
-import ceui.lisa.view.OnCheckChangeListener;
 import ceui.pixiv.feeds.FeedFragment;
 import ceui.pixiv.ui.home.RecmdIllustFeedFragment;
 import ceui.pixiv.ui.navigation.DrawerAvatarHelper;
@@ -50,6 +49,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.trending.HotTagsFeedFragment;
 import ceui.pixiv.witstudio.theme.V3Palette;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality;
+import ceui.pixiv.witstudio.widget.WitSegmentedControl;
 
 public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
 
@@ -751,15 +751,15 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
         baseBind.tabLayout.addOnTabSelectedListener(listener);
 
         baseBind.wideTabs.setSegments(TITLE_RES);
-        baseBind.wideTabs.setCurrentState(baseBind.viewPager.getCurrentItem());
-        baseBind.wideTabs.setListener(new OnCheckChangeListener() {
+        baseBind.wideTabs.selectIndex(baseBind.viewPager.getCurrentItem(), false);
+        baseBind.wideTabs.setOnSegmentSelectedListener(new WitSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onSelect(int index, View view) {
+            public void onSelect(int index, @NonNull String key) {
                 baseBind.viewPager.setCurrentItem(index);
             }
 
             @Override
-            public void onReselect(int index, View view) {
+            public void onReselect(int index, @NonNull String key) {
                 if (mFragments[index] instanceof FeedFragment) {
                     ((FeedFragment) mFragments[index]).scrollToTop();
                 }
@@ -768,7 +768,7 @@ public class FragmentLeft extends BaseLazyFragment<FragmentLeftBinding> {
         baseBind.viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
             @Override
             public void onPageSelected(int position) {
-                baseBind.wideTabs.setCurrentState(position);
+                baseBind.wideTabs.selectIndex(position, true);
                 syncFloatingCollapseForCurrentTab(true);
             }
         });

@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
@@ -43,14 +42,12 @@ import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.ui.common.styleFeedStateViews
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
-import ceui.pixiv.witstudio.theme.label
-import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -382,13 +379,27 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
             background = shape(ctx.dpF(14f), palette.alpha08, palette.alpha15, ctx.hairlinePx())
         }
 
-        renderCategoryChips(view, vm.center.unread.value)
+        val filterControl = view.findViewById<WitSegmentedControl>(R.id.community_notif_filter_control)
+        filterControl.setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    if (!vm.selectCategory(key)) return
+                    feedBinding.feedListView.scrollToPosition(0)
+                    feedViewModel.invalidateScope(reload = true)
+                }
+
+                override fun onReselect(index: Int, key: String) {
+                    scrollToTop()
+                }
+            },
+        )
+        renderCategoryControl(filterControl, vm.center.unread.value)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     vm.center.unread.collect { summary ->
-                        renderCategoryChips(view, summary)
+                        renderCategoryControl(filterControl, summary)
                     }
                 }
                 launch {
@@ -516,14 +527,9 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
         )
     }
 
-    private fun renderCategoryChips(root: View, unread: CommunityUnreadSummary) {
+    private fun renderCategoryControl(control: WitSegmentedControl, unread: CommunityUnreadSummary) {
         val ctx = requireContext()
-        val palette = V3Palette.from(ctx)
-        val container = root.findViewById<LinearLayout>(R.id.community_notif_filter_container) ?: return
-        container.removeAllViews()
-
-        categories.forEachIndexed { index, (catKey, labelRes) ->
-            val selected = vm.category == catKey
+        val items = categories.map { (catKey, labelRes) ->
             val count = unread.countFor(catKey)
             val baseLabel = ctx.getString(labelRes)
             val text = if (count > 0 && catKey != CommunityUnreadSummary.CATEGORY_ALL) {
@@ -531,39 +537,8 @@ class CommunityNotificationFragment : FeedFragment(R.layout.fragment_community_n
             } else {
                 baseLabel
             }
-            val insetY = ctx.dp(7)
-            val pillBg = if (selected) {
-                shape(ctx.dpF(999f), palette.alpha20, palette.alpha30, ctx.hairlinePx())
-            } else {
-                shape(ctx.dpF(999f), palette.alpha08, palette.alpha15, ctx.hairlinePx())
-            }
-            val chip = ctx.label(
-                text,
-                13f,
-                if (selected) 600 else 500,
-                if (selected) palette.textAccent else ctx.color(R.color.v3_text_2),
-            ).apply {
-                fontFeatureSettings = "tnum"
-                gravity = Gravity.CENTER
-                minHeight = ctx.dp(48)
-                setPadding(ctx.dp(14), ctx.dp(6), ctx.dp(14), ctx.dp(6))
-                background = ZeroPaddingInsetDrawable(pillBg, 0, insetY, 0, insetY)
-                isClickable = true
-                isFocusable = true
-                pressScale()
-                setOnClickListener {
-                    if (!vm.selectCategory(catKey)) return@setOnClickListener
-                    renderCategoryChips(root, vm.center.unread.value)
-                    feedBinding.feedListView.scrollToPosition(0)
-                    feedViewModel.invalidateScope(reload = true)
-                }
-            }
-            container.addView(
-                chip,
-                LinearLayout.LayoutParams(-2, -2).apply {
-                    if (index > 0) marginStart = ctx.dp(8)
-                },
-            )
+            WitSegmentedControl.Item(key = catKey, label = text)
         }
+        control.submitItems(items, selectedKey = vm.category, animate = false)
     }
 }

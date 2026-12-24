@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -36,9 +38,9 @@ import ceui.pixiv.feeds.updateItems
 import ceui.pixiv.ui.common.BottomDividerDecoration
 import ceui.pixiv.ui.common.styleFeedStateViews
 import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.ui.v3.V3FilterPillBar
 import ceui.pixiv.ui.v3.setupV3Toolbar
 import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -151,7 +153,7 @@ class CommunityFollowsFragment : FeedFragment(R.layout.fragment_community_follow
 
     private val glide: RequestManager by lazy { Glide.with(this) }
 
-    private var filterBar: V3FilterPillBar? = null
+    private var kindControl: WitSegmentedControl? = null
 
     private val kinds = listOf(
         CommunityFollowKind.FOLLOWING to R.string.community_follows_tab_following,
@@ -234,19 +236,60 @@ class CommunityFollowsFragment : FeedFragment(R.layout.fragment_community_follow
         }
 
         val filterHost = view.findViewById<FrameLayout>(R.id.community_follows_filters)
-        filterBar = V3FilterPillBar(
-            ctx,
-            kinds.map { (_, labelRes) -> getString(labelRes) },
-        ) { index ->
-            val nextKind = kinds.getOrNull(index)?.first ?: return@V3FilterPillBar
-            if (!vm.selectKind(nextKind)) return@V3FilterPillBar
-            filterBar?.select(index)
-            feedBinding.feedListView.scrollToPosition(0)
-            feedViewModel.invalidateScope(reload = true)
-        }.also { bar ->
-            filterHost.addView(bar, FrameLayout.LayoutParams(-1, -2))
-            bar.select(kinds.indexOfFirst { it.first == vm.kind }.coerceAtLeast(0))
+        val basePadX = ctx.dp(16)
+        val padY = ctx.dp(4)
+        val maxColumnWidth = ctx.dp(720)
+        val control = WitSegmentedControl(ctx).apply {
+            setSegmentTextSizeSp(13f)
+            setSegmentHorizontalPaddingPx(ctx.dp(14))
+            setItems(
+                kinds.map { (key, labelRes) ->
+                    WitSegmentedControl.Item(key = key, label = getString(labelRes))
+                },
+            )
+            selectKey(vm.kind, animate = false)
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        if (!vm.selectKind(key)) return
+                        feedBinding.feedListView.scrollToPosition(0)
+                        feedViewModel.invalidateScope(reload = true)
+                    }
+
+                    override fun onReselect(index: Int, key: String) {
+                        scrollToTop()
+                    }
+                },
+            )
         }
+        kindControl = control
+        val scroller = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
+            clipToPadding = false
+            setPaddingRelative(basePadX, padY, basePadX, padY)
+            addView(control, FrameLayout.LayoutParams(-2, -2))
+        }
+        val filterSection = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            addView(scroller, LinearLayout.LayoutParams(-1, -2))
+            addView(
+                View(ctx).apply { setBackgroundResource(R.drawable.hairline_divider) },
+                LinearLayout.LayoutParams(-1, 1),
+            )
+        }
+        filterHost.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            val w = r - l
+            if (w <= 0) return@addOnLayoutChangeListener
+            val edge = maxOf(basePadX, (w - maxColumnWidth) / 2 + basePadX)
+            if (scroller.paddingStart != edge || scroller.paddingEnd != edge) {
+                scroller.setPaddingRelative(edge, padY, edge, padY)
+            }
+        }
+        filterHost.addView(filterSection, FrameLayout.LayoutParams(-1, -2))
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -282,7 +325,7 @@ class CommunityFollowsFragment : FeedFragment(R.layout.fragment_community_follow
     }
 
     override fun onDestroyView() {
-        filterBar = null
+        kindControl = null
         super.onDestroyView()
     }
 

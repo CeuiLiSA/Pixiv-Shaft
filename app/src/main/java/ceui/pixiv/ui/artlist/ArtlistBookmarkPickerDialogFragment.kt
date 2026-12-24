@@ -63,6 +63,7 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import ceui.pixiv.witstudio.theme.hairlinePx
 import ceui.pixiv.witstudio.theme.iconTile
 import ceui.pixiv.witstudio.theme.label
@@ -728,10 +729,13 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
         val primaryFilterRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
         val primaryFilterScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
             clipToPadding = false
             setPadding(ctx.dp(16), ctx.dp(2), ctx.dp(16), ctx.dp(2))
             addView(primaryFilterRow, FrameLayout.LayoutParams(-2, -2))
@@ -1005,12 +1009,11 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
         var lastTagsKey: Any? = null
         var lastPreviewUrls: List<String>? = null
 
-        fun buildSmallChip(
-            text: CharSequence,
+        fun styleSmallChip(
+            chip: TextView,
             selected: Boolean,
             roseAccent: Boolean = false,
-            onClick: () -> Unit,
-        ): TextView {
+        ) {
             val fg = when {
                 selected && roseAccent -> ArtlistRoseAccent.textColor(palette)
                 selected -> palette.textAccent
@@ -1028,96 +1031,106 @@ class ArtlistBookmarkPickerDialogFragment : DialogFragment() {
                 roseAccent -> ArtlistRoseAccent.badgeStroke(palette)
                 else -> palette.alpha15
             }
-            return ctx.label(text, 12.5f, if (selected) 700 else 500, fg).apply {
-                fontFeatureSettings = "tnum"
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                minHeight = ctx.dp(42)
-                setPadding(ctx.dp(12), ctx.dp(5), ctx.dp(12), ctx.dp(5))
-                val pill = shape(ctx.dpF(999f), fill, stroke, ctx.hairlinePx())
-                background = ZeroPaddingInsetDrawable(
-                    ctx.ripple(pill, shape(ctx.dpF(999f), Color.WHITE)),
-                    0,
-                    ctx.dp(5),
-                    0,
-                    ctx.dp(5),
-                )
-                isClickable = true
-                isFocusable = true
-                pressScale(0.95f)
-                setOnClickListener { v ->
-                    WitHaptics.selection(v)
-                    onClick()
-                }
+            chip.typeface = ctx.v3Font(if (selected) 700 else 500)
+            chip.setTextColor(fg)
+            val pill = shape(ctx.dpF(999f), fill, stroke, ctx.hairlinePx())
+            chip.background = ZeroPaddingInsetDrawable(
+                ctx.ripple(pill, shape(ctx.dpF(999f), Color.WHITE)),
+                0,
+                ctx.dp(5),
+                0,
+                ctx.dp(5),
+            )
+            chip.isSelected = selected
+        }
+
+        fun buildSmallChip(
+            text: CharSequence,
+            selected: Boolean,
+            roseAccent: Boolean = false,
+            onClick: () -> Unit,
+        ): TextView = ctx.label(text, 12.5f, if (selected) 700 else 500, ctx.color(R.color.v3_text_2)).apply {
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            minHeight = ctx.dp(42)
+            setPadding(ctx.dp(12), ctx.dp(5), ctx.dp(12), ctx.dp(5))
+            styleSmallChip(this, selected = selected, roseAccent = roseAccent)
+            isClickable = true
+            isFocusable = true
+            pressScale(0.95f)
+            setOnClickListener { v ->
+                WitHaptics.selection(v)
+                onClick()
             }
         }
+
+        // Persistent segmented controls + trailing toggle chip so spring glides survive state emissions.
+        val restrictControl = WitSegmentedControl(ctx).apply {
+            setSegmentTextSizeSp(12.5f)
+            setSegmentHorizontalPaddingPx(ctx.dp(11))
+            setItems(
+                listOf(
+                    WitSegmentedControl.Item("public", getString(R.string.artlist_bookmark_picker_public)),
+                    WitSegmentedControl.Item("private", getString(R.string.artlist_bookmark_picker_private)),
+                ),
+            )
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        model.setRestrict(key)
+                    }
+                },
+            )
+        }
+        val ratingDivider = View(ctx).apply { setBackgroundColor(palette.cardHairline) }
+        val ratingControl = ArtlistRatingSegmentedControl(
+            context = ctx,
+            options = listOf(
+                ArtlistRatingSegmentedControl.Option("all", getString(R.string.artlist_rating_all)),
+                ArtlistRatingSegmentedControl.Option("sfw", getString(R.string.artlist_rating_sfw)),
+                ArtlistRatingSegmentedControl.Option("nsfw", getString(R.string.artlist_rating_nsfw), roseAccent = true),
+            ),
+            onSelect = { key -> model.setRatingFilter(key) },
+        )
+        val hideDivider = View(ctx).apply { setBackgroundColor(palette.cardHairline) }
+        val hideAddedChip = buildSmallChip(
+            getString(R.string.artlist_bookmark_picker_hide_added),
+            selected = false,
+        ) { model.toggleHideAlreadyAdded() }
+
+        primaryFilterRow.addView(restrictControl, LinearLayout.LayoutParams(-2, -2))
+        primaryFilterRow.addView(
+            ratingDivider,
+            LinearLayout.LayoutParams(ctx.dp(1).coerceAtLeast(1), ctx.dp(16)).apply {
+                marginStart = ctx.dp(8)
+                marginEnd = ctx.dp(8)
+            },
+        )
+        primaryFilterRow.addView(ratingControl, LinearLayout.LayoutParams(-2, -2))
+        primaryFilterRow.addView(
+            hideDivider,
+            LinearLayout.LayoutParams(ctx.dp(1).coerceAtLeast(1), ctx.dp(16)).apply {
+                marginStart = ctx.dp(8)
+                marginEnd = ctx.dp(8)
+            },
+        )
+        primaryFilterRow.addView(hideAddedChip, LinearLayout.LayoutParams(-2, -2))
 
         fun rebuildPrimaryFilters(state: ArtlistBookmarkPickerState) {
             val allowR18 = ArtlistRepository.r18 > 0
             val key = listOf(state.restrict, state.ratingFilter, state.hideAlreadyAdded, allowR18)
             if (key == lastPrimaryKey) return
+            val animate = lastPrimaryKey != null
             lastPrimaryKey = key
-            primaryFilterRow.removeAllViews()
 
-            fun append(view: View) {
-                primaryFilterRow.addView(
-                    view,
-                    LinearLayout.LayoutParams(-2, -2).apply {
-                        if (primaryFilterRow.childCount > 0) marginStart = ctx.dp(7)
-                    },
-                )
-            }
-            fun appendDivider() {
-                primaryFilterRow.addView(
-                    View(ctx).apply { setBackgroundColor(palette.cardHairline) },
-                    LinearLayout.LayoutParams(ctx.dp(1).coerceAtLeast(1), ctx.dp(16)).apply {
-                        marginStart = ctx.dp(8)
-                        marginEnd = ctx.dp(1)
-                    },
-                )
-            }
-
-            append(
-                buildSmallChip(
-                    getString(R.string.artlist_bookmark_picker_public),
-                    selected = state.restrict == "public",
-                ) { model.setRestrict("public") },
-            )
-            append(
-                buildSmallChip(
-                    getString(R.string.artlist_bookmark_picker_private),
-                    selected = state.restrict == "private",
-                ) { model.setRestrict("private") },
-            )
+            restrictControl.selectKey(state.restrict, animate = animate)
+            ratingDivider.isVisible = allowR18
+            ratingControl.isVisible = allowR18
             if (allowR18) {
-                appendDivider()
-                append(
-                    buildSmallChip(
-                        getString(R.string.artlist_rating_all),
-                        selected = state.ratingFilter == "all",
-                    ) { model.setRatingFilter("all") },
-                )
-                append(
-                    buildSmallChip(
-                        getString(R.string.artlist_rating_sfw),
-                        selected = state.ratingFilter == "sfw",
-                    ) { model.setRatingFilter("sfw") },
-                )
-                append(
-                    buildSmallChip(
-                        getString(R.string.artlist_rating_nsfw),
-                        selected = state.ratingFilter == "nsfw",
-                        roseAccent = true,
-                    ) { model.setRatingFilter("nsfw") },
-                )
+                ratingControl.selectKey(state.ratingFilter, animate = animate)
             }
-            appendDivider()
-            append(
-                buildSmallChip(
-                    getString(R.string.artlist_bookmark_picker_hide_added),
-                    selected = state.hideAlreadyAdded,
-                ) { model.toggleHideAlreadyAdded() },
-            )
+            styleSmallChip(hideAddedChip, selected = state.hideAlreadyAdded)
         }
 
         fun rebuildTagFilters(state: ArtlistBookmarkPickerState) {

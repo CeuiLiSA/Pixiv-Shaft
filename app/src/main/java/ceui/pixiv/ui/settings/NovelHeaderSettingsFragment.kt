@@ -31,6 +31,7 @@ import ceui.pixiv.ui.common.viewBinding
 import com.hjq.toast.Toaster
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 
 /**
  * "下载内容信息头设置" — lets the user choose which metadata fields are
@@ -123,39 +124,43 @@ class NovelHeaderSettingsFragment : Fragment(R.layout.fragment_novel_header_sett
     private fun addPresetsCard(root: LinearLayout) {
         val card = cardContainer()
 
-        // Horizontal chip row of preset names
+        // Horizontal segmented control of preset names
         val scroll = HorizontalScrollView(requireContext()).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        for (preset in store.presets) {
-            val chip = TextView(requireContext()).apply {
-                text = preset.name
-                textSize = 13f
-                setTextColor(
-                    if (preset.name == draftPresetName) 0xFFFFFFFF.toInt()
-                    else resources.getColor(R.color.v3_text_1, null)
-                )
-                setBackgroundResource(
-                    if (preset.name == draftPresetName) R.drawable.bg_v3_pill_primary
-                    else R.drawable.bg_v3_pill_secondary
-                )
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                isClickable = true
-                isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                setOnClickListener { switchToPreset(preset.name) }
-            }
-            row.addView(chip)
+        val presetControl = WitSegmentedControl(requireContext()).apply {
+            setSegmentTextSizeSp(13f)
+            setSegmentHorizontalPaddingPx(dp(14))
+            setItems(
+                store.presets.map { preset ->
+                    WitSegmentedControl.Item(key = preset.name, label = preset.name)
+                },
+            )
+            selectKey(draftPresetName, animate = false)
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        if (key != draftPresetName) {
+                            switchToPreset(key)
+                        }
+                    }
+                },
+            )
         }
-        scroll.addView(row)
+        scroll.addView(
+            presetControl,
+            android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
         card.addView(scroll)
 
         // Action pills row: new / rename / delete

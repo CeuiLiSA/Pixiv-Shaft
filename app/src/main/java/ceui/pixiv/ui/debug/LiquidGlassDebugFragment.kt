@@ -43,6 +43,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
 import ceui.pixiv.witstudio.widget.WitLiquidGlassQuality
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import kotlin.math.abs
 
 /**
@@ -801,12 +802,12 @@ class LiquidGlassDebugFragment : Fragment() {
         }
     }
 
-    /** 在控制面板卡片里生成一行互斥胶囊选择器，返回可用于外部同步选中态的回调。 */
+    /** 在控制面板卡片里生成一行统一分段选择器，返回可用于外部同步选中态的回调。 */
     private fun LinearLayout.addOptionRow(
         title: String,
         options: List<String>,
         initialIndex: Int,
-        palette: V3Palette,
+        @Suppress("UNUSED_PARAMETER") palette: V3Palette,
         onSelected: (Int) -> Unit,
     ): (Int) -> Unit {
         val ctx = context
@@ -819,56 +820,32 @@ class LiquidGlassDebugFragment : Fragment() {
                 if (childCount > 0) topMargin = ctx.dp(14)
             },
         )
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val chips = mutableListOf<TextView>()
-        var current = initialIndex
-
-        fun renderSelection(selected: Int) {
-            current = selected
-            chips.forEachIndexed { idx, chip ->
-                val active = idx == selected
-                chip.setTextColor(if (active) palette.onPrimary else palette.textAccent)
-                chip.background = if (active) {
-                    palette.pillPrimary(ctx.dpF(999f))
-                } else {
-                    palette.pillSecondary(ctx.dpF(999f), ctx.dp(1).coerceAtLeast(1))
-                }
-            }
-        }
-
-        options.forEachIndexed { idx, text ->
-            val chip = ctx.label(text, size = 12f, weight = 600, color = palette.textAccent).apply {
-                gravity = Gravity.CENTER
-                minHeight = ctx.dp(38)
-                setPadding(ctx.dp(10), ctx.dp(6), ctx.dp(10), ctx.dp(6))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    if (current != idx) {
-                        renderSelection(idx)
-                        onSelected(idx)
+        val control = WitSegmentedControl(ctx).apply {
+            setFillWidth(true)
+            setSegmentTextSizeSp(12f)
+            setSegmentHorizontalPaddingPx(ctx.dp(8))
+            setItems(
+                options.mapIndexed { idx, text ->
+                    WitSegmentedControl.Item(key = idx.toString(), label = text)
+                },
+            )
+            selectIndex(initialIndex, animate = false)
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        onSelected(index)
                     }
-                }
-            }
-            chips += chip
-            row.addView(
-                chip,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = ctx.dp(6)
                 },
             )
         }
-        renderSelection(initialIndex)
         addView(
-            row,
+            control,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = ctx.dp(8) },
+            ).apply { topMargin = ctx.dp(6) },
         )
-        return ::renderSelection
+        return { selected -> control.selectIndex(selected, animate = true) }
     }
 
     /** 高对比光学测试底图：渐变色带 + 精细网格 + 黑白对比色块 + 大字号文字。 */

@@ -67,6 +67,7 @@ import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.rowShape
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -108,7 +109,7 @@ internal class BucketTemplateEditorSheet : V3BottomSheetBase() {
     private lateinit var previewTree: PathTreePreviewView
     private lateinit var copyPreviewBtn: TextView
     private lateinit var validationContainer: LinearLayout
-    private val scenarioButtons = mutableListOf<Pair<TemplateSamples.PreviewScenario, TextView>>()
+    private var scenarioControl: WitSegmentedControl? = null
     private lateinit var modeGroup: LibraryFilterViews.ChoiceGroup
     private lateinit var visualPane: LinearLayout
     private lateinit var advancedPane: LinearLayout
@@ -181,7 +182,7 @@ internal class BucketTemplateEditorSheet : V3BottomSheetBase() {
     }
 
     override fun onDestroyView() {
-        scenarioButtons.clear()
+        scenarioControl = null
         super.onDestroyView()
     }
 
@@ -476,38 +477,37 @@ internal class BucketTemplateEditorSheet : V3BottomSheetBase() {
         card.addView(treeBox, matchWidth(top = 4))
 
         val scenarios = TemplateSamples.scenariosFor(bucket)
-        scenarioButtons.clear()
+        scenarioControl = null
         if (scenarios.size > 1) {
-            val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            scenarios.forEachIndexed { idx, scenario ->
-                val chip = ctx.label(scenarioLabel(scenario), 12f, 500, ctx.color(R.color.v3_text_2)).apply {
-                    gravity = Gravity.CENTER
-                    isSingleLine = true
-                    minHeight = ctx.dp(48)
-                    isClickable = true
-                    isFocusable = true
-                    pressScale()
-                    setOnClickListener {
-                        if (activeScenario != scenario) {
-                            WitHaptics.selection(it)
-                            activeScenario = scenario
-                            updateScenarioButtons(ctx, v3)
-                            refreshPreviewAndValidation()
+            val control = WitSegmentedControl(ctx).apply {
+                setSegmentTextSizeSp(12f)
+                setSegmentHorizontalPaddingPx(ctx.dp(11))
+                setItems(
+                    scenarios.map { scenario ->
+                        WitSegmentedControl.Item(key = scenario.name, label = scenarioLabel(scenario))
+                    },
+                )
+                selectKey(activeScenario.name, animate = false)
+                setOnSegmentSelectedListener(
+                    object : WitSegmentedControl.OnSegmentSelectedListener {
+                        override fun onSelect(index: Int, key: String) {
+                            val scenario = scenarios.firstOrNull { it.name == key } ?: return
+                            if (activeScenario != scenario) {
+                                activeScenario = scenario
+                                refreshPreviewAndValidation()
+                            }
                         }
-                    }
-                }
-                scenarioButtons += scenario to chip
-                strip.addView(
-                    chip,
-                    LinearLayout.LayoutParams(-2, -2).apply { if (idx > 0) marginStart = ctx.dp(8) },
+                    },
                 )
             }
-            updateScenarioButtons(ctx, v3)
+            scenarioControl = control
             card.addView(
                 HorizontalScrollView(ctx).apply {
                     isHorizontalScrollBarEnabled = false
                     overScrollMode = View.OVER_SCROLL_NEVER
-                    addView(strip)
+                    clipChildren = false
+                    clipToPadding = false
+                    addView(control, FrameLayout.LayoutParams(-2, -2))
                 },
                 matchWidth(top = 6),
             )
@@ -1523,29 +1523,6 @@ internal class BucketTemplateEditorSheet : V3BottomSheetBase() {
                 dismissAllowingStateLoss()
             }
             .show()
-    }
-
-    private fun updateScenarioButtons(ctx: Context, v3: V3Palette) {
-        val insetY = ctx.dp(8)
-        scenarioButtons.forEach { (scenario, btn) ->
-            val selected = scenario == activeScenario
-            val bg = if (selected) {
-                shape(ctx.dpF(999f), v3.alpha20, v3.alpha30, ctx.hairlinePx())
-            } else {
-                shape(ctx.dpF(999f), v3.alpha08, v3.alpha15, ctx.hairlinePx())
-            }
-            btn.isSelected = selected
-            btn.typeface = ctx.v3Font(if (selected) 600 else 500)
-            btn.setTextColor(if (selected) v3.textAccent else ctx.color(R.color.v3_text_2))
-            btn.background = android.graphics.drawable.InsetDrawable(
-                ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
-                0,
-                insetY,
-                0,
-                insetY,
-            )
-            btn.setPadding(ctx.dp(12), ctx.dp(6) + insetY, ctx.dp(12), ctx.dp(6) + insetY)
-        }
     }
 
     private fun scenarioLabel(scenario: TemplateSamples.PreviewScenario): String = when (scenario) {

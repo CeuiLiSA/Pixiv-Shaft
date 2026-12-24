@@ -5,17 +5,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
-import ceui.pixiv.feeds.FeedFragment
-import ceui.pixiv.ui.collection.LikeNovelFeedFragment
 import ceui.lisa.utils.Params
-import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.ui.collection.LikeIllustFeedFragment
+import ceui.pixiv.ui.collection.LikeNovelFeedFragment
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 
 private const val ARG_USER_ID = "collection_user_id"
 private const val STATE_SEGMENT = "collection_segment"
@@ -36,10 +35,8 @@ class UserV3CollectionFragment : Fragment(), UserV3TopInsetConsumer {
     private var hostTopInsetPx = 0
     private var observedListView: RecyclerView? = null
     private var childLifecycleCallbacks: FragmentManager.FragmentLifecycleCallbacks? = null
-    private lateinit var palette: V3Palette
     private lateinit var segBar: View
-    private lateinit var segIllust: TextView
-    private lateinit var segNovel: TextView
+    private lateinit var segControl: WitSegmentedControl
 
     private val listScrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -65,10 +62,8 @@ class UserV3CollectionFragment : Fragment(), UserV3TopInsetConsumer {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        palette = V3Palette.from(requireContext())
         segBar = view.findViewById(R.id.collection_seg_bar)
-        segIllust = view.findViewById(R.id.seg_illust)
-        segNovel = view.findViewById(R.id.seg_novel)
+        segControl = view.findViewById(R.id.collection_seg_control)
         segBar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if ((bottom - top) != (oldBottom - oldTop)) {
                 applyTopInsets()
@@ -76,17 +71,25 @@ class UserV3CollectionFragment : Fragment(), UserV3TopInsetConsumer {
             }
         }
         installChildFeedObserver()
-        segIllust.text = getString(R.string.string_164) // 插画/漫画收藏
-        segNovel.text = getString(R.string.string_192)  // 小说收藏
-        segIllust.setOnClickListener { select(SEG_ILLUST) }
-        segNovel.setOnClickListener { select(SEG_NOVEL) }
-
         selected = savedInstanceState?.getInt(STATE_SEGMENT, SEG_ILLUST) ?: SEG_ILLUST
         // 旋转/重建时 childFragmentManager 会自己恢复内嵌 fragment,标记为已加载,别再 replace 丢滚动位置。
         if (savedInstanceState != null) {
             contentLoaded = childFragmentManager.findFragmentById(R.id.collection_container) != null
         }
-        updateSegmentStyle()
+        segControl.setSegments(R.string.string_164, R.string.string_192)
+        segControl.selectIndex(selected, animate = false)
+        segControl.setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    select(index)
+                }
+
+                override fun onReselect(index: Int, key: String) {
+                    (childFragmentManager.findFragmentById(R.id.collection_container) as? FeedFragment)
+                        ?.scrollToTop()
+                }
+            },
+        )
         applyTopInsets()
     }
 
@@ -206,22 +209,8 @@ class UserV3CollectionFragment : Fragment(), UserV3TopInsetConsumer {
         childFragmentManager.beginTransaction()
             .replace(R.id.collection_container, frag)
             .commit()
-        updateSegmentStyle()
-    }
-
-    private fun updateSegmentStyle() {
-        applyStyle(segIllust, selected == SEG_ILLUST)
-        applyStyle(segNovel, selected == SEG_NOVEL)
-    }
-
-    private fun applyStyle(tv: TextView, active: Boolean) {
-        val dp = resources.displayMetrics.density
-        if (active) {
-            tv.background = palette.pillPrimary(999f * dp)
-            tv.setTextColor(resources.getColor(R.color.v3_text_1, null))
-        } else {
-            tv.background = palette.pillSecondary(999f * dp, (1 * dp).toInt())
-            tv.setTextColor(palette.textSecondary)
+        if (::segControl.isInitialized) {
+            segControl.selectIndex(seg, animate = true)
         }
     }
 

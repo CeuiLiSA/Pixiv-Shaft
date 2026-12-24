@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -44,7 +43,7 @@ import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
-import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -83,8 +82,7 @@ class DbStallRecordsFragment : Fragment() {
 
     private lateinit var summaryCountText: TextView
     private lateinit var summaryDescText: TextView
-    private lateinit var segAllBtn: TextView
-    private lateinit var segDedupBtn: TextView
+    private lateinit var modeControl: WitSegmentedControl
     private lateinit var copyAllBtn: TextView
     private lateinit var clearAllBtn: TextView
     private lateinit var recyclerView: RecyclerView
@@ -177,31 +175,35 @@ class DbStallRecordsFragment : Fragment() {
         val controlsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, ctx.dp(12), 0, 0)
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, ctx.dp(10), 0, 0)
         }
         headerWrap.addView(controlsRow)
 
-        val segmentTrack = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        modeControl = WitSegmentedControl(ctx).apply {
+            setFillWidth(true)
+            setSegmentTextSizeSp(13f)
+            setItems(
+                listOf(
+                    WitSegmentedControl.Item("all", getString(R.string.db_stall_records_mode_all)),
+                    WitSegmentedControl.Item("dedup", getString(R.string.db_stall_records_mode_dedup)),
+                ),
+            )
+            selectKey(if (deduplicated) "dedup" else "all", animate = false)
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val nextDedup = key == "dedup"
+                        if (deduplicated != nextDedup) {
+                            deduplicated = nextDedup
+                            renderState()
+                        }
+                    }
+                },
+            )
         }
-        controlsRow.addView(segmentTrack)
-
-        segAllBtn = buildSegmentButton(ctx, getString(R.string.db_stall_records_mode_all), isStart = true) {
-            if (deduplicated) {
-                deduplicated = false
-                renderState()
-            }
-        }
-        segDedupBtn = buildSegmentButton(ctx, getString(R.string.db_stall_records_mode_dedup), isStart = false) {
-            if (!deduplicated) {
-                deduplicated = true
-                renderState()
-            }
-        }
-        segmentTrack.addView(segAllBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        segmentTrack.addView(View(ctx), LinearLayout.LayoutParams(ctx.dp(2), 1))
-        segmentTrack.addView(segDedupBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        controlsRow.addView(modeControl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val actionsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -355,8 +357,7 @@ class DbStallRecordsFragment : Fragment() {
             )
         }
 
-        updateSegmentStyle(segAllBtn, selected = !deduplicated, isStart = true)
-        updateSegmentStyle(segDedupBtn, selected = deduplicated, isStart = false)
+        modeControl.selectKey(if (deduplicated) "dedup" else "all", animate = true)
 
         val hasData = total > 0
         copyAllBtn.isEnabled = hasData
@@ -373,52 +374,6 @@ class DbStallRecordsFragment : Fragment() {
             currentRecords.map { RowItem.Raw(it) }
         }
         adapter.submit(rows)
-    }
-
-    private fun buildSegmentButton(
-        ctx: Context,
-        title: String,
-        isStart: Boolean,
-        onClick: () -> Unit,
-    ): TextView = ctx.label(title, 13f, 500, ctx.color(R.color.v3_text_2)).apply {
-        gravity = Gravity.CENTER
-        minHeight = ctx.dp(48)
-        setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
-        isClickable = true
-        isFocusable = true
-        pressScale()
-        setOnClickListener { onClick() }
-    }
-
-    private fun updateSegmentStyle(btn: TextView, selected: Boolean, isStart: Boolean) {
-        val ctx = btn.context
-        val p = V3Palette.from(ctx)
-        val outer = ctx.dpF(20f)
-        val inner = ctx.dpF(8f)
-        val radii = if (selected) {
-            floatArrayOf(outer, outer, outer, outer, outer, outer, outer, outer)
-        } else if (isStart) {
-            floatArrayOf(outer, outer, inner, inner, inner, inner, outer, outer)
-        } else {
-            floatArrayOf(inner, inner, outer, outer, outer, outer, inner, inner)
-        }
-        val fill = if (selected) {
-            ColorUtils.compositeColors(p.alpha20, p.cardFill)
-        } else {
-            ctx.color(R.color.v3_surface_2)
-        }
-        val bg = GradientDrawable().apply {
-            cornerRadii = radii
-            setColor(fill)
-            if (selected) setStroke(ctx.hairlinePx(), p.alpha30)
-        }
-        val mask = GradientDrawable().apply {
-            cornerRadii = radii
-            setColor(Color.WHITE)
-        }
-        btn.background = ctx.ripple(bg, mask)
-        btn.typeface = ctx.v3Font(if (selected) 600 else 500)
-        btn.setTextColor(if (selected) p.textTag else ctx.color(R.color.v3_text_2))
     }
 
     private sealed interface RowItem {

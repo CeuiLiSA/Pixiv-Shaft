@@ -15,6 +15,7 @@ import androidx.core.view.updatePadding
 import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -54,8 +55,7 @@ class EmailBackupV3Fragment : Fragment() {
         }
     )
 
-    private lateinit var segBackup: TextView
-    private lateinit var segRestore: TextView
+    private lateinit var segmentControl: WitSegmentedControl
     private lateinit var description: TextView
     private lateinit var emailInput: EditText
     private lateinit var codeInput: EditText
@@ -88,8 +88,7 @@ class EmailBackupV3Fragment : Fragment() {
             setNavigationOnClickListener { requireActivity().finish() }
         }
 
-        segBackup = view.findViewById(R.id.seg_backup)
-        segRestore = view.findViewById(R.id.seg_restore)
+        segmentControl = view.findViewById(R.id.segment_control)
         description = view.findViewById(R.id.description)
         emailInput = view.findViewById(R.id.email_input)
         codeInput = view.findViewById(R.id.code_input)
@@ -104,8 +103,29 @@ class EmailBackupV3Fragment : Fragment() {
         boundTime = view.findViewById(R.id.bound_time)
         btnUnbind = view.findViewById(R.id.btn_unbind)
 
-        segBackup.setOnClickListener { viewModel.setMode(EmailBackupV3ViewModel.Mode.BACKUP) }
-        segRestore.setOnClickListener { viewModel.setMode(EmailBackupV3ViewModel.Mode.RESTORE) }
+        segmentControl.setItems(
+            listOf(
+                WitSegmentedControl.Item(MODE_BACKUP, getString(R.string.email_backup_seg_backup)),
+                WitSegmentedControl.Item(MODE_RESTORE, getString(R.string.email_backup_seg_restore)),
+            ),
+        )
+        segmentControl.selectKey(
+            if (viewModel.state.value.mode == EmailBackupV3ViewModel.Mode.BACKUP) MODE_BACKUP else MODE_RESTORE,
+            animate = false,
+        )
+        segmentControl.setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    viewModel.setMode(
+                        if (key == MODE_RESTORE) {
+                            EmailBackupV3ViewModel.Mode.RESTORE
+                        } else {
+                            EmailBackupV3ViewModel.Mode.BACKUP
+                        },
+                    )
+                }
+            },
+        )
         emailInput.addTextChangedListener(afterChanged { if (!syncing) viewModel.onEmailChanged(it) })
         codeInput.addTextChangedListener(afterChanged { if (!syncing) viewModel.onCodeChanged(it) })
         btnRequestCode.setOnClickListener { viewModel.requestCode() }
@@ -131,8 +151,7 @@ class EmailBackupV3Fragment : Fragment() {
         }
 
         val isBackup = st.mode == EmailBackupV3ViewModel.Mode.BACKUP
-        styleSegment(segBackup, isBackup)
-        styleSegment(segRestore, !isBackup)
+        segmentControl.selectKey(if (isBackup) MODE_BACKUP else MODE_RESTORE, animate = true)
         description.setText(
             if (isBackup) R.string.email_backup_desc_backup else R.string.email_backup_desc_restore
         )
@@ -202,13 +221,6 @@ class EmailBackupV3Fragment : Fragment() {
                 viewModel.unbind()
             }
             .show()
-    }
-
-    private fun styleSegment(tv: TextView, selected: Boolean) {
-        tv.setBackgroundResource(if (selected) R.drawable.bg_v3_pill_primary else 0)
-        tv.setTextColor(
-            ContextCompat.getColor(requireContext(), if (selected) R.color.white else R.color.v3_text_2)
-        )
     }
 
     private fun setEnabled(tv: TextView, enabled: Boolean) {

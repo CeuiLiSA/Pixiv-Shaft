@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -14,7 +13,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.os.ConfigurationCompat
 import androidx.core.view.AccessibilityDelegateCompat
@@ -42,6 +40,7 @@ import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.rowShape
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -161,7 +160,7 @@ object ReaderFontSheet {
     }
 
     /**
-     * 简体 / 繁体 / 日文单选分段：复用阅读设置的分段轨道与选中胶囊（42dp 轨道、36dp 选中块、48dp 热区）。
+     * 简体 / 繁体 / 日文单选分段：统一采用 [WitSegmentedControl]。
      * 选项按文案收紧并可横向滚动，长译文和大字体不会被截断。
      */
     private class GroupBar(
@@ -173,52 +172,34 @@ object ReaderFontSheet {
 
         var selected: Group = initial
             private set
-        private val cells = ArrayList<TextView>(groups.size)
+
+        private val control = WitSegmentedControl(context).apply {
+            setSegmentTextSizeSp(13f)
+            setSegmentHorizontalPaddingPx(context.dp(14))
+            setItems(
+                groups.map { group ->
+                    WitSegmentedControl.Item(key = group.name, label = context.getString(group.titleRes))
+                },
+            )
+            selectKey(initial.name, animate = false)
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val next = groups.getOrNull(index) ?: return
+                        if (next == selected) return
+                        selected = next
+                        onSelected(next)
+                    }
+                },
+            )
+        }
 
         init {
             isHorizontalScrollBarEnabled = false
-            val track = LinearLayout(context).apply {
-                background = InsetDrawable(
-                    ContextCompat.getDrawable(context, R.drawable.bg_reader_segment_track),
-                    0, context.dp(3), 0, context.dp(3),
-                )
-                setPadding(context.dp(3), 0, context.dp(3), 0)
-            }
-            val textColors = ContextCompat.getColorStateList(context, R.color.reader_segment_text)
-            groups.forEach { group ->
-                val cell = context.label(context.getString(group.titleRes), 13f, 500).apply {
-                    setTextColor(textColors)
-                    gravity = Gravity.CENTER
-                    setSingleLine()
-                    minWidth = context.dp(64)
-                    minimumHeight = context.dp(48)
-                    setPadding(context.dp(16), 0, context.dp(16), 0)
-                    background = InsetDrawable(
-                        ContextCompat.getDrawable(context, R.drawable.bg_reader_segment_option),
-                        0, context.dp(6), 0, context.dp(6),
-                    )
-                    isSelected = group == selected
-                    setOnClickListener { select(group) }
-                    ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
-                        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
-                            super.onInitializeAccessibilityNodeInfo(host, info)
-                            info.className = RadioButton::class.java.name
-                            info.isCheckable = true
-                            info.isChecked = host.isSelected
-                        }
-                    })
-                }
-                cells += cell
-                track.addView(cell, LinearLayout.LayoutParams(-2, -2))
-            }
-            addView(track, LayoutParams(-2, -2))
-        }
-
-        private fun select(group: Group) {
-            if (group == selected) return
-            selected = group
-            cells.forEachIndexed { i, cell -> cell.isSelected = groups[i] == group }
-            onSelected(group)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
+            clipToPadding = false
+            addView(control, LayoutParams(-2, -2))
         }
     }
 

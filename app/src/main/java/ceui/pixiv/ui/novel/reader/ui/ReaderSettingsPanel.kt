@@ -16,7 +16,6 @@ import androidx.core.view.isVisible
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentReaderSettingsBinding
 import ceui.lisa.databinding.ItemReaderFontChipBinding
-import ceui.lisa.databinding.ItemReaderSegmentOptionBinding
 import ceui.lisa.databinding.ItemReaderSettingScrollBinding
 import ceui.lisa.databinding.ItemReaderSettingSegmentedBinding
 import ceui.lisa.databinding.ItemReaderSettingSliderBinding
@@ -42,6 +41,7 @@ import ceui.pixiv.ui.settings.CustomThemeColor
 import ceui.pixiv.ui.settings.CustomThemeColorSheet
 import ceui.pixiv.utils.letDrawBehindNavBar
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -423,31 +423,27 @@ class ReaderSettingsPanel : BottomSheetDialogFragment() {
     }
 
     private fun <T> ItemReaderSettingSegmentedBinding.bindSegmented(
-        ctx: Context,
+        @Suppress("UNUSED_PARAMETER") ctx: Context,
         label: String,
         options: List<Pair<String, T>>,
         current: T,
         onChange: (T) -> Unit,
     ) {
         labelText.text = label
-        val container = buttonsContainer
-        container.removeAllViews()
-        val inflater = LayoutInflater.from(ctx)
-        options.forEach { (text, value) ->
-            val option = ItemReaderSegmentOptionBinding.inflate(inflater, container, false)
-            val tv = option.root as TextView
-            tv.text = text
-            tv.tag = value
-            tv.isSelected = value == current
-            tv.setOnClickListener {
-                onChange(value)
-                for (i in 0 until container.childCount) {
-                    val child = container.getChildAt(i)
-                    child.isSelected = child.tag == value
+        segmentedControl.setItems(
+            options.mapIndexed { index, (text, _) ->
+                WitSegmentedControl.Item(key = index.toString(), label = text)
+            },
+        )
+        val initialIdx = options.indexOfFirst { it.second == current }.coerceAtLeast(0)
+        segmentedControl.selectIndex(initialIdx, animate = false)
+        segmentedControl.setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    options.getOrNull(index)?.second?.let(onChange)
                 }
-            }
-            container.addView(tv)
-        }
+            },
+        )
     }
 
     // ---- Theme picker -----------------------------------------------------

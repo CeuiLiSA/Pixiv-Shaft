@@ -122,37 +122,13 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-            <!-- 分段控件：选中段套 bg_v3_pill_primary，由 fragment 切换 -->
-            <LinearLayout
-                android:id="@+id/segment_group"
+            <!-- 分段控件：统一使用 WitSegmentedControl -->
+            <ceui.pixiv.witstudio.widget.WitSegmentedControl
+                android:id="@+id/segment_control"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_v3_surface"
-                android:orientation="horizontal"
-                android:padding="4dp">
-
-                <TextView
-                    android:id="@+id/seg_backup"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="@string/email_backup_seg_backup"
-                    android:textColor="@color/v3_text_2"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/seg_restore"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="@string/email_backup_seg_restore"
-                    android:textColor="@color/v3_text_2"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                app:wit_segmentFillWidth="true"
+                app:wit_segmentTextSize="14sp" />
 
             <!-- 说明卡（玻璃面） -->
             <TextView

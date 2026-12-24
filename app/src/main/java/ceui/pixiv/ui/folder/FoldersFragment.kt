@@ -57,6 +57,7 @@ import ceui.pixiv.witstudio.theme.sectionLabel
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -90,9 +91,7 @@ class FoldersFragment : Fragment() {
     private lateinit var subtitleView: TextView
     private lateinit var sortBtn: IconButton
     private lateinit var filterRow: LinearLayout
-    private lateinit var filterAllChip: TextView
-    private lateinit var filterArtistsChip: TextView
-    private lateinit var filterCollectionsChip: TextView
+    private lateinit var filterControl: WitSegmentedControl
     private lateinit var unfiledChip: TextView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
@@ -188,39 +187,59 @@ class FoldersFragment : Fragment() {
         topBar.addView(createBtn, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
         pageCol.addView(topBar, LinearLayout.LayoutParams(-1, -2))
 
-        // 2. 横滑筛选胶囊条
+        // 2. 横滑筛选分段条 + 末端「未分类画师」跳转入口
         val filterScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(ctx.dp(16), ctx.dp(4), ctx.dp(16), ctx.dp(8))
+            setPadding(ctx.dp(16), ctx.dp(2), ctx.dp(16), ctx.dp(6))
+            clipChildren = false
             clipToPadding = false
         }
         filterRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
-        filterAllChip = createFilterChip(ctx, ctx.getString(R.string.folders_filter_all)) {
-            viewModel.setFilter(FolderOverviewFilter.ALL)
-        }
-        filterArtistsChip = createFilterChip(ctx, ctx.getString(R.string.folders_filter_artists)) {
-            viewModel.setFilter(FolderOverviewFilter.HAS_ARTISTS)
-        }
-        filterCollectionsChip = createFilterChip(ctx, ctx.getString(R.string.folders_filter_collections)) {
-            viewModel.setFilter(FolderOverviewFilter.HAS_COLLECTIONS)
-        }
-        unfiledChip = createFilterChip(ctx, "") {
-            WitHaptics.selection(it)
-            FolderNavigation.openUnfiledFollowingArtists(ctx)
-        }.apply { isVisible = false }
-
-        listOf(filterAllChip, filterArtistsChip, filterCollectionsChip, unfiledChip).forEachIndexed { idx, chip ->
-            filterRow.addView(
-                chip,
-                LinearLayout.LayoutParams(-2, ctx.dp(38)).apply {
-                    if (idx > 0) marginStart = ctx.dp(8)
+        filterControl = WitSegmentedControl(ctx).apply {
+            setSegmentTextSizeSp(13f)
+            setSegmentHorizontalPaddingPx(ctx.dp(12))
+            setItems(
+                listOf(
+                    WitSegmentedControl.Item(
+                        FolderOverviewFilter.ALL.name,
+                        ctx.getString(R.string.folders_filter_all),
+                    ),
+                    WitSegmentedControl.Item(
+                        FolderOverviewFilter.HAS_ARTISTS.name,
+                        ctx.getString(R.string.folders_filter_artists),
+                    ),
+                    WitSegmentedControl.Item(
+                        FolderOverviewFilter.HAS_COLLECTIONS.name,
+                        ctx.getString(R.string.folders_filter_collections),
+                    ),
+                ),
+            )
+            setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val next = FolderOverviewFilter.entries.firstOrNull { it.name == key } ?: return
+                        viewModel.setFilter(next)
+                    }
                 },
             )
         }
+        unfiledChip = createActionChip(ctx, "") {
+            FolderNavigation.openUnfiledFollowingArtists(ctx)
+        }.apply { isVisible = false }
+
+        filterRow.addView(filterControl, LinearLayout.LayoutParams(-2, -2))
+        filterRow.addView(
+            unfiledChip,
+            LinearLayout.LayoutParams(-2, ctx.dp(34)).apply {
+                marginStart = ctx.dp(8)
+            },
+        )
         filterScroll.addView(filterRow, ViewGroup.LayoutParams(-2, -2))
         pageCol.addView(filterScroll, LinearLayout.LayoutParams(-1, -2))
 
@@ -373,14 +392,12 @@ class FoldersFragment : Fragment() {
             ctx.getString(R.string.folders_subtitle_stats, state.allFolders.size, state.totalDistinctItems)
         }
 
-        styleFilterChip(filterAllChip, state.filter == FolderOverviewFilter.ALL, palette)
-        styleFilterChip(filterArtistsChip, state.filter == FolderOverviewFilter.HAS_ARTISTS, palette)
-        styleFilterChip(filterCollectionsChip, state.filter == FolderOverviewFilter.HAS_COLLECTIONS, palette)
+        filterControl.selectKey(state.filter.name, animate = true)
 
         unfiledChip.isVisible = state.unfiledArtistCount > 0 && state.allFolders.isNotEmpty()
         if (unfiledChip.isVisible) {
             unfiledChip.text = ctx.getString(R.string.folders_filter_unfiled_artists, state.unfiledArtistCount)
-            styleFilterChip(unfiledChip, selected = false, palette = palette, tonalAccent = true)
+            styleTonalActionChip(unfiledChip, palette)
         }
 
         val hasAny = state.allFolders.isNotEmpty()
@@ -667,11 +684,11 @@ class FoldersFragment : Fragment() {
         return scroll
     }
 
-    private fun createFilterChip(ctx: Context, text: String, onClick: (View) -> Unit): TextView =
-        ctx.label(text, 13f, 600, ctx.color(FOLDER_TEXT_2)).apply {
+    private fun createActionChip(ctx: Context, text: String, onClick: (View) -> Unit): TextView =
+        ctx.label(text, 12.5f, 600, ctx.color(FOLDER_TEXT_2)).apply {
             gravity = Gravity.CENTER
-            minHeight = ctx.dp(38)
-            setPadding(ctx.dp(14), ctx.dp(8), ctx.dp(14), ctx.dp(8))
+            minHeight = ctx.dp(34)
+            setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
             isClickable = true
             isFocusable = true
             pressScale(0.96f)
@@ -681,26 +698,11 @@ class FoldersFragment : Fragment() {
             }
         }
 
-    private fun styleFilterChip(
-        chip: TextView,
-        selected: Boolean,
-        palette: V3Palette,
-        tonalAccent: Boolean = false,
-    ) {
+    private fun styleTonalActionChip(chip: TextView, palette: V3Palette) {
         val ctx = chip.context
-        val bg = when {
-            selected -> palette.pillPrimary(999f)
-            tonalAccent -> palette.pillSecondary(999f, ctx.hairlinePx())
-            else -> shape(999f, palette.cardFill, palette.cardHairline, ctx.hairlinePx())
-        }
+        val bg = palette.pillSecondary(999f, ctx.hairlinePx())
         chip.background = ctx.ripple(bg, shape(999f, Color.WHITE))
-        chip.setTextColor(
-            when {
-                selected -> palette.onPrimary
-                tonalAccent -> palette.textAccent
-                else -> ctx.color(FOLDER_TEXT_2)
-            },
-        )
+        chip.setTextColor(palette.textAccent)
     }
 
     private fun computeSpanCount(ctx: Context): Int {

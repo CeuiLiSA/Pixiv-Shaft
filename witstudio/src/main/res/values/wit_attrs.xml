@@ -76,6 +76,7 @@
     <declare-styleable name="WitSegmentedControl">
         <attr name="wit_segmentTextSize" format="dimension" />
         <attr name="wit_segmentHorizontalPadding" format="dimension" />
+        <attr name="wit_segmentFillWidth" format="boolean" />
     </declare-styleable>
 
 </resources>

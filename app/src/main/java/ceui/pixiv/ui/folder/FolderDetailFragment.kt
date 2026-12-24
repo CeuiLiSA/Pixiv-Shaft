@@ -9,7 +9,6 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.ViewOutlineProvider
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -57,6 +56,7 @@ import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.bumptech.glide.Glide
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -269,27 +269,14 @@ class FolderDetailFragment : UserFeedFragment(
                 }
             })
 
-            b.filterAll.pressScale(0.96f)
-            b.filterArtists.pressScale(0.96f)
-            b.filterArtlists.pressScale(0.96f)
-            b.filterBookmarkTags.pressScale(0.96f)
-
-            b.filterAll.setOnClickListener {
-                WitHaptics.selection(it)
-                filterViewModel.typeFilter.value = FolderDetailTypeFilter.ALL
-            }
-            b.filterArtists.setOnClickListener {
-                WitHaptics.selection(it)
-                filterViewModel.typeFilter.value = FolderDetailTypeFilter.ARTIST
-            }
-            b.filterArtlists.setOnClickListener {
-                WitHaptics.selection(it)
-                filterViewModel.typeFilter.value = FolderDetailTypeFilter.ARTLIST
-            }
-            b.filterBookmarkTags.setOnClickListener {
-                WitHaptics.selection(it)
-                filterViewModel.typeFilter.value = FolderDetailTypeFilter.BOOKMARK_TAG
-            }
+            b.heroFilterControl.setOnSegmentSelectedListener(
+                object : WitSegmentedControl.OnSegmentSelectedListener {
+                    override fun onSelect(index: Int, key: String) {
+                        val next = FolderDetailTypeFilter.entries.firstOrNull { it.name == key } ?: return
+                        filterViewModel.typeFilter.value = next
+                    }
+                },
+            )
 
             b.heroFolderView.onPreviewCardClick = { preview ->
                 FolderNavigation.openPreview(ctx, preview)
@@ -320,16 +307,39 @@ class FolderDetailFragment : UserFeedFragment(
             )
 
             val showArtlists = ArtlistNavigation.isAvailable() || s.artlistCount > 0
-            b.filterAll.text = ctx.getString(R.string.folders_detail_all, s.itemCount)
-            b.filterArtists.text = ctx.getString(R.string.folders_detail_artists, s.artistCount)
-            b.filterArtlists.isVisible = showArtlists
-            b.filterArtlists.text = ctx.getString(R.string.folders_detail_artlists, s.artlistCount)
-            b.filterBookmarkTags.text = ctx.getString(R.string.folders_detail_bookmark_tags, s.bookmarkTagCount)
-
-            styleDetailFilterChip(b.filterAll, item.activeFilter == FolderDetailTypeFilter.ALL)
-            styleDetailFilterChip(b.filterArtists, item.activeFilter == FolderDetailTypeFilter.ARTIST)
-            styleDetailFilterChip(b.filterArtlists, item.activeFilter == FolderDetailTypeFilter.ARTLIST)
-            styleDetailFilterChip(b.filterBookmarkTags, item.activeFilter == FolderDetailTypeFilter.BOOKMARK_TAG)
+            val filterItems = buildList {
+                add(
+                    WitSegmentedControl.Item(
+                        FolderDetailTypeFilter.ALL.name,
+                        ctx.getString(R.string.folders_detail_all, s.itemCount),
+                    ),
+                )
+                add(
+                    WitSegmentedControl.Item(
+                        FolderDetailTypeFilter.ARTIST.name,
+                        ctx.getString(R.string.folders_detail_artists, s.artistCount),
+                    ),
+                )
+                if (showArtlists) {
+                    add(
+                        WitSegmentedControl.Item(
+                            FolderDetailTypeFilter.ARTLIST.name,
+                            ctx.getString(R.string.folders_detail_artlists, s.artlistCount),
+                        ),
+                    )
+                }
+                add(
+                    WitSegmentedControl.Item(
+                        FolderDetailTypeFilter.BOOKMARK_TAG.name,
+                        ctx.getString(R.string.folders_detail_bookmark_tags, s.bookmarkTagCount),
+                    ),
+                )
+            }
+            b.heroFilterControl.submitItems(
+                newItems = filterItems,
+                selectedKey = item.activeFilter.name,
+                animate = true,
+            )
 
             val expectedQuery = filterViewModel.searchQuery.value
             if (b.heroSearchInput.text?.toString() != expectedQuery) {
@@ -473,19 +483,6 @@ class FolderDetailFragment : UserFeedFragment(
             }
         },
     )
-
-    private fun styleDetailFilterChip(chip: TextView, selected: Boolean) {
-        val ctx = chip.context
-        val bg = if (selected) {
-            palette.pillPrimary(999f)
-        } else {
-            shape(999f, palette.cardFill, palette.cardHairline, ctx.hairlinePx())
-        }
-        chip.background = ctx.ripple(bg, shape(999f, Color.WHITE))
-        chip.setTextColor(
-            if (selected) palette.onPrimary else ctx.color(ceui.pixiv.witstudio.R.color.wit_text_2),
-        )
-    }
 
     private fun openAddContentSheet() {
         val summary = latestSummary ?: return

@@ -751,6 +751,7 @@ Android 的 `WitDialog` 菜单行以 52dp 为最小高度，长文案或字体�
 | 设置分段行 | [`WitRowStyle.kt`](../witstudio/src/main/java/ceui/pixiv/witstudio/theme/WitRowStyle.kt) | 用 `rowBackground(index,total)`，整组完成后 `applyThemedRowBg(root)` |
 | 对话框 | [`witstudio/dialog`](../witstudio/src/main/java/ceui/pixiv/witstudio/dialog) | 复用已有 WitDialog 系列，避免造另一套不跟主题的弹窗 |
 | 底部选择器 | [`WitBottomSheet`](../witstudio/src/main/java/ceui/pixiv/witstudio/dialog/WitBottomSheet.kt) | 主题表面与安全区由 witstudio 管理，拖拽与嵌套滚动复用 Material；内容高度有界，分类使用有选中态的 tab，不用独立按钮拼接 |
+| 页内单选分段切换 | [`WitSegmentedControl`](../witstudio/src/main/java/ceui/pixiv/witstudio/widget/WitSegmentedControl.kt) | 全 App 统一的主题自适应弹簧胶囊分段（支持 `wit_segmentFillWidth` 等分整行、`submitItems` 原地刷新文案计数、溢满 `HorizontalScrollView` 横滑让位与自动显露）；禁止再用独立胶囊按钮并排拼单选条，旧 `SegmentedToggleLayout` 与 `V3FilterPillBar` 已废弃删除（2026-12-24 统一） |
 | 圆角 / 按压基础控件 | [`witstudio/widget`](../witstudio/src/main/java/ceui/pixiv/witstudio/widget) | 优先现有实现，补充而非复制整套基础设施 |
 | 现有 V3 资源别名 | [`app/values/colors.xml`](../app/src/main/res/values/colors.xml) | `v3_*` 基础色引用 `wit_*`；页面业务色不反向塞进通用 UI 库 |
 

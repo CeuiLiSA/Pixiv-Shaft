@@ -51,6 +51,7 @@ import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.theme.v3Font
+import ceui.pixiv.witstudio.widget.WitSegmentedControl
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
@@ -1064,17 +1065,30 @@ internal class ArtlistWorksHeaderView(
         isVisible = false
     }
     private val worksHeaderHost = FrameLayout(context)
-    private val typeFilterRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(context.dp(16), 0, context.dp(16), 0)
+    private var activeTypeCallbacks: ArtlistWorksHeaderCallbacks? = null
+    private val typeFilterControl = WitSegmentedControl(context).apply {
+        setSegmentTextSizeSp(12.5f)
+        setSegmentHorizontalPaddingPx(context.dp(12))
+        setOnSegmentSelectedListener(
+            object : WitSegmentedControl.OnSegmentSelectedListener {
+                override fun onSelect(index: Int, key: String) {
+                    val filter = ArtlistWorkTypeFilter.entries.firstOrNull { it.name == key } ?: return
+                    activeTypeCallbacks?.onSelectTypeFilter(filter)
+                }
+            },
+        )
     }
     private val typeFilterScroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        addView(typeFilterRow, LayoutParams(-2, -2))
+        clipChildren = false
+        clipToPadding = false
+        setPadding(context.dp(16), 0, context.dp(16), 0)
+        addView(typeFilterControl, LayoutParams(-2, -2))
     }
     private val typeFilterHost = ArtlistHorizontalScrollGuard(context, typeFilterScroll).apply {
+        clipChildren = false
+        clipToPadding = false
         isVisible = false
     }
     private val activeFilterSummary = context.label("", 12.5f, 600, palette.textAccent).apply {
@@ -1332,7 +1346,7 @@ internal class ArtlistWorksHeaderView(
         active: ArtlistWorkTypeFilter,
         callbacks: ArtlistWorksHeaderCallbacks,
     ) {
-        typeFilterRow.removeAllViews()
+        activeTypeCallbacks = callbacks
         val entries = buildList {
             add(ArtlistWorkTypeFilter.ALL to context.getString(R.string.artlist_detail_type_all))
             if (insights.illustCount > 0 || active == ArtlistWorkTypeFilter.ILLUST) {
@@ -1345,36 +1359,13 @@ internal class ArtlistWorksHeaderView(
                 add(ArtlistWorkTypeFilter.UGOIRA to context.getString(R.string.artlist_detail_type_ugoira, insights.ugoiraCount))
             }
         }
-        entries.forEachIndexed { index, (filter, text) ->
-            val selected = filter == active
-            val fill = if (selected) palette.alpha20 else palette.alpha08
-            val stroke = if (selected) palette.alpha30 else palette.alpha15
-            val fg = if (selected) palette.textAccent else context.color(R.color.v3_text_2)
-            val pill = context.label(text, 12.5f, if (selected) 700 else 500, fg).apply {
-                fontFeatureSettings = "tnum"
-                gravity = Gravity.CENTER
-                minHeight = context.dp(44)
-                setPadding(context.dp(13), context.dp(5), context.dp(13), context.dp(5))
-                val bg = shape(context.dpF(999f), fill, stroke, context.hairlinePx())
-                background = ZeroPaddingInsetDrawable(
-                    context.ripple(bg, shape(context.dpF(999f), Color.WHITE)),
-                    0,
-                    context.dp(6),
-                    0,
-                    context.dp(6),
-                )
-                isClickable = true
-                isFocusable = true
-                pressScale(0.95f)
-                setOnClickListener { callbacks.onSelectTypeFilter(filter) }
-            }
-            typeFilterRow.addView(
-                pill,
-                LinearLayout.LayoutParams(-2, -2).apply {
-                    if (index < entries.lastIndex) marginEnd = context.dp(8)
-                },
-            )
-        }
+        typeFilterControl.submitItems(
+            newItems = entries.map { (filter, text) ->
+                WitSegmentedControl.Item(key = filter.name, label = text)
+            },
+            selectedKey = active.name,
+            animate = true,
+        )
     }
 
     private fun bindActiveFilterBanner(state: ArtlistWorksHeaderState, callbacks: ArtlistWorksHeaderCallbacks) {
