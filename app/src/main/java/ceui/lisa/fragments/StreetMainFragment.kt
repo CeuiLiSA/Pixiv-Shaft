@@ -275,13 +275,12 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun lazyData() {
         val cookies = MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, "")
-        if (!SessionManager.isLoggedInWebCookie(cookies)) {
+        if (autoStartWebLogin()) {
+            // 显式重登入口（如切换账号 / 会话失效）始终进入带 Toolbar 的登录页，不被旧存量 Cookie 挡住。
+            startWebLogin()
+        } else if (!SessionManager.isLoggedInWebCookie(cookies)) {
             // 含匿名 PHPSESSID 的旧存量也走这里重新登录,不然会卡在「拿不到 CSRF token」。
-            if (autoStartWebLogin()) {
-                startWebLogin()
-            } else {
-                showWebLoginDialog()
-            }
+            showWebLoginDialog()
         } else if (CsrfTokenProvider.get() == null) {
             // 有 cookie 但没 CSRF token，用 WebView 静默提取
             fetchCsrfViaWebView()
