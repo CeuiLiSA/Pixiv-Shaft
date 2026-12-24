@@ -200,7 +200,11 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
                     if (::current.isInitialized) {
                         val idx = current.currentIndex()
                         binding.comicPager.adapter?.notifyItemChanged(idx)
-                        binding.comicWebtoon.adapter?.notifyItemChanged(idx)
+                        binding.comicWebtoon.adapter?.let { webtoon ->
+                            if (webtoon.itemCount > 0) {
+                                webtoon.notifyItemRangeChanged(0, webtoon.itemCount)
+                            }
+                        }
                     }
                 }
             }
@@ -233,6 +237,14 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         onLongPressPage = ::showLongPressMenu,
         onPageStatusChanged = { idx, status -> retryController.reportStatus(idx, status) },
         indicatorColorProvider = ::comicIndicatorColor,
+        initialPageSizeProvider = { index ->
+            val illust = (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded)?.illust
+            if (index == 0 && illust != null && illust.width > 0 && illust.height > 0) {
+                illust.width to illust.height
+            } else {
+                null
+            }
+        },
     )
 
     // 加载/进度环随黑白底着色:黑底用白环(与插画详情页一致),白底用深灰,避免白环不可见。
