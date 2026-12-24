@@ -371,8 +371,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private fun startWebLogin() {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
+        cancelActiveVerify()
         cookieSaved = false
-        verifyingCookie = null
         lastRejectedCookie = null
         loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
@@ -561,18 +561,25 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private fun clearCookieAndReloadLogin(
         webView: WebView,
         rejectedCookie: String? = null,
+        clearAllSiteData: Boolean = false,
     ) {
         cancelActiveVerify()
         webView.stopLoading()
         clearStoredCookieIfMatches(rejectedCookie)
-        clearPixivWebViewCookiesAndSiteData(webView) {
-            if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
-            cookieSaved = false
-            verifyingCookie = null
-            lastRejectedCookie = null
-            loginRedirectGuard.reset()
-            baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
-            webView.loadUrl("https://accounts.pixiv.net/login")
+        val onCleared = {
+            if (isAdded && view != null && loginWebView === webView) {
+                cookieSaved = false
+                verifyingCookie = null
+                lastRejectedCookie = null
+                loginRedirectGuard.reset()
+                baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+                webView.loadUrl("https://accounts.pixiv.net/login")
+            }
+        }
+        if (clearAllSiteData) {
+            clearWebViewCookiesAndSiteData(webView, onCleared)
+        } else {
+            clearPixivWebViewCookiesAndSiteData(webView, onCleared)
         }
     }
 
@@ -640,15 +647,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
         redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
             if (!isAdded || view == null || loginWebView !== webView) return@showWebLoginRedirectLoopDialog
-            clearWebViewCookiesAndSiteData(webView) {
-                if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
-                cookieSaved = false
-                MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
-                CsrfTokenProvider.clear()
-                loginRedirectGuard.reset()
-                baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
-                webView.loadUrl("https://accounts.pixiv.net/login")
-            }
+            clearCookieAndReloadLogin(webView, clearAllSiteData = true)
         }
     }
 
