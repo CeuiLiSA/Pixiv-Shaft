@@ -42,10 +42,14 @@ import ceui.pixiv.api.model.StreetPickup
 import ceui.pixiv.api.model.StreetThumbnail
 import ceui.pixiv.api.model.StreetTrendTag
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.ui.web.WebLoginRedirectGuard
 import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
+import ceui.pixiv.ui.web.showWebLoginAccountMismatchDialog
 import ceui.pixiv.ui.web.showWebLoginRedirectLoopDialog
+import ceui.pixiv.ui.web.showWebLoginVerifyUnavailableDialog
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.widgets.LoadMoreScrollListener
 import ceui.pixiv.widgets.applyV3RefreshTheme
@@ -366,6 +370,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
         cookieSaved = false
+        verifyingCookie = null
+        lastRejectedCookie = null
         loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
         baseBind.recyclerView.visibility = View.GONE
@@ -418,7 +424,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (!cookieSaved) {
-                    checkAndSaveCookie()
+                    view?.let { checkAndSaveCookie(it) }
                 } else if (url?.contains("www.pixiv.net") == true) {
                     // 登录完成后 WebView 加载了首页，用 JS 提取 CSRF token
                     val webView = view ?: return
@@ -460,24 +466,145 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     private var cookieSaved = false
+    private var verifyingCookie: String? = null
+    private var lastRejectedCookie: String? = null
 
-    private fun checkAndSaveCookie() {
+    private fun checkAndSaveCookie(webView: WebView) {
         if (cookieSaved) return
-        val cookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
+        val rawCookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
         // 必须是「已登录」的 PHPSESSID(<uid>_<hash>)。这里曾经只判 contains("PHPSESSID"),
         // 而登录页一加载 pixiv 就先发匿名 PHPSESSID —— 于是 onPageFinished 第一帧就判成功、
         // 跳走首页、cleanupWebView 把登录框拆掉,用户压根没机会输账号密码;存下的匿名 cookie
         // 还让 hasWebCookie 恒真,连「去登录」的引导都被关掉。见 SessionManager.isLoggedInWebCookie。
-        if (!SessionManager.isLoggedInWebCookie(cookie)) return
+        if (!SessionManager.isLoggedInWebCookie(rawCookie)) return
 
+        val normalized = SessionManager.normalizeWebCookie(rawCookie)
+        if (normalized == verifyingCookie || normalized == lastRejectedCookie) return
+
+        val appUid = SessionManager.loggedInUid
+        if (appUid > 0L && !WebDiscoverySession.matchesAccount(normalized, appUid)) {
+            lastRejectedCookie = normalized
+            handleAccountMismatch(webView)
+            return
+        }
+
+        if (appUid <= 0L) {
+            commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
+            return
+        }
+
+        verifyingCookie = normalized
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                WebSessionManager.verify(appUid, normalized)
+            }
+            if (verifyingCookie == normalized) verifyingCookie = null
+            if (!isAdded || view == null || loginWebView !== webView || cookieSaved) return@launch
+            when (result) {
+                WebSessionManager.CheckResult.SUCCESS ->
+                    commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)
+                WebSessionManager.CheckResult.EXPIRED -> {
+                    lastRejectedCookie = normalized
+                    clearCookieAndReloadLogin(webView)
+                }
+                WebSessionManager.CheckResult.UNAVAILABLE,
+                WebSessionManager.CheckResult.STALE ->
+                    handleVerifyUnavailable(webView, normalized, appUid)
+            }
+        }
+    }
+
+    private fun commitLoggedInCookie(
+        normalized: String,
+        verifiedSuccess: Boolean,
+        appUid: Long,
+    ) {
         cookieSaved = true
-        MMKV.defaultMMKV().putString(SessionManager.COOKIE_KEY, SessionManager.normalizeWebCookie(cookie))
+        MMKV.defaultMMKV().putString(SessionManager.COOKIE_KEY, normalized)
         CsrfTokenProvider.clear()
+        if (verifiedSuccess && appUid > 0L) {
+            WebSessionManager.recordSuccess(appUid, normalized)
+        }
 
         // Cookie 拿到了，接下来用 WebView 加载 pixiv.net 首页来提取 CSRF token
         // （OkHttp 拿不到 token 因为 Cloudflare/SSR 限制，但 WebView 可以执行 JS）
         baseBind.toolbarTitle.text = getString(R.string.street_title)
         loginWebView?.loadUrl("https://www.pixiv.net/")
+    }
+
+    private fun clearCookieAndReloadLogin(webView: WebView) {
+        webView.stopLoading()
+        MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
+        CsrfTokenProvider.clear()
+        clearWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
+            cookieSaved = false
+            verifyingCookie = null
+            lastRejectedCookie = null
+            loginRedirectGuard.reset()
+            baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+            webView.loadUrl("https://accounts.pixiv.net/login")
+        }
+    }
+
+    private fun handleAccountMismatch(webView: WebView) {
+        webView.stopLoading()
+        // 无论用户最终选择取消还是重新登录，都必须立即清空这份串号 Cookie 与站点数据。
+        MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
+        CsrfTokenProvider.clear()
+        var cleared = false
+        var pendingAction: (() -> Unit)? = null
+        clearWebViewCookiesAndSiteData(webView) {
+            cleared = true
+            val action = pendingAction
+            pendingAction = null
+            action?.invoke()
+        }
+
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginAccountMismatchDialog(
+            context = requireContext(),
+            onCancelLogin = {
+                val finishAction: () -> Unit = {
+                    if (isAdded) activity?.finish()
+                }
+                if (cleared) finishAction() else pendingAction = finishAction
+            },
+            onRelogin = {
+                val reloginAction: () -> Unit = {
+                    if (isAdded && view != null && loginWebView === webView) {
+                        cookieSaved = false
+                        verifyingCookie = null
+                        lastRejectedCookie = null
+                        loginRedirectGuard.reset()
+                        baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+                        webView.loadUrl("https://accounts.pixiv.net/login")
+                    }
+                }
+                if (cleared) reloginAction() else pendingAction = reloginAction
+            },
+        )
+    }
+
+    private fun handleVerifyUnavailable(
+        webView: WebView,
+        normalized: String,
+        appUid: Long,
+    ) {
+        webView.stopLoading()
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
+            context = requireContext(),
+            onRejectClear = {
+                lastRejectedCookie = normalized
+                clearCookieAndReloadLogin(webView)
+            },
+            onForceSave = {
+                if (isAdded && view != null && loginWebView === webView && !cookieSaved) {
+                    commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
+                }
+            },
+        )
     }
 
     private fun handleLoginRedirectLoop(webView: WebView) {
@@ -500,6 +627,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private fun cleanupWebView() {
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
+        verifyingCookie = null
+        lastRejectedCookie = null
         loginWebView?.let {
             baseBind.listContainer.removeView(it)
             it.destroy()

@@ -1915,6 +1915,14 @@
     <string name="web_login_redirect_loop_title">偵測到無限重新導向</string>
     <string name="web_login_redirect_loop_message">偵測到頁面反覆重新導向，清除內建瀏覽器 Cookie 和網站資料或許能解決。是否清除？</string>
     <string name="web_login_redirect_loop_clear">清除</string>
+    <string name="web_login_account_mismatch_title">帳號不一致</string>
+    <string name="web_login_account_mismatch_message">登入成功了，但該帳號與目前 Shaft 登入的帳號不一致。</string>
+    <string name="web_login_account_mismatch_cancel">取消登入</string>
+    <string name="web_login_account_mismatch_relogin">重新登入</string>
+    <string name="web_login_verify_unavailable_title">無法確認登入狀態</string>
+    <string name="web_login_verify_unavailable_message">目前無法確認登入是否有效，是否強制繼續以儲存登入？</string>
+    <string name="web_login_verify_unavailable_reject">否</string>
+    <string name="web_login_verify_unavailable_force">強制繼續</string>
     <string name="street_title">Web 首頁</string>
     <string name="comic_reader_back">返回</string>
     <string name="comic_reader_more">更多</string>

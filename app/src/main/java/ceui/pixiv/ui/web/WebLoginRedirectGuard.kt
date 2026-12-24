@@ -126,3 +126,63 @@ internal fun showWebLoginRedirectLoopDialog(
     dialog.show()
     return dialog
 }
+
+/**
+ * 弹出「网页登录账号与当前 Shaft 账号不一致」弹窗（不可返回/点外取消）。
+ */
+internal fun showWebLoginAccountMismatchDialog(
+    context: Context,
+    onCancelLogin: () -> Unit,
+    onRelogin: () -> Unit,
+): WitDialog {
+    val dialog = WitDialog.MessageDialogBuilder(context)
+        .setTitle(R.string.web_login_account_mismatch_title)
+        .setMessage(R.string.web_login_account_mismatch_message)
+        .addAction(R.string.web_login_account_mismatch_cancel) { d, _ ->
+            d.dismiss()
+            onCancelLogin()
+        }
+        .addAction(
+            0,
+            R.string.web_login_account_mismatch_relogin,
+            WitDialogAction.ACTION_PROP_POSITIVE,
+        ) { d, _ ->
+            d.dismiss()
+            onRelogin()
+        }
+        .create()
+    dialog.setCancelable(false)
+    dialog.setCanceledOnTouchOutside(false)
+    dialog.show()
+    return dialog
+}
+
+/**
+ * 弹出「当前无法确认登录是否有效」弹窗（不可返回/点外取消）。
+ */
+internal fun showWebLoginVerifyUnavailableDialog(
+    context: Context,
+    onRejectClear: () -> Unit,
+    onForceSave: () -> Unit,
+): WitDialog {
+    val dialog = WitDialog.MessageDialogBuilder(context)
+        .setTitle(R.string.web_login_verify_unavailable_title)
+        .setMessage(R.string.web_login_verify_unavailable_message)
+        .addAction(R.string.web_login_verify_unavailable_reject) { d, _ ->
+            d.dismiss()
+            onRejectClear()
+        }
+        .addAction(
+            0,
+            R.string.web_login_verify_unavailable_force,
+            WitDialogAction.ACTION_PROP_POSITIVE,
+        ) { d, _ ->
+            d.dismiss()
+            onForceSave()
+        }
+        .create()
+    dialog.setCancelable(false)
+    dialog.setCanceledOnTouchOutside(false)
+    dialog.show()
+    return dialog
+}

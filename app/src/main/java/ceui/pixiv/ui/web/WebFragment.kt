@@ -17,9 +17,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentWebBinding
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.discovery.WebDiscoverySession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.api.ClientManager
 import ceui.pixiv.api.CsrfTokenProvider
@@ -53,6 +59,9 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     }
     private val redirectGuard = WebLoginRedirectGuard()
     private var redirectLoopDialog: WitDialog? = null
+    private var cookieSaved = false
+    private var verifyingCookie: String? = null
+    private var lastRejectedCookie: String? = null
 
     private inner class CsrfBridge {
         @JavascriptInterface
@@ -108,83 +117,11 @@ class WebFragment : Fragment(R.layout.fragment_web) {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 onBackPressedCallback.isEnabled = view?.canGoBack() == true
-                if (args.saveCookies) {
-                    // 始终从 www.pixiv.net 域取 cookie，确保拿到 PHPSESSID。只认已登录的那种
-                    // （<uid>_<hash>）——匿名 PHPSESSID 存下去会把 hasWebCookie 骗成真。
-                    val cookie = CookieManager.getInstance().getCookie("https://www.pixiv.net")
-                    if (SessionManager.isLoggedInWebCookie(cookie)) {
-                        prefStore.putString(SessionManager.COOKIE_KEY, SessionManager.normalizeWebCookie(cookie))
-                    }
-                    // 在 pixiv 页面提取 CSRF token
-                    if (url?.contains("www.pixiv.net") == true && view != null) {
-                        view.evaluateJavascript(
-                            """
-                            (function(){
-                                // 策略1: 直接读取 pixiv 全局 JS 变量
-                                try {
-                                    if (window.pixiv && window.pixiv.context && window.pixiv.context.token) {
-                                        CsrfBridge.onCsrfToken(window.pixiv.context.token);
-                                        return;
-                                    }
-                                } catch(e) {}
-
-                                // 策略2: 从 globalInitData 读取
-                                try {
-                                    if (window.globalInitData && window.globalInitData.token) {
-                                        CsrfBridge.onCsrfToken(window.globalInitData.token);
-                                        return;
-                                    }
-                                } catch(e) {}
-
-                                // 策略3: 从 __NEXT_DATA__ JS 对象提取
-                                try {
-                                    if (window.__NEXT_DATA__) {
-                                        var json = JSON.stringify(window.__NEXT_DATA__).replace(/\\"/g, '"');
-                                        var m = json.match(/"token":"([a-f0-9]{32})"/);
-                                        if (m) {
-                                            CsrfBridge.onCsrfToken(m[1]);
-                                            return;
-                                        }
-                                    }
-                                } catch(e) {}
-
-                                // 策略4: 从 meta-global-data 标签提取
-                                try {
-                                    var meta = document.getElementById('meta-global-data');
-                                    if (meta) {
-                                        var c = meta.getAttribute('content');
-                                        var m2 = c.match(/"token":"([a-f0-9]{32})"/);
-                                        if (m2) {
-                                            CsrfBridge.onCsrfToken(m2[1]);
-                                            return;
-                                        }
-                                    }
-                                } catch(e) {}
-
-                                // 策略5: 从页面 HTML 搜索 token
-                                try {
-                                    var html = document.documentElement.innerHTML;
-                                    var m3 = html.match(/"token":"([a-f0-9]{32})"/);
-                                    if (m3) {
-                                        CsrfBridge.onCsrfToken(m3[1]);
-                                        return;
-                                    }
-                                } catch(e) {}
-
-                                // 策略6: fetch 首页 HTML
-                                fetch(location.origin, {credentials: 'include'})
-                                    .then(function(r){ return r.text(); })
-                                    .then(function(data){
-                                        var m = data.match(/"token":"([a-f0-9]+)"/);
-                                        if(m) {
-                                            CsrfBridge.onCsrfToken(m[1]);
-                                        }
-                                    })
-                                    .catch(function(e){});
-                            })()
-                            """.trimIndent(),
-                            null
-                        )
+                if (args.saveCookies && view != null) {
+                    if (!cookieSaved) {
+                        verifyAndSaveCookie(view, url)
+                    } else {
+                        extractCsrfTokenIfNeeded(view, url)
                     }
                 }
 
@@ -263,22 +200,225 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
     }
 
+    private fun verifyAndSaveCookie(webView: WebView, url: String?) {
+        // 始终从 www.pixiv.net 域取 cookie，确保拿到 PHPSESSID。只认已登录的那种
+        // （<uid>_<hash>）——匿名 PHPSESSID 存下去会把 hasWebCookie 骗成真。
+        val rawCookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
+        if (!SessionManager.isLoggedInWebCookie(rawCookie)) return
+
+        val normalized = SessionManager.normalizeWebCookie(rawCookie)
+        if (normalized == verifyingCookie || normalized == lastRejectedCookie) return
+
+        val appUid = SessionManager.loggedInUid
+        if (appUid > 0L && !WebDiscoverySession.matchesAccount(normalized, appUid)) {
+            lastRejectedCookie = normalized
+            handleAccountMismatch(webView)
+            return
+        }
+
+        if (appUid <= 0L) {
+            commitLoggedInCookie(webView, url, normalized, verifiedSuccess = false, appUid = appUid)
+            return
+        }
+
+        verifyingCookie = normalized
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                WebSessionManager.verify(appUid, normalized)
+            }
+            if (verifyingCookie == normalized) verifyingCookie = null
+            if (!isAdded || view == null || cookieSaved) return@launch
+            when (result) {
+                WebSessionManager.CheckResult.SUCCESS ->
+                    commitLoggedInCookie(webView, url, normalized, verifiedSuccess = true, appUid = appUid)
+                WebSessionManager.CheckResult.EXPIRED -> {
+                    lastRejectedCookie = normalized
+                    clearCookieAndReload(webView)
+                }
+                WebSessionManager.CheckResult.UNAVAILABLE,
+                WebSessionManager.CheckResult.STALE ->
+                    handleVerifyUnavailable(webView, url, normalized, appUid)
+            }
+        }
+    }
+
+    private fun commitLoggedInCookie(
+        webView: WebView,
+        url: String?,
+        normalized: String,
+        verifiedSuccess: Boolean,
+        appUid: Long,
+    ) {
+        cookieSaved = true
+        prefStore.putString(SessionManager.COOKIE_KEY, normalized)
+        if (verifiedSuccess && appUid > 0L) {
+            WebSessionManager.recordSuccess(appUid, normalized)
+        }
+        extractCsrfTokenIfNeeded(webView, url)
+    }
+
+    private fun clearCookieAndReload(webView: WebView) {
+        webView.stopLoading()
+        prefStore.removeValueForKey(SessionManager.COOKIE_KEY)
+        CsrfTokenProvider.clear()
+        clearWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
+            cookieSaved = false
+            verifyingCookie = null
+            lastRejectedCookie = null
+            redirectGuard.reset()
+            webView.loadUrl(args.url)
+        }
+    }
+
+    private fun handleAccountMismatch(webView: WebView) {
+        webView.stopLoading()
+        // 无论用户最终选择取消还是重新登录，都必须立即清空这份串号 Cookie 与站点数据。
+        prefStore.removeValueForKey(SessionManager.COOKIE_KEY)
+        CsrfTokenProvider.clear()
+        var cleared = false
+        var pendingAction: (() -> Unit)? = null
+        clearWebViewCookiesAndSiteData(webView) {
+            cleared = true
+            val action = pendingAction
+            pendingAction = null
+            action?.invoke()
+        }
+
+        if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginAccountMismatchDialog(
+            context = requireContext(),
+            onCancelLogin = {
+                val finishAction: () -> Unit = {
+                    if (isAdded) activity?.finish()
+                }
+                if (cleared) finishAction() else pendingAction = finishAction
+            },
+            onRelogin = {
+                val reloginAction: () -> Unit = {
+                    if (isAdded && view != null) {
+                        cookieSaved = false
+                        verifyingCookie = null
+                        lastRejectedCookie = null
+                        redirectGuard.reset()
+                        webView.loadUrl(args.url)
+                    }
+                }
+                if (cleared) reloginAction() else pendingAction = reloginAction
+            },
+        )
+    }
+
+    private fun handleVerifyUnavailable(
+        webView: WebView,
+        url: String?,
+        normalized: String,
+        appUid: Long,
+    ) {
+        webView.stopLoading()
+        if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
+            context = requireContext(),
+            onRejectClear = {
+                lastRejectedCookie = normalized
+                clearCookieAndReload(webView)
+            },
+            onForceSave = {
+                if (isAdded && view != null && !cookieSaved) {
+                    commitLoggedInCookie(webView, url, normalized, verifiedSuccess = false, appUid = appUid)
+                }
+            },
+        )
+    }
+
+    private fun extractCsrfTokenIfNeeded(view: WebView, url: String?) {
+        // 在 pixiv 页面提取 CSRF token
+        if (url?.contains("www.pixiv.net") == true) {
+            view.evaluateJavascript(
+                """
+                (function(){
+                    // 策略1: 直接读取 pixiv 全局 JS 变量
+                    try {
+                        if (window.pixiv && window.pixiv.context && window.pixiv.context.token) {
+                            CsrfBridge.onCsrfToken(window.pixiv.context.token);
+                            return;
+                        }
+                    } catch(e) {}
+
+                    // 策略2: 从 globalInitData 读取
+                    try {
+                        if (window.globalInitData && window.globalInitData.token) {
+                            CsrfBridge.onCsrfToken(window.globalInitData.token);
+                            return;
+                        }
+                    } catch(e) {}
+
+                    // 策略3: 从 __NEXT_DATA__ JS 对象提取
+                    try {
+                        if (window.__NEXT_DATA__) {
+                            var json = JSON.stringify(window.__NEXT_DATA__).replace(/\\"/g, '"');
+                            var m = json.match(/"token":"([a-f0-9]{32})"/);
+                            if (m) {
+                                CsrfBridge.onCsrfToken(m[1]);
+                                return;
+                            }
+                        }
+                    } catch(e) {}
+
+                    // 策略4: 从 meta-global-data 标签提取
+                    try {
+                        var meta = document.getElementById('meta-global-data');
+                        if (meta) {
+                            var c = meta.getAttribute('content');
+                            var m2 = c.match(/"token":"([a-f0-9]{32})"/);
+                            if (m2) {
+                                CsrfBridge.onCsrfToken(m2[1]);
+                                return;
+                            }
+                        }
+                    } catch(e) {}
+
+                    // 策略5: 从页面 HTML 搜索 token
+                    try {
+                        var html = document.documentElement.innerHTML;
+                        var m3 = html.match(/"token":"([a-f0-9]{32})"/);
+                        if (m3) {
+                            CsrfBridge.onCsrfToken(m3[1]);
+                            return;
+                        }
+                    } catch(e) {}
+
+                    // 策略6: fetch 首页 HTML
+                    fetch(location.origin, {credentials: 'include'})
+                        .then(function(r){ return r.text(); })
+                        .then(function(data){
+                            var m = data.match(/"token":"([a-f0-9]+)"/);
+                            if(m) {
+                                CsrfBridge.onCsrfToken(m[1]);
+                            }
+                        })
+                        .catch(function(e){});
+                })()
+                """.trimIndent(),
+                null
+            )
+        }
+    }
+
     private fun handleRedirectLoopDetected(webView: WebView) {
         webView.stopLoading()
         if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
         redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
             if (!isAdded || view == null) return@showWebLoginRedirectLoopDialog
-            clearWebViewCookiesAndSiteData(webView) {
-                if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
-                redirectGuard.reset()
-                webView.loadUrl(args.url)
-            }
+            clearCookieAndReload(webView)
         }
     }
 
     override fun onDestroyView() {
         redirectLoopDialog?.dismiss()
         redirectLoopDialog = null
+        verifyingCookie = null
+        lastRejectedCookie = null
         super.onDestroyView()
     }
 }

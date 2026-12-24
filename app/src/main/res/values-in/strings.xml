@@ -1947,6 +1947,14 @@
     <string name="web_login_redirect_loop_title">Loop Pengalihan Terdeteksi</string>
     <string name="web_login_redirect_loop_message">Terdeteksi pengalihan berulang tanpa henti. Menghapus cookie dan data situs browser bawaan mungkin dapat mengatasinya. Hapus sekarang?</string>
     <string name="web_login_redirect_loop_clear">Hapus</string>
+    <string name="web_login_account_mismatch_title">Akun Tidak Cocok</string>
+    <string name="web_login_account_mismatch_message">Login berhasil, tetapi akun ini tidak cocok dengan akun yang sedang login di Shaft.</string>
+    <string name="web_login_account_mismatch_cancel">Batalkan Login</string>
+    <string name="web_login_account_mismatch_relogin">Login Ulang</string>
+    <string name="web_login_verify_unavailable_title">Tidak Dapat Memverifikasi Login</string>
+    <string name="web_login_verify_unavailable_message">Saat ini tidak dapat memastikan apakah login ini valid. Paksa lanjutkan dan simpan?</string>
+    <string name="web_login_verify_unavailable_reject">Tidak</string>
+    <string name="web_login_verify_unavailable_force">Paksa Lanjutkan</string>
     <string name="street_title">Beranda Web</string>
     <string name="street_label_trending_tags">Tag populer</string>
     <string name="street_pickup_comment">%1$s: %2$s</string>

@@ -1922,6 +1922,14 @@
     <string name="web_login_redirect_loop_title">Yönlendirme Döngüsü Algılandı</string>
     <string name="web_login_redirect_loop_message">Sonsuz bir yönlendirme döngüsü algılandı. Dahili tarayıcı çerezlerini ve site verilerini temizlemek sorunu çözebilir. Temizlensin mi?</string>
     <string name="web_login_redirect_loop_clear">Temizle</string>
+    <string name="web_login_account_mismatch_title">Hesap Uyuşmazlığı</string>
+    <string name="web_login_account_mismatch_message">Giriş başarılı oldu ancak bu hesap, Shaft\'ta oturum açmış olan hesapla eşleşmiyor.</string>
+    <string name="web_login_account_mismatch_cancel">Girişi İptal Et</string>
+    <string name="web_login_account_mismatch_relogin">Tekrar Giriş Yap</string>
+    <string name="web_login_verify_unavailable_title">Giriş Doğrulanamıyor</string>
+    <string name="web_login_verify_unavailable_message">Şu anda bu girişin geçerli olup olmadığı doğrulanamıyor. Zorla devam edip kaydedilsin mi?</string>
+    <string name="web_login_verify_unavailable_reject">Hayır</string>
+    <string name="web_login_verify_unavailable_force">Zorla Devam Et</string>
     <string name="street_title">Web Ana Sayfa</string>
     <string name="comic_reader_back">Geri</string>
     <string name="comic_reader_more">Daha fazla</string>
