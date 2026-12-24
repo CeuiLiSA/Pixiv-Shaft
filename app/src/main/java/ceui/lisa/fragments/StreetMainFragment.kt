@@ -24,7 +24,6 @@ import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
 import ceui.lisa.databinding.FragmentBaseListBinding
-import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.lisa.databinding.ItemStreetContentBinding
 import ceui.lisa.databinding.ItemStreetRailBinding
 import ceui.lisa.databinding.ItemStreetRailTagBinding
@@ -44,6 +43,7 @@ import ceui.pixiv.api.model.StreetTrendTag
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.session.WebSessionManager
 import ceui.pixiv.ui.discovery.WebDiscoverySession
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.web.WebLoginRedirectGuard
 import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
@@ -54,15 +54,15 @@ import ceui.pixiv.utils.ppppx
 import ceui.pixiv.widgets.LoadMoreScrollListener
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.widgets.scrollUpFrom
+import ceui.pixiv.witstudio.dialog.WitDialog
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import com.tencent.mmkv.MMKV
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.UUID
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 从页面里抠 CSRF token。
@@ -871,10 +871,12 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             // 同 RailWorkViewHolder：图那一层 clickable，点击落不到 root，两层都要挂
             val open = View.OnClickListener {
                 if (name.isEmpty()) return@OnClickListener
-                startActivity(Intent(mContext, SearchActivity::class.java).apply {
-                    putExtra(Params.KEY_WORD, name)
-                    putExtra(Params.INDEX, 0)
-                })
+                startActivity(
+                    Intent(mContext, SearchActivity::class.java).apply {
+                        putExtra(Params.KEY_WORD, name)
+                        putExtra(Params.INDEX, 0)
+                    }
+                )
             }
             binding.tagBox.setOnClickListener(open)
             binding.root.setOnClickListener(open)
@@ -902,11 +904,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         val url = path?.takeIf { it.isNotBlank() }?.let {
             if (it.startsWith("http")) it else "https://www.pixiv.net$it"
         } ?: return
-        startActivity(Intent(mContext, TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
-            putExtra(Params.URL, url)
-            putExtra(Params.TITLE, title ?: getString(R.string.street_title))
-        })
+        startActivity(
+            Intent(mContext, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
+                putExtra(Params.URL, url)
+                putExtra(Params.TITLE, title ?: getString(R.string.street_title))
+            }
+        )
     }
 
     // ---- 单卡细节 ---------------------------------------------------------------
@@ -1027,20 +1031,24 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                         } ?: return@launch
                         val uuid = UUID.randomUUID().toString()
                         Container.get().addPageToMap(PageData(uuid, null, listOf(illust)))
-                        startActivity(Intent(mContext, VActivity::class.java).apply {
-                            putExtra(Params.POSITION, 0)
-                            putExtra(Params.PAGE_UUID, uuid)
-                        })
+                        startActivity(
+                            Intent(mContext, VActivity::class.java).apply {
+                                putExtra(Params.POSITION, 0)
+                                putExtra(Params.PAGE_UUID, uuid)
+                            }
+                        )
                     } catch (_: Exception) {
                         Toaster.showShort("加载失败")
                     }
                 }
             }
             "novel" -> {
-                startActivity(Intent(mContext, TemplateActivity::class.java).apply {
-                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
-                    putExtra(Params.NOVEL_ID, id)
-                })
+                startActivity(
+                    Intent(mContext, TemplateActivity::class.java).apply {
+                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
+                        putExtra(Params.NOVEL_ID, id)
+                    }
+                )
             }
         }
     }

@@ -1,8 +1,8 @@
 package ceui.pixiv.session
 
-import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.PixivWebApi
+import ceui.pixiv.ui.discovery.WebDiscoverySession
 import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.CancellationException
 import okio.ByteString.Companion.encodeUtf8
@@ -77,7 +77,10 @@ object WebSessionManager {
         val status = getStatus(uid)
         if (status != STATUS_SUCCESS) return false
         if (!hasMatchingWebCookie(uid) ||
-            prefStore.decodeString(successCookieKey(uid), "") != cookieFingerprint(getCookie())) return false
+            prefStore.decodeString(successCookieKey(uid), "") != cookieFingerprint(getCookie())
+        ) {
+            return false
+        }
         val lastSuccess = getLastSuccessTime(uid)
         return (now - lastSuccess) in 0 until 3600_000L
     }

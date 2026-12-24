@@ -20,19 +20,18 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.databinding.FragmentWebBinding
-import ceui.pixiv.session.SessionManager
-import ceui.pixiv.session.WebSessionManager
-import ceui.pixiv.ui.discovery.WebDiscoverySession
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.api.ClientManager
 import ceui.pixiv.api.CsrfTokenProvider
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.witstudio.dialog.WitDialog
 import com.tencent.mmkv.MMKV
-
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class WebFragment : Fragment(R.layout.fragment_web) {
 
@@ -44,12 +43,10 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     }
 
     companion object {
-        fun newInstance(url: String, saveCookies: Boolean = false): WebFragment {
-            return WebFragment().apply {
-                arguments = Bundle().apply {
-                    putString("url", url)
-                    putBoolean("save_cookies", saveCookies)
-                }
+        fun newInstance(url: String, saveCookies: Boolean = false): WebFragment = WebFragment().apply {
+            arguments = Bundle().apply {
+                putString("url", url)
+                putBoolean("save_cookies", saveCookies)
             }
         }
     }
@@ -99,7 +96,8 @@ class WebFragment : Fragment(R.layout.fragment_web) {
 
         // 设置 SwipeRefreshLayout 的刷新监听器
         binding.refreshLayout.applyV3RefreshTheme()
-        binding.refreshLayout.setOnRefreshListener { // 重新加载 WebView 页面
+        binding.refreshLayout.setOnRefreshListener {
+            // 重新加载 WebView 页面
             binding.webView.reload()
         }
 
@@ -154,20 +152,18 @@ class WebFragment : Fragment(R.layout.fragment_web) {
                     handleRedirectLoopDetected(view)
                 }
             }
-
         }
         binding.webView.webChromeClient = object : WebChromeClient() {
-
         }
         // UI
-        webSettings.useWideViewPort = true //-> 缩放至屏幕大小
-        webSettings.loadWithOverviewMode = true// -> 缩放至屏幕大小
-        webSettings.setSupportZoom(true) //-> 是否支持缩放
-        webSettings.builtInZoomControls = true// -> 是否支持缩放变焦，前提是支持缩放
-        webSettings.displayZoomControls = false //-> 是否隐藏缩放控件
+        webSettings.useWideViewPort = true // -> 缩放至屏幕大小
+        webSettings.loadWithOverviewMode = true // -> 缩放至屏幕大小
+        webSettings.setSupportZoom(true) // -> 是否支持缩放
+        webSettings.builtInZoomControls = true // -> 是否支持缩放变焦，前提是支持缩放
+        webSettings.displayZoomControls = false // -> 是否隐藏缩放控件
 
         webSettings.javaScriptEnabled = true
-        webSettings.domStorageEnabled = true// -> 是否节点缓存
+        webSettings.domStorageEnabled = true // -> 是否节点缓存
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
