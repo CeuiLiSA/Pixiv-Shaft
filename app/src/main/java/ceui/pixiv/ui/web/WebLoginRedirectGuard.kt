@@ -114,15 +114,11 @@ internal fun parseCookieNames(cookieHeader: String?): List<String> =
 /**
  * 仅清理 Pixiv 登录相关域（`www.pixiv.net` / `accounts.pixiv.net` / `.pixiv.net`）的 Cookie 与站点数据，
  * 避免误伤共享同一个 WebView `CookieManager` 的 FANBOX 等其他站点会话。
+ * 不依赖具体 `WebView` 实例，可供账号管理页等非浏览器页面直接调用。
  */
-internal fun clearPixivWebViewCookiesAndSiteData(
-    webView: WebView,
+internal fun clearPixivCookiesAndSiteData(
     onCleared: () -> Unit,
 ) {
-    webView.stopLoading()
-    // 不调用 clearCache(true)：它会清空全应用所有 WebView 共享的磁盘缓存（含 FANBOX 等其他站点）。
-    webView.clearHistory()
-    webView.clearFormData()
     val webStorage = WebStorage.getInstance()
     val cookieManager = CookieManager.getInstance()
     for (origin in PIXIV_LOGIN_ORIGINS) {
@@ -133,13 +129,24 @@ internal fun clearPixivWebViewCookiesAndSiteData(
     }
     cookieManager.flush()
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-        WebStorageCompat.deleteBrowsingDataForSite(webStorage, "pixiv.net") {
-            webView.post(onCleared)
-        }
+        WebStorageCompat.deleteBrowsingDataForSite(webStorage, "pixiv.net", onCleared)
     } else {
         for (origin in PIXIV_LOGIN_ORIGINS) {
             webStorage.deleteOrigin(origin)
         }
+        onCleared()
+    }
+}
+
+internal fun clearPixivWebViewCookiesAndSiteData(
+    webView: WebView,
+    onCleared: () -> Unit,
+) {
+    webView.stopLoading()
+    // 不调用 clearCache(true)：它会清空全应用所有 WebView 共享的磁盘缓存（含 FANBOX 等其他站点）。
+    webView.clearHistory()
+    webView.clearFormData()
+    clearPixivCookiesAndSiteData {
         webView.post(onCleared)
     }
 }
