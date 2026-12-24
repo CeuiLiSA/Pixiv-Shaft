@@ -7,6 +7,8 @@ import android.view.ViewGroup.MarginLayoutParams
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,6 +24,7 @@ import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.api.ClientManager
 import ceui.pixiv.api.CsrfTokenProvider
 import ceui.pixiv.widgets.applyV3RefreshTheme
+import ceui.pixiv.witstudio.dialog.WitDialog
 import com.tencent.mmkv.MMKV
 
 
@@ -48,6 +51,8 @@ class WebFragment : Fragment(R.layout.fragment_web) {
     private val prefStore: MMKV by lazy {
         MMKV.defaultMMKV()
     }
+    private val redirectGuard = WebLoginRedirectGuard()
+    private var redirectLoopDialog: WitDialog? = null
 
     private inner class CsrfBridge {
         @JavascriptInterface
@@ -193,6 +198,23 @@ class WebFragment : Fragment(R.layout.fragment_web) {
 
                 if (view != null) {
                     refreshLayout.isRefreshing = false
+                    if (args.saveCookies && redirectGuard.recordNavigation(url)) {
+                        handleRedirectLoopDetected(view)
+                    }
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (args.saveCookies && view != null &&
+                    request?.isForMainFrame == true &&
+                    error?.errorCode == ERROR_REDIRECT_LOOP
+                ) {
+                    handleRedirectLoopDetected(view)
                 }
             }
 
@@ -239,5 +261,24 @@ class WebFragment : Fragment(R.layout.fragment_web) {
         // 加载 URL
         binding.webView.loadUrl(args.url)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
+    }
+
+    private fun handleRedirectLoopDetected(webView: WebView) {
+        webView.stopLoading()
+        if (!isAdded || view == null || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
+            if (!isAdded || view == null) return@showWebLoginRedirectLoopDialog
+            clearWebViewCookiesAndSiteData(webView) {
+                if (!isAdded || view == null) return@clearWebViewCookiesAndSiteData
+                redirectGuard.reset()
+                webView.loadUrl(args.url)
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        redirectLoopDialog?.dismiss()
+        redirectLoopDialog = null
+        super.onDestroyView()
     }
 }

@@ -1,10 +1,12 @@
 package ceui.lisa.fragments
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,7 +42,10 @@ import ceui.pixiv.api.model.StreetPickup
 import ceui.pixiv.api.model.StreetThumbnail
 import ceui.pixiv.api.model.StreetTrendTag
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.web.WebLoginRedirectGuard
+import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
+import ceui.pixiv.ui.web.showWebLoginRedirectLoopDialog
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.widgets.LoadMoreScrollListener
 import ceui.pixiv.widgets.applyV3RefreshTheme
@@ -206,6 +211,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     private var loginWebView: WebView? = null
+    private val loginRedirectGuard = WebLoginRedirectGuard()
+    private var redirectLoopDialog: WitDialog? = null
 
     /**
      * 在 [view] 上取 CSRF token；取不到就隔 [CSRF_RETRY_DELAY_MS] 再试，最多 [CSRF_MAX_ATTEMPTS] 次，
@@ -359,6 +366,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
         cookieSaved = false
+        loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
         baseBind.recyclerView.visibility = View.GONE
         // 登录 WebView 盖满 listContainer 期间必须关掉下拉刷新:此时 scrollUpFrom 的唯一候选
@@ -386,6 +394,27 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (view != null && loginRedirectGuard.recordNavigation(url)) {
+                    handleLoginRedirectLoop(view)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (view != null &&
+                    request?.isForMainFrame == true &&
+                    error?.errorCode == ERROR_REDIRECT_LOOP
+                ) {
+                    handleLoginRedirectLoop(view)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (!cookieSaved) {
@@ -445,7 +474,26 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         loginWebView?.loadUrl("https://www.pixiv.net/")
     }
 
+    private fun handleLoginRedirectLoop(webView: WebView) {
+        webView.stopLoading()
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
+            if (!isAdded || view == null || loginWebView !== webView) return@showWebLoginRedirectLoopDialog
+            clearWebViewCookiesAndSiteData(webView) {
+                if (!isAdded || view == null || loginWebView !== webView) return@clearWebViewCookiesAndSiteData
+                cookieSaved = false
+                MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
+                CsrfTokenProvider.clear()
+                loginRedirectGuard.reset()
+                baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+                webView.loadUrl("https://accounts.pixiv.net/login")
+            }
+        }
+    }
+
     private fun cleanupWebView() {
+        redirectLoopDialog?.dismiss()
+        redirectLoopDialog = null
         loginWebView?.let {
             baseBind.listContainer.removeView(it)
             it.destroy()
@@ -457,6 +505,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     override fun onDestroyView() {
+        redirectLoopDialog?.dismiss()
+        redirectLoopDialog = null
         loginWebView?.destroy()
         loginWebView = null
         super.onDestroyView()

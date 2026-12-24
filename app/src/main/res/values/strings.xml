@@ -2075,6 +2075,9 @@
     <string name="street_web_login_toolbar">登录 Pixiv 网页版</string>
     <string name="street_web_login_success">登录成功</string>
     <string name="street_csrf_failed">没能取到网页会话凭据，请重新登录一次。</string>
+    <string name="web_login_redirect_loop_title">检测到无限重定向</string>
+    <string name="web_login_redirect_loop_message">检测到页面反复重定向，清空内置浏览器 Cookie 和站点数据可能能解决。是否清空？</string>
+    <string name="web_login_redirect_loop_clear">清空</string>
     <string name="street_title">Web 首页</string>
     <string name="street_label_trending_tags">热门标签</string>
     <!-- pickup：某条内容是被谁的哪句评论捞上首页的 -->
