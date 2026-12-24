@@ -14,9 +14,11 @@
     <!-- 作品库筛选与排序 -->
     <string name="corpus_kind_illust">插画</string>
     <string name="corpus_kind_novel">小说</string>
+    <string name="corpus_sort_roam">漫游精选</string>
     <string name="corpus_sort_popular">按收藏热门</string>
     <string name="corpus_sort_new">最新发布</string>
     <string name="corpus_sort_shelf">原收录顺序</string>
+    <string name="corpus_sort_short_roam">漫游</string>
     <string name="corpus_sort_short_popular">热门</string>
     <string name="corpus_sort_short_new">最新</string>
     <string name="corpus_sort_short_shelf">收录序</string>

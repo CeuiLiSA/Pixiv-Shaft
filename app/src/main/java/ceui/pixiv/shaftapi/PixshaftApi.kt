@@ -110,6 +110,7 @@ interface PixshaftApi {
         @Query("artist") artist: Long? = null,
         @Query("kind") kind: String? = null,
         @Query("sort") sort: String? = null,
+        @Query("seed") seed: Int? = null,
         @Query("ai") ai: String? = null,
         @Query("min_bookmarks") minBookmarks: Int? = null,
     ): CorpusWorkPage
@@ -962,6 +963,7 @@ data class CorpusTopicUpdatesQuery(
     val r18: Int,
     val limit: Int? = null,
     val excludeAi: Boolean? = null,
+    val seed: Int? = null,
 )
 
 data class CorpusTopicUpdates(

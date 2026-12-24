@@ -12,9 +12,11 @@
 
     <string name="corpus_kind_illust">Иллюстрации</string>
     <string name="corpus_kind_novel">Новеллы</string>
+    <string name="corpus_sort_roam">Случайная подборка</string>
     <string name="corpus_sort_popular">По закладкам</string>
     <string name="corpus_sort_new">Сначала новые</string>
     <string name="corpus_sort_shelf">По порядку архива</string>
+    <string name="corpus_sort_short_roam">Прогулка</string>
     <string name="corpus_sort_short_popular">Топ</string>
     <string name="corpus_sort_short_new">Новые</string>
     <string name="corpus_sort_short_shelf">Архив</string>

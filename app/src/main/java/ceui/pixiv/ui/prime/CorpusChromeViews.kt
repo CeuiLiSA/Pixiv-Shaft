@@ -569,14 +569,16 @@ internal class CorpusFilterToolbarView(
         kindControl.selectKey(query.kind.apiValue, animate = animate)
 
         val effectiveSort = query.effectiveSort
+        val defaultSort = CorpusWorkSort.defaultFor(query.selector)
         val sortLabel = when (effectiveSort) {
+            CorpusWorkSort.ROAM -> context.getString(R.string.corpus_sort_short_roam)
             CorpusWorkSort.POPULAR -> context.getString(R.string.corpus_sort_short_popular)
             CorpusWorkSort.NEW -> context.getString(R.string.corpus_sort_short_new)
             CorpusWorkSort.SHELF -> context.getString(R.string.corpus_sort_short_shelf)
         }
         sortTrigger.render(
             label = sortLabel,
-            tone = if (effectiveSort == CorpusWorkSort.POPULAR) {
+            tone = if (effectiveSort == defaultSort) {
                 ArtlistDropdownTrigger.Tone.NEUTRAL
             } else {
                 ArtlistDropdownTrigger.Tone.ACCENT
@@ -673,6 +675,12 @@ internal class CorpusFilterToolbarView(
             onDismiss = {
                 sortTrigger.setExpanded(false)
                 if (activeMenu === openedMenu) activeMenu = null
+            }
+            if (currentQuery.selector is CorpusSelector.All) {
+                item(
+                    label = context.getString(R.string.corpus_sort_roam),
+                    checked = current == CorpusWorkSort.ROAM,
+                ) { onSelectSort(CorpusWorkSort.ROAM) }
             }
             item(
                 label = context.getString(R.string.corpus_sort_popular),

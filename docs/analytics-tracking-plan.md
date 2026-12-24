@@ -159,7 +159,7 @@ resume 不记。每次 screen_view 同时把 Crashlytics 自定义键 `screen` �
 | `duration_sec` | 停留或等待时长（非负整数秒）：升级弹窗展示到点击/关闭的停留秒数；下单拉起收银台到确认到账或超时的等待秒数 |
 | `corpus_scope` | 珍藏工作区 / 搜索范围 / 二级页标识：`explore` / `channels` / `tags` / `stats` / `works` / `artists` / `corpus` / `tag_detail` / `artist_works` / `topic_updates` / `topic_authors` |
 | `filter_key` | 珍藏筛选或排序维度：`kind` / `sort` / `min_bookmarks` / `exclude_ai` / `work_type` / `restrict` / `ai` / `length` / `tag` / `time` / `artist_sort` / `corpus_mode` / `advanced_sheet` / `stats_window` / `reset` |
-| `filter_value` | 珍藏筛选有限枚举值：`illust` / `manga` / `novel` / `popular` / `new` / `shelf` / `bm_any` / `bm_1k` / `bm_5k` / `bm_10k` / `bm_30k` / `on` / `off` / `all` / `exclude` / `only` / `short` / `medium` / `long` / `sfw` / `r18` / `any` / `month` / `year` / `set` / `clear` / `total` / `avg` / `keyword` / `tag` / `day` / `week` / `open` / `apply` / `reset`（高级筛选精确标签仅记 `set`/`clear`，时间仅记 `any`/`month`/`year`，不传具体值） |
+| `filter_value` | 珍藏筛选有限枚举值：`illust` / `manga` / `novel` / `roam` / `popular` / `new` / `shelf` / `bm_any` / `bm_1k` / `bm_5k` / `bm_10k` / `bm_30k` / `on` / `off` / `all` / `exclude` / `only` / `short` / `medium` / `long` / `sfw` / `r18` / `any` / `month` / `year` / `set` / `clear` / `total` / `avg` / `keyword` / `tag` / `day` / `week` / `open` / `apply` / `reset`（高级筛选精确标签仅记 `set`/`clear`，时间仅记 `any`/`month`/`year`，不传具体值） |
 
 **几条口径**
 

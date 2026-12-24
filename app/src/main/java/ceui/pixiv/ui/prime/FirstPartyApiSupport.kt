@@ -8,6 +8,7 @@ import ceui.pixiv.ui.search.SearchRiskPolicy
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.utils.DateParse
 import java.util.Locale
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -26,18 +27,30 @@ enum class CorpusWorkKind(val apiValue: String) {
     }
 }
 
-/** 主站 `/v1/corpus/works` 的排序枚举。未传 `keyword` 时 `shelf` 回退到 `popular`。 */
+/**
+ * 主站 `/v1/corpus/works` 的排序枚举。
+ * - `roam` 仅在全库（[CorpusSelector.All]）下生效，带选择器时回退到 `popular`；
+ * - `shelf` 仅在关键词（[CorpusSelector.Keyword]）下生效，未传 `keyword` 时回退到 `popular`。
+ */
 enum class CorpusWorkSort(val apiValue: String) {
+    ROAM("roam"),
     POPULAR("popular"),
     NEW("new"),
     SHELF("shelf"),
     ;
 
-    fun effectiveFor(selector: CorpusSelector): CorpusWorkSort =
-        if (this == SHELF && selector !is CorpusSelector.Keyword) POPULAR else this
+    fun effectiveFor(selector: CorpusSelector): CorpusWorkSort = when {
+        this == ROAM && selector !is CorpusSelector.All -> POPULAR
+        this == SHELF && selector !is CorpusSelector.Keyword -> POPULAR
+        else -> this
+    }
 
     companion object {
+        fun defaultFor(selector: CorpusSelector): CorpusWorkSort =
+            if (selector is CorpusSelector.All) ROAM else POPULAR
+
         fun fromApi(raw: String?): CorpusWorkSort = when (raw) {
+            ROAM.apiValue -> ROAM
             NEW.apiValue -> NEW
             SHELF.apiValue -> SHELF
             else -> POPULAR
@@ -122,9 +135,21 @@ object FirstPartyApiSupport {
     fun validateArtistId(userId: Long): Long? = userId.takeIf { it > 0L }
 
     /**
+     * 为「漫游」全库与「频道 / 发现首屏」生成正 31-bit 随机 seed（`1..Int.MAX_VALUE`），
+     * 并确保连续两次进入或下拉刷新不会命中同一个 seed。
+     */
+    fun nextRoamSeed(previous: Int? = null, random: Random = Random.Default): Int {
+        var candidate = random.nextInt(1, Int.MAX_VALUE)
+        if (previous != null && candidate == previous) {
+            candidate = if (candidate == Int.MAX_VALUE) 1 else candidate + 1
+        }
+        return candidate
+    }
+
+    /**
      * 主站珍藏库 `/v1/corpus/works` 是否允许非 MAX 用户拿到首屏预览（至多 30 条）。
-     * 默认首页（全库 / 标签 / 关键词 / 画师，插画 + 热门 + 无门槛 + 无 AI 筛选）均允许首屏预览，
-     * 并在第一页底部展示与发现页榜单一致的升级引导卡；翻页、小说或其余筛选切片需 MAX。
+     * 默认首页（全库 `roam` / `popular`，或标签 / 关键词 / 画师 `popular`，插画 + 无门槛 + 无 AI 筛选）
+     * 均允许首屏预览，并在第一页底部展示与发现页榜单一致的升级引导卡；翻页、小说或其余筛选切片需 MAX。
      */
     fun corpusWorksAllowsPreview(
         selector: CorpusSelector,
@@ -136,7 +161,7 @@ object FirstPartyApiSupport {
     ): Boolean =
         isFirstPage &&
             kind == CorpusWorkKind.ILLUST &&
-            sort == CorpusWorkSort.POPULAR &&
+            (sort == CorpusWorkSort.POPULAR || (sort == CorpusWorkSort.ROAM && selector is CorpusSelector.All)) &&
             (minBookmarks == null || minBookmarks <= 0) &&
             !excludeAi
 

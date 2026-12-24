@@ -406,6 +406,7 @@ class Analytics internal constructor(
         ILLUST("illust"),
         MANGA("manga"),
         NOVEL("novel"),
+        ROAM("roam"),
         POPULAR("popular"),
         NEW("new"),
         SHELF("shelf"),

@@ -18,6 +18,7 @@ import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.FeedUiState
 import ceui.pixiv.feeds.feedViewModels
+import ceui.pixiv.shaftapi.CorpusWorkPage
 import ceui.pixiv.ui.common.IllustDetailFeedPagination
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
@@ -41,6 +42,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 
 /**
  * `/v1/corpus/works` 的不可变查询规约。
@@ -49,7 +51,7 @@ import kotlinx.coroutines.withContext
 data class CorpusWorksQuery(
     val selector: CorpusSelector = CorpusSelector.All,
     val kind: CorpusWorkKind = CorpusWorkKind.ILLUST,
-    val sort: CorpusWorkSort = CorpusWorkSort.POPULAR,
+    val sort: CorpusWorkSort = CorpusWorkSort.defaultFor(selector),
     val minBookmarks: Int = 0,
     val excludeAi: Boolean = false,
 ) {
@@ -76,9 +78,13 @@ internal interface CorpusScrollablePage {
     fun triggerRefresh()
 }
 
-/** 宿主用于监听子列表首次拿到的封面向大气 Hero 喂图。 */
+/** 宿主用于监听子列表拿到的封面向大气 Hero 喂图。 */
 internal interface CorpusHeroCoverListener {
     fun onCorpusHeroCoverCandidate(url: String)
+
+    fun onCorpusHeroCoverCandidate(url: String, replace: Boolean) {
+        onCorpusHeroCoverCandidate(url)
+    }
 }
 
 /** 宿主用于监听空态「重置筛选」按钮回调。 */
@@ -151,6 +157,57 @@ private fun Bundle.readCorpusWorksQuery(kind: CorpusWorkKind): CorpusWorksQuery 
 }
 
 /**
+ * 封装 `/v1/corpus/works` 的漫游 seed 轮换与旧服务端向后兼容回退：
+ * - 首屏加载（含下拉刷新）重置回退态并生成不与上次重复的随机 `seed`；
+ * - 若尚未发布 `sort=roam` 的旧服务端在首屏返回 `400`（MAX 票据穿透 `paidRankGate` 后参数被拒）
+ *   或非 MAX 预览态返回 `403`（旧 `paidRankGate` 拒绝 `sort!=popular` 预览），立即锁定本轮会话回退到
+ *   `sort=popular` 并重试，确保本轮后续游标翻页统一沿用 `popular` 协议，直到下次下拉刷新重新探测 `roam`。
+ */
+internal class CorpusWorksRoamSession(
+    private val fetchPage: suspend (sort: CorpusWorkSort, seed: Int?, cursor: String?) -> CorpusWorkPage,
+) {
+    @Volatile
+    private var lastRoamSeed: Int? = null
+
+    @Volatile
+    private var fallbackToPopular: Boolean = false
+
+    suspend fun load(
+        requestedSort: CorpusWorkSort,
+        requestCursor: String?,
+        allowForbiddenPreviewFallback: Boolean,
+    ): CorpusWorkPage {
+        val isFirstPage = requestCursor == null
+        if (isFirstPage) {
+            fallbackToPopular = false
+        }
+        val activeSort = if (requestedSort == CorpusWorkSort.ROAM && fallbackToPopular) {
+            CorpusWorkSort.POPULAR
+        } else {
+            requestedSort
+        }
+        val roamSeed = if (activeSort == CorpusWorkSort.ROAM && isFirstPage) {
+            FirstPartyApiSupport.nextRoamSeed(lastRoamSeed).also { lastRoamSeed = it }
+        } else {
+            null
+        }
+        return try {
+            fetchPage(activeSort, roamSeed, requestCursor)
+        } catch (http: HttpException) {
+            val shouldFallback = activeSort == CorpusWorkSort.ROAM &&
+                isFirstPage &&
+                (http.code() == 400 || (allowForbiddenPreviewFallback && http.code() == 403))
+            if (shouldFallback) {
+                fallbackToPopular = true
+                fetchPage(CorpusWorkSort.POPULAR, null, null)
+            } else {
+                throw http
+            }
+        }
+    }
+}
+
+/**
  * `/v1/corpus/works` 插画/漫画数据源。
  * 严格遵守接入指南：选择器互斥、服务端与客户端双重收藏门槛校验、画师 ID 复核、不污染 ObjectPool。
  */
@@ -159,12 +216,15 @@ internal class CorpusWorksIllustFeedSource(
     private val hasMaxAccess: () -> Boolean,
 ) : FeedSource<String> {
 
+    private var roamSession: CorpusWorksRoamSession? = null
+
     override suspend fun load(cursor: String?): FeedPage<String> {
         val resumed = RankPreviewPaging.isResume(cursor)
         val requestCursor = cursor.takeUnless { resumed }
         val isFirstPage = requestCursor == null
+        val maxAccess = hasMaxAccess()
         val previewEligible = query.allowsFirstPagePreview() && isFirstPage
-        if (!hasMaxAccess() && !previewEligible) {
+        if (!maxAccess && !previewEligible) {
             return FeedPage(emptyList(), null)
         }
 
@@ -177,17 +237,25 @@ internal class CorpusWorksIllustFeedSource(
 
         val minBm = query.normalizedMinBookmarks
         val aiParam = if (query.excludeAi) "exclude" else null
-        val page = Client.pixshaft.corpusWorks(
-            limit = FirstPartyApiSupport.CORPUS_PAGE_SIZE,
-            cursor = requestCursor,
-            r18 = corpusMaxRestrict(),
-            tag = tagParam,
-            keyword = keywordParam,
-            artist = artistParam,
-            kind = CorpusWorkKind.ILLUST.apiValue,
-            sort = query.effectiveSort.apiValue,
-            ai = aiParam,
-            minBookmarks = minBm,
+        val session = roamSession ?: CorpusWorksRoamSession { sort, seed, reqCursor ->
+            Client.pixshaft.corpusWorks(
+                limit = FirstPartyApiSupport.CORPUS_PAGE_SIZE,
+                cursor = reqCursor,
+                r18 = corpusMaxRestrict(),
+                tag = tagParam,
+                keyword = keywordParam,
+                artist = artistParam,
+                kind = CorpusWorkKind.ILLUST.apiValue,
+                sort = sort.apiValue,
+                seed = seed,
+                ai = aiParam,
+                minBookmarks = minBm,
+            )
+        }.also { roamSession = it }
+        val page = session.load(
+            requestedSort = query.effectiveSort,
+            requestCursor = requestCursor,
+            allowForbiddenPreviewFallback = !maxAccess && previewEligible,
         )
 
         val rawIllusts = page.safeIllusts()
@@ -219,6 +287,8 @@ internal class CorpusWorksNovelFeedSource(
     private val hasMaxAccess: () -> Boolean,
 ) : FeedSource<String> {
 
+    private var roamSession: CorpusWorksRoamSession? = null
+
     override suspend fun load(cursor: String?): FeedPage<String> {
         val resumed = RankPreviewPaging.isResume(cursor)
         val requestCursor = cursor.takeUnless { resumed }
@@ -231,17 +301,25 @@ internal class CorpusWorksNovelFeedSource(
         }
         val minBm = query.normalizedMinBookmarks
         val aiParam = if (query.excludeAi) "exclude" else null
-        val page = Client.pixshaft.corpusWorks(
-            limit = FirstPartyApiSupport.CORPUS_PAGE_SIZE,
-            cursor = requestCursor,
-            r18 = corpusMaxRestrict(),
-            tag = tagParam,
-            keyword = keywordParam,
-            artist = artistParam,
-            kind = CorpusWorkKind.NOVEL.apiValue,
-            sort = query.effectiveSort.apiValue,
-            ai = aiParam,
-            minBookmarks = minBm,
+        val session = roamSession ?: CorpusWorksRoamSession { sort, seed, reqCursor ->
+            Client.pixshaft.corpusWorks(
+                limit = FirstPartyApiSupport.CORPUS_PAGE_SIZE,
+                cursor = reqCursor,
+                r18 = corpusMaxRestrict(),
+                tag = tagParam,
+                keyword = keywordParam,
+                artist = artistParam,
+                kind = CorpusWorkKind.NOVEL.apiValue,
+                sort = sort.apiValue,
+                seed = seed,
+                ai = aiParam,
+                minBookmarks = minBm,
+            )
+        }.also { roamSession = it }
+        val page = session.load(
+            requestedSort = query.effectiveSort,
+            requestCursor = requestCursor,
+            allowForbiddenPreviewFallback = false,
         )
         val rawNovels = page.safeNovels()
         // 同插画侧：服务端索引 bookmarks 为最新真源，不按只追加的旧快照 total_bookmarks 误过滤。
@@ -284,7 +362,7 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
 
     private val feedResultReporter = CorpusFeedResultReporter()
     private var pendingBottomPaddingPx = 0
-    private var heroCoverDelivered = false
+    private var lastHeroGeneration = 0
 
     override val refreshEnabled: Boolean
         get() = arguments?.getBoolean(ARG_INNER_REFRESH, true) ?: true
@@ -427,15 +505,18 @@ class CorpusWorksIllustFeedFragment : IllustFeedFragment(), CorpusScrollablePage
         if (previewLimit == null) {
             feedViewModel.offerCorpusPagingContinuation()
         }
-        if (!heroCoverDelivered) {
+        val shouldOfferHero = lastHeroGeneration == 0 ||
+            (query.effectiveSort == CorpusWorkSort.ROAM && state.refreshGeneration > lastHeroGeneration)
+        if (shouldOfferHero && state.refreshGeneration > 0) {
             val cover = state.visibleItems
                 .filterIsInstance<IllustFeedItem>()
                 .firstOrNull { !it.illust.isR18File() && !it.illust.image_urls?.medium.isNullOrBlank() }
                 ?.illust?.image_urls?.let { it.large ?: it.medium }
             if (!cover.isNullOrBlank()) {
-                heroCoverDelivered = true
+                val replace = lastHeroGeneration > 0
+                lastHeroGeneration = state.refreshGeneration
                 (parentFragment as? CorpusHeroCoverListener ?: activity as? CorpusHeroCoverListener)
-                    ?.onCorpusHeroCoverCandidate(cover)
+                    ?.onCorpusHeroCoverCandidate(cover, replace = replace)
             }
         }
     }

@@ -12,9 +12,11 @@
 
     <string name="corpus_kind_illust">Ilustrasi</string>
     <string name="corpus_kind_novel">Novel</string>
+    <string name="corpus_sort_roam">Jelajah Acak</string>
     <string name="corpus_sort_popular">Terbanyak Disimpan</string>
     <string name="corpus_sort_new">Terbaru</string>
     <string name="corpus_sort_shelf">Urutan Arsip</string>
+    <string name="corpus_sort_short_roam">Jelajah</string>
     <string name="corpus_sort_short_popular">Populer</string>
     <string name="corpus_sort_short_new">Terbaru</string>
     <string name="corpus_sort_short_shelf">Arsip</string>
