@@ -4156,4 +4156,19 @@
     <string name="developer_badge_finish_glossy">光沢</string>
     <string name="developer_badge_finish_metallic">メタル</string>
     <string name="developer_badge_finish_matte">マット</string>
+    <string name="detail_page_transform_title">作品詳細ページの切り替えアニメ</string>
+    <string name="detail_page_transform_hint">Android 13以降ではGPU AGSLシェーダーでリアルタイム描画され、静止時の負荷はゼロです。旧バージョンや視差効果を減らす設定では滑らかなクロスフェードに切り替わります。</string>
+    <string name="detail_page_transform_help_desc">切り替えアニメの説明を表示</string>
+    <string name="detail_page_transform_melt">リキッドメルト</string>
+    <string name="detail_page_transform_melt_desc">流体ワープと色収差の溶け込み</string>
+    <string name="detail_page_transform_prism">プリズム屈折</string>
+    <string name="detail_page_transform_prism_desc">斜めリブ光学ガラスと分光屈折</string>
+    <string name="detail_page_transform_ripple">ウォーターリップル</string>
+    <string name="detail_page_transform_ripple_desc">同心円の水面波紋とコースティクス光</string>
+    <string name="detail_page_transform_page_curl">ページカール</string>
+    <string name="detail_page_transform_page_curl_desc">3D円筒めくりと自然な落ち影</string>
+    <string name="detail_page_transform_luma_bloom">フィルムライトリーク</string>
+    <string name="detail_page_transform_luma_bloom_desc">ハイライト先行ディゾルブと光学フレア</string>
+    <string name="detail_page_transform_none">標準スライド</string>
+    <string name="detail_page_transform_none_desc">シェーダーなしの通常横スライド</string>
 </resources>

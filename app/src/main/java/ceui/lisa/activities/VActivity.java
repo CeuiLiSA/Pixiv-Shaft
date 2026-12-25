@@ -1,18 +1,26 @@
 package ceui.lisa.activities;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.text.TextUtils;
 
 import android.view.View;
+import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import android.view.ViewTreeObserver;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.viewpager.widget.ViewPager;
 import ceui.pixiv.events.AppEventBus;
+import ceui.pixiv.witstudio.dialog.WitDialog;
+import ceui.pixiv.witstudio.haptic.WitHaptics;
+import ceui.pixiv.witstudio.theme.V3ViewsKt;
 
 import ceui.lisa.adapters.LazyFragmentStatePagerAdapter;
 import ceui.pixiv.utils.FrameQueue;
@@ -24,7 +32,10 @@ import ceui.lisa.core.PageData;
 import ceui.lisa.databinding.ActivityViewPagerBinding;
 import ceui.lisa.fragments.FragmentIllust;
 import ceui.lisa.fragments.FragmentImageDetail;
-import ceui.lisa.transformer.MorphSliderPageTransformer;
+import ceui.lisa.transformer.DetailTransitionPickerDialog;
+import ceui.lisa.transformer.IllustDetailPageTransformer;
+import ceui.lisa.transformer.IllustDetailTransitionStyle;
+import ceui.lisa.utils.Local;
 import ceui.pixiv.ui.common.TabletLayout;
 import ceui.pixiv.ui.common.IllustDetailFeedPagination;
 import ceui.pixiv.ui.detail.ArtworkV3Fragment;
@@ -55,7 +66,8 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     /** 分帧队列（见 {@link FrameQueue}）：相邻页的逐帧放行排在这里。 */
     private FrameQueue mFrameQueue;
     private LazyFragmentStatePagerAdapter mLazyAdapter;
-    private MorphSliderPageTransformer mMorphSliderTransformer;
+    private IllustDetailPageTransformer mDetailPageTransformer;
+    private WitDialog mTransitionPickerDialog;
     private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     /** 本页是否已经展示过一幅作品：GA4 illust_view 据此区分「从列表点进来」和「在详情里滑到」。 */
     private boolean viewedFirstIllust = false;
@@ -162,11 +174,15 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             baseBind.viewPager.setAdapter(mLazyAdapter);
             // 前后页保留 View 和 feed 数据以保证横滑手感，但 lifecycle 限制在 STARTED。
             baseBind.viewPager.setOffscreenPageLimit(1);
-            mMorphSliderTransformer = MorphSliderPageTransformer.attachTo(baseBind.viewPager);
+            mDetailPageTransformer = IllustDetailPageTransformer.attachTo(baseBind.viewPager);
+            setupTransitionSwitchButton();
 
             IllustDetailFeedPagination feedPagination = pageData.getFeedPagination();
             if (feedPagination != null) {
-                feedPagination.bind(this, pageData.getList(), mLazyAdapter::notifyDataSetChanged);
+                feedPagination.bind(this, pageData.getList(), () -> {
+                    mLazyAdapter.notifyDataSetChanged();
+                    updateTransitionSwitchUi();
+                });
             }
 
             ViewPager.OnPageChangeListener listener = new ViewPager.OnPageChangeListener() {
@@ -226,6 +242,7 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                                     if (baseBind.viewPager.getAdapter() != null) {
                                         baseBind.viewPager.getAdapter().notifyDataSetChanged();
                                     }
+                                    updateTransitionSwitchUi();
                                 }, pageData::finishNextPageLoad);
                             } else {
                                 Common.showLog("Container 不去请求下一页 00");
@@ -308,8 +325,122 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     }
 
+    private void setupTransitionSwitchButton() {
+        View container = baseBind.transitionSwitchContainer;
+        Configuration config = getResources().getConfiguration();
+        float density = getResources().getDisplayMetrics().density;
+        boolean tabletEnabled = TabletLayout.isEnabled(config);
+        boolean tabletSideBySide = tabletEnabled && config.screenWidthDp > config.screenHeightDp;
+        // 手机对齐 56dp Toolbar 中线（4 + 24 = 28dp）；平板对齐 ArtworkTabletStage 的 top + 16dp 44dp 圆形按钮中线（14 + 24 = 38dp）。
+        int extraTopPx = Math.round((tabletEnabled ? 14f : 4f) * density);
+        if (tabletSideBySide) {
+            // 与 ArtworkTabletStage.arrange 保持一致，将胶囊居中落在「作品舞台」顶栏，避免在折叠屏/平板并排模式下盖住舞台边角按钮与信息栏标题。
+            int widthDp = config.screenWidthDp;
+            int infoDp = Math.min(Math.max((int) (widthDp * 0.36f), 400), 520);
+            infoDp = Math.min(infoDp, widthDp / 2);
+            boolean swapped = Shaft.sSettings != null && Shaft.sSettings.isTabletDetailSwapSides();
+            boolean isRtl = config.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            boolean stageOnPhysicalRight = swapped != isRtl;
+            float shiftPx = infoDp * density * 0.5f;
+            container.setTranslationX(stageOnPhysicalRight ? shiftPx : -shiftPx);
+        } else {
+            container.setTranslationX(0f);
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
+            Insets topInsets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            int targetTop = topInsets.top + extraTopPx;
+            if (lp.topMargin != targetTop) {
+                lp.topMargin = targetTop;
+                v.setLayoutParams(lp);
+            }
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(container);
+
+        container.setOnClickListener(v -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (mTransitionPickerDialog != null && mTransitionPickerDialog.isShowing()) {
+                mTransitionPickerDialog.dismiss();
+            }
+            IllustDetailTransitionStyle current = IllustDetailPageTransformer.currentConfiguredStyle();
+            mTransitionPickerDialog = DetailTransitionPickerDialog.show(
+                    this, current, selected -> applyTransitionStyle(selected, true));
+        });
+        container.setOnLongClickListener(v -> {
+            WitHaptics.prepareLongClick(v);
+            IllustDetailTransitionStyle next =
+                    IllustDetailPageTransformer.currentConfiguredStyle().next();
+            applyTransitionStyle(next, true);
+            return true;
+        });
+        updateTransitionSwitchUi();
+    }
+
+    private void applyTransitionStyle(
+            @NonNull IllustDetailTransitionStyle selected,
+            boolean animatePill
+    ) {
+        if (Shaft.sSettings != null) {
+            Shaft.sSettings.setDetailPageTransformerType(selected.getId());
+            Local.setSettings(Shaft.sSettings);
+        }
+        if (mDetailPageTransformer != null) {
+            mDetailPageTransformer.setStyle(selected);
+        }
+        updateTransitionSwitchUi();
+        if (animatePill && baseBind != null && V3ViewsKt.motionEnabled()) {
+            View pill = baseBind.transitionSwitchPill;
+            pill.animate().cancel();
+            pill.setScaleX(0.92f);
+            pill.setScaleY(0.92f);
+            pill.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(180L)
+                    .start();
+        }
+    }
+
+    private void updateTransitionSwitchUi() {
+        if (baseBind == null) {
+            return;
+        }
+        boolean canSwipePages = pageData != null && pageData.getList().size() > 1;
+        baseBind.transitionSwitchContainer.setVisibility(canSwipePages ? View.VISIBLE : View.GONE);
+        if (!canSwipePages) {
+            return;
+        }
+        IllustDetailTransitionStyle style = IllustDetailPageTransformer.currentConfiguredStyle();
+        String styleTitle = getString(style.getTitleRes());
+        baseBind.transitionSwitchLabel.setText(styleTitle);
+        baseBind.transitionSwitchContainer.setContentDescription(
+                getString(R.string.detail_page_transform_title) + " " + styleTitle);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mDetailPageTransformer != null) {
+            mDetailPageTransformer.setStyle(IllustDetailPageTransformer.currentConfiguredStyle());
+        }
+        updateTransitionSwitchUi();
+    }
+
     @Override
     protected void onDestroy() {
+        if (mTransitionPickerDialog != null) {
+            if (mTransitionPickerDialog.isShowing()) {
+                mTransitionPickerDialog.dismiss();
+            }
+            mTransitionPickerDialog = null;
+        }
+        if (baseBind != null) {
+            baseBind.transitionSwitchPill.animate().cancel();
+        }
         if (mPreDrawListener != null && baseBind != null) {
             ViewTreeObserver observer = baseBind.viewPager.getViewTreeObserver();
             if (observer.isAlive()) {
@@ -317,9 +448,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             }
             mPreDrawListener = null;
         }
-        if (mMorphSliderTransformer != null) {
-            mMorphSliderTransformer.detach();
-            mMorphSliderTransformer = null;
+        if (mDetailPageTransformer != null) {
+            mDetailPageTransformer.detach();
+            mDetailPageTransformer = null;
         }
         if (mFrameQueue != null) {
             mFrameQueue.clear();

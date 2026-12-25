@@ -453,6 +453,8 @@ public class Settings {
 
     private boolean filterComment = false; // 过滤垃圾评论，默认不开启
 
+    private int detailPageTransformerType = 0; // 一级详情左右翻页动画，默认 0 = 液态溶变（AGSL Shader）
+
     private int transformerType = 5; // 二级详情转场动画，默认是3D盒子
 
     private boolean showRelatedWhenStar = true; // 收藏作品时展示关联作品
@@ -1468,6 +1470,15 @@ public class Settings {
 
     public void setFilterComment(boolean filterComment) {
         this.filterComment = filterComment;
+    }
+
+    public int getDetailPageTransformerType() {
+        return ceui.lisa.transformer.IllustDetailTransitionStyle.fromId(detailPageTransformerType).getId();
+    }
+
+    public void setDetailPageTransformerType(int detailPageTransformerType) {
+        this.detailPageTransformerType =
+                ceui.lisa.transformer.IllustDetailTransitionStyle.fromId(detailPageTransformerType).getId();
     }
 
     public int getTransformerType() {

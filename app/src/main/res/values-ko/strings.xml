@@ -4156,4 +4156,19 @@
     <string name="developer_badge_finish_glossy">유광</string>
     <string name="developer_badge_finish_metallic">메탈</string>
     <string name="developer_badge_finish_matte">무광</string>
+    <string name="detail_page_transform_title">작품 상세 페이지 전환 애니메이션</string>
+    <string name="detail_page_transform_hint">Android 13 이상에서는 GPU AGSL 셰이더로 실시간 렌더링되며 정지 시 추가 부하가 없습니다. 구버전이나 애니메이션 줄이기 설정에서는 부드러운 크로스페이드로 전환됩니다.</string>
+    <string name="detail_page_transform_help_desc">전환 애니메이션 안내 보기</string>
+    <string name="detail_page_transform_melt">리퀴드 멜트</string>
+    <string name="detail_page_transform_melt_desc">유체 왜곡과 색수차 디졸브</string>
+    <string name="detail_page_transform_prism">프리즘 굴절</string>
+    <string name="detail_page_transform_prism_desc">사선 광학 유리 루버와 분광 굴절</string>
+    <string name="detail_page_transform_ripple">물결 파동</string>
+    <string name="detail_page_transform_ripple_desc">확산되는 수면 파문과 빛 굴절</string>
+    <string name="detail_page_transform_page_curl">페이지 컬</string>
+    <string name="detail_page_transform_page_curl_desc">3D 원통 책장 넘김과 곡선 그림자</string>
+    <string name="detail_page_transform_luma_bloom">필름 라이트 리크</string>
+    <string name="detail_page_transform_luma_bloom_desc">하이라이트 우선 노출과 필름 빛샘</string>
+    <string name="detail_page_transform_none">기본 슬라이드</string>
+    <string name="detail_page_transform_none_desc">셰이더 없는 기본 좌우 슬라이드</string>
 </resources>

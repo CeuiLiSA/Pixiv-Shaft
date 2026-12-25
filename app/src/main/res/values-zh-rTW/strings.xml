@@ -4153,4 +4153,19 @@
     <string name="developer_badge_finish_glossy">光澤</string>
     <string name="developer_badge_finish_metallic">金屬</string>
     <string name="developer_badge_finish_matte">霧面</string>
+    <string name="detail_page_transform_title">作品一級詳情翻頁動畫</string>
+    <string name="detail_page_transform_hint">Android 13 及以上由 GPU AGSL 著色器即時渲染，靜止看圖零額外開銷；舊系統或開啟「減少動態效果」時自動切換為平滑融解。</string>
+    <string name="detail_page_transform_help_desc">檢視翻頁動畫說明</string>
+    <string name="detail_page_transform_melt">液態溶變</string>
+    <string name="detail_page_transform_melt_desc">流體有機溶變與峰值色散</string>
+    <string name="detail_page_transform_prism">稜鏡折光</string>
+    <string name="detail_page_transform_prism_desc">斜向光學玻璃百葉與光譜折射</string>
+    <string name="detail_page_transform_ripple">水波漣漪</string>
+    <string name="detail_page_transform_ripple_desc">圓形液面波紋與波峰焦散光環</string>
+    <string name="detail_page_transform_page_curl">仿真捲頁</string>
+    <string name="detail_page_transform_page_curl_desc">3D 柱面畫冊捲曲與弧形投影</string>
+    <string name="detail_page_transform_luma_bloom">膠片光融</string>
+    <string name="detail_page_transform_luma_bloom_desc">畫面高光優先顯影與寬銀幕漏光</string>
+    <string name="detail_page_transform_none">預設平移</string>
+    <string name="detail_page_transform_none_desc">原生左右滑動，不使用著色器</string>
 </resources>

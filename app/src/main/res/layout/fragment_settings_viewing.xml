@@ -117,6 +117,14 @@
                 app:m3Accessory="toggle" />
 
             <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/detail_transform_type"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="130dp"
+                app:m3Title="@string/detail_page_transform_title"
+                app:m3Accessory="value" />
+
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/transform_type"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"

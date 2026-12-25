@@ -4183,4 +4183,19 @@
     <string name="developer_badge_finish_glossy">Glossy</string>
     <string name="developer_badge_finish_metallic">Metal</string>
     <string name="developer_badge_finish_matte">Matte</string>
+    <string name="detail_page_transform_title">Illust detail page transition</string>
+    <string name="detail_page_transform_hint">Powered by real-time GPU AGSL shaders on Android 13+ with zero idle overhead. Older versions and Reduce Motion smoothly fall back to crossfade.</string>
+    <string name="detail_page_transform_help_desc">About detail page transitions</string>
+    <string name="detail_page_transform_melt">Liquid Melt</string>
+    <string name="detail_page_transform_melt_desc">Organic fluid warp and chromatic split</string>
+    <string name="detail_page_transform_prism">Prism Refraction</string>
+    <string name="detail_page_transform_prism_desc">Fluted optical glass ribs and spectral dispersion</string>
+    <string name="detail_page_transform_ripple">Liquid Ripple</string>
+    <string name="detail_page_transform_ripple_desc">Expanding water shockwave and caustic shimmer</string>
+    <string name="detail_page_transform_page_curl">Page Curl</string>
+    <string name="detail_page_transform_page_curl_desc">3D cylindrical artbook curl with cast shadow</string>
+    <string name="detail_page_transform_luma_bloom">Luma Light Leak</string>
+    <string name="detail_page_transform_luma_bloom_desc">Highlight-first dissolve with film light leak</string>
+    <string name="detail_page_transform_none">Classic Slide</string>
+    <string name="detail_page_transform_none_desc">Native horizontal swipe with no shader</string>
 </resources>

@@ -4194,4 +4194,19 @@
     <string name="developer_badge_finish_glossy">Глянец</string>
     <string name="developer_badge_finish_metallic">Металл</string>
     <string name="developer_badge_finish_matte">Матовый</string>
+    <string name="detail_page_transform_title">Анимация листания деталей работы</string>
+    <string name="detail_page_transform_hint">На Android 13+ рендерится GPU AGSL-шейдерами в реальном времени без нагрузки в покое. На старых версиях и при уменьшении движения используется плавное затухание.</string>
+    <string name="detail_page_transform_help_desc">О переходах страницы деталей</string>
+    <string name="detail_page_transform_melt">Жидкое растворение</string>
+    <string name="detail_page_transform_melt_desc">Плавная деформация и хроматический сдвиг</string>
+    <string name="detail_page_transform_prism">Призма</string>
+    <string name="detail_page_transform_prism_desc">Рифлёное оптическое стекло и дисперсия</string>
+    <string name="detail_page_transform_ripple">Водная рябь</string>
+    <string name="detail_page_transform_ripple_desc">Круговая волна и блики каустики</string>
+    <string name="detail_page_transform_page_curl">Перелистывание</string>
+    <string name="detail_page_transform_page_curl_desc">3D-изгиб страницы артбука с тенью</string>
+    <string name="detail_page_transform_luma_bloom">Засветка плёнки</string>
+    <string name="detail_page_transform_luma_bloom_desc">Проявление по яркости и кинематографичный блик</string>
+    <string name="detail_page_transform_none">Обычный сдвиг</string>
+    <string name="detail_page_transform_none_desc">Стандартное пролистывание без шейдера</string>
 </resources>

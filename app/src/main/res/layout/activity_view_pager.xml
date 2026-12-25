@@ -1,15 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
     <!-- FixedViewPager:ViewPager 1.0 的 onInterceptTouchEvent 拿 findPointerIndex 的 -1 直接 getX 会崩
          (多指、其中一根抬起没被它看到时),大图页早已换成它,这里同样兜住。 -->
     <ceui.lisa.view.FixedViewPager
-        android:layout_width="match_parent"
         android:id="@+id/viewPager"
-        android:layout_height="match_parent">
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
-    </ceui.lisa.view.FixedViewPager>
+    <!-- 一级详情翻页动画快捷切换胶囊：位于顶栏正中（避开左侧返回与右侧菜单），零离屏模糊开销，
+         单击弹选全部风格，长按顺序快速切下一套动画。仅多页可滑动场景展示。 -->
+    <FrameLayout
+        android:id="@+id/transition_switch_container"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_centerHorizontal="true"
+        android:clickable="true"
+        android:elevation="4dp"
+        android:focusable="true"
+        android:minHeight="48dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:id="@+id/transition_switch_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_v3_detail_transition_pill"
+            android:duplicateParentState="true"
+            android:gravity="center_vertical"
+            android:minHeight="32dp"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp">
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:contentDescription="@null"
+                android:src="@drawable/baseline_auto_awesome_24"
+                app:tint="#FFFFFFFF" />
+
+            <TextView
+                android:id="@+id/transition_switch_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:ellipsize="end"
+                android:letterSpacing="0.02"
+                android:maxWidth="136dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                tools:text="液态溶变" />
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_arrow_drop_down_20dp"
+                app:tint="#CCFFFFFF" />
+        </LinearLayout>
+    </FrameLayout>
 
 </RelativeLayout>

@@ -4119,4 +4119,19 @@
     <string name="developer_badge_finish_glossy">Kilap</string>
     <string name="developer_badge_finish_metallic">Logam</string>
     <string name="developer_badge_finish_matte">Doff</string>
+    <string name="detail_page_transform_title">Animasi geser halaman detail karya</string>
+    <string name="detail_page_transform_hint">Menggunakan shader GPU AGSL secara real-time pada Android 13+ tanpa beban saat diam. Versi lama dan mode Kurangi Gerakan otomatis beralih ke crossfade halus.</string>
+    <string name="detail_page_transform_help_desc">Info animasi geser halaman detail</string>
+    <string name="detail_page_transform_melt">Leleh Cair</string>
+    <string name="detail_page_transform_melt_desc">Distorsi fluida organik dan aberasi warna</string>
+    <string name="detail_page_transform_prism">Refraksi Prisma</string>
+    <string name="detail_page_transform_prism_desc">Kisi kaca optik miring dan dispersi spektrum</string>
+    <string name="detail_page_transform_ripple">Riak Air</string>
+    <string name="detail_page_transform_ripple_desc">Gelombang air melingkar dengan kilau kaustik</string>
+    <string name="detail_page_transform_page_curl">Gulung Halaman</string>
+    <string name="detail_page_transform_page_curl_desc">Lengkungan halaman 3D dengan bayangan alami</string>
+    <string name="detail_page_transform_luma_bloom">Bias Cahaya Film</string>
+    <string name="detail_page_transform_luma_bloom_desc">Transisi sorotan terang dengan bocoran cahaya</string>
+    <string name="detail_page_transform_none">Geser Standar</string>
+    <string name="detail_page_transform_none_desc">Geser horizontal bawaan tanpa shader</string>
 </resources>

@@ -4166,4 +4166,19 @@
     <string name="developer_badge_finish_glossy">Parlak</string>
     <string name="developer_badge_finish_metallic">Metal</string>
     <string name="developer_badge_finish_matte">Mat</string>
+    <string name="detail_page_transform_title">Eser detay sayfası geçiş animasyonu</string>
+    <string name="detail_page_transform_hint">Android 13 ve üzerinde boşta yük oluşturmadan GPU AGSL gölgelendiricileriyle çalışır. Eski sürümlerde ve Hareketi Azalt modunda yumuşak geçişe döner.</string>
+    <string name="detail_page_transform_help_desc">Geçiş animasyonu bilgisi</string>
+    <string name="detail_page_transform_melt">Sıvı Erime</string>
+    <string name="detail_page_transform_melt_desc">Organik akışkan bükülme ve renk ayrışması</string>
+    <string name="detail_page_transform_prism">Prizma Kırılması</string>
+    <string name="detail_page_transform_prism_desc">Eğik optik cam kanallar ve spektral kırılma</string>
+    <string name="detail_page_transform_ripple">Su Dalgası</string>
+    <string name="detail_page_transform_ripple_desc">Yayılan dairesel dalga ve ışık parıltısı</string>
+    <string name="detail_page_transform_page_curl">Sayfa Kıvrımı</string>
+    <string name="detail_page_transform_page_curl_desc">Gölge düşüren 3B silindirik sayfa çevirme</string>
+    <string name="detail_page_transform_luma_bloom">Film Işık Sızıntısı</string>
+    <string name="detail_page_transform_luma_bloom_desc">Parlaklık öncelikli geçiş ve sinematik parıltı</string>
+    <string name="detail_page_transform_none">Klasik Kaydırma</string>
+    <string name="detail_page_transform_none_desc">Gölgelendiricisiz yerel yatay kaydırma</string>
 </resources>

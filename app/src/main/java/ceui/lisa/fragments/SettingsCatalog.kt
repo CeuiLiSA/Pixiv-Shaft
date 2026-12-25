@@ -186,6 +186,7 @@ object SettingsCatalog {
         add(Entry(VIEWING, R.id.artwork_v3_auto_expand, R.string.artwork_v3_auto_expand_title, R.string.artwork_v3_auto_expand_desc, keywords = "多图 多P 多页 自动展开 展开剩余 第一页 多张 expand multi page"))
         add(Entry(VIEWING, R.id.detail_panel_collapsed, R.string.detail_panel_collapsed_default, R.string.detail_panel_collapsed_default_desc, keywords = "折叠 收起 默认折叠 默认收起 作品详情 作品档案 详情面板 档案 collapse fold details profile"))
         add(Entry(VIEWING, R.id.novel_direct_reader, R.string.novel_direct_reader, R.string.novel_direct_reader_desc, keywords = "小说 正文 阅读器 略过详情 跳过详情 直接阅读 novel reader skip detail"))
+        add(Entry(VIEWING, R.id.detail_transform_type, R.string.detail_page_transform_title, keywords = "一级详情 详情页 翻页 动画 切页 过渡 特效 shader 着色器 液态 溶变 棱镜 折光 水波 涟漪 卷页 仿真卷页 胶片 光融 平移 morph prism ripple curl luma"))
         add(Entry(VIEWING, R.id.transform_type, R.string.string_393, keywords = "翻页 动画 切页 过渡 特效 transformer"))
         add(Entry(VIEWING, R.id.ugoira_rife_enable_rela, R.string.ugoira_rife_enable, R.string.ugoira_rife_enable_desc, keywords = "动图 补帧 插帧 rife 帧率 60fps 顺滑 丝滑 ugoira interpolation"))
         add(Entry(VIEWING, R.id.ugoira_auto_play, R.string.ugoira_auto_play, keywords = "动图 自动播放 自动下载 播放 gif ugoira auto play download"))
