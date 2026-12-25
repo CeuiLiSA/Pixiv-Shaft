@@ -25,6 +25,7 @@ internal class HistoryUnavailableBar(
     parent: ViewGroup,
     val reason: HistoryNoticeReason,
     onAction: () -> Unit,
+    private val onEmailRecovery: (() -> Unit)? = null,
     private val binding: BarHistoryCloudUnavailableBinding =
         BarHistoryCloudUnavailableBinding.inflate(LayoutInflater.from(parent.context), parent, false),
 ) : BaseTransientBottomBar<HistoryUnavailableBar>(parent, binding.root, ContentAnimation) {
@@ -55,7 +56,7 @@ internal class HistoryUnavailableBar(
 
     private fun explain(onAction: () -> Unit) {
         if (isExplaining) return
-        val dialog = WitDialog.MessageDialogBuilder(binding.root.context)
+        val builder = WitDialog.MessageDialogBuilder(binding.root.context)
             .setTitle(R.string.history_cloud_what_happened)
             .setMessage(reason.detail)
             .setStackedMultilineActions()
@@ -63,6 +64,13 @@ internal class HistoryUnavailableBar(
                 close()
                 onAction()
             }
+        onEmailRecovery?.let { recover ->
+            builder.addAction(R.string.history_device_restore_by_email) { _, _ ->
+                close()
+                recover()
+            }
+        }
+        val dialog = builder
             .addAction(R.string.history_device_close) { window, _ -> window.dismiss() }
             .create()
         explanation = dialog
