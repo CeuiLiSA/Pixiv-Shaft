@@ -34,8 +34,7 @@ import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.debug.DebugInvalidWorks
 import ceui.pixiv.ui.recommend.formatTrendingScore
-import ceui.pixiv.utils.playLikePressHaptic
-import ceui.pixiv.utils.playUnlikeHaptic
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.widget.IllustBadgeRowView
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -707,13 +706,13 @@ private fun buildBadges(
  * 不打断动画。
  */
 private fun playLikeBurst(binding: RecyIllustStaggerBinding) {
-    playLikePressHaptic(binding.likeButton)
+    playToggleHaptic(binding.likeButton, true)
     binding.likeAnim.playAnimation()
 }
 
-/** 取消收藏：静态爱心一个干脆的回弹缩放，不放烟花；触感只给单下轻 tick。 */
+/** 取消收藏：静态爱心一个干脆的回弹缩放，不放烟花；触感同一套两段，轻一档。 */
 private fun playUnlikeShrink(button: ImageView) {
-    playUnlikeHaptic(button)
+    playToggleHaptic(button, false)
     button.animate().cancel()
     button.scaleX = 0.6f
     button.scaleY = 0.6f

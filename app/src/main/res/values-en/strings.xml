@@ -3517,7 +3517,7 @@
     <string name="setting_haptic_item_scroll_edge">List edge bump</string>
     <string name="setting_haptic_item_scroll_edge_desc">Elastic bump at list ends and novel reader edges</string>
     <string name="setting_haptic_item_like">Bookmark &amp; follow</string>
-    <string name="setting_haptic_item_like_desc">Press-and-release pulse on bookmark and follow</string>
+    <string name="setting_haptic_item_like_desc">Trackpad-like press and release on bookmark and follow, softer when undoing</string>
     <string name="setting_log_file_desc">May affect performance\nLog file at %1$s</string>
     <string name="setting_log_file_no_file">Not generated yet</string>
     <string name="setting_log_file_share">Share log file</string>

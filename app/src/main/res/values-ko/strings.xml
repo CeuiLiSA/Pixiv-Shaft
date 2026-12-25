@@ -3478,7 +3478,7 @@
     <string name="setting_haptic_item_scroll_edge">목록 끝 닿음</string>
     <string name="setting_haptic_item_scroll_edge_desc">목록 처음/끝 및 소설 리더 페이지 끝에서의 가벼운 진동</string>
     <string name="setting_haptic_item_like">북마크 및 관심</string>
-    <string name="setting_haptic_item_like_desc">북마크·관심 추가 시 누름감과 해제 시 가벼운 진동</string>
+    <string name="setting_haptic_item_like_desc">북마크·관심 추가 시 트랙패드 같은 누름·뗌 2단 진동, 해제 시 더 가볍게</string>
     <string name="setting_log_file_desc">성능에 영향을 줄 수 있음\n로그 파일 위치: %1$s</string>
     <string name="setting_log_file_no_file">아직 생성되지 않음</string>
     <string name="setting_log_file_share">로그 파일 공유</string>

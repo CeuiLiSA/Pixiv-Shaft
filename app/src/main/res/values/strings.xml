@@ -3785,7 +3785,7 @@
     <string name="setting_haptic_item_scroll_edge">列表边缘撞边</string>
     <string name="setting_haptic_item_scroll_edge_desc">列表滑到首尾端与小说翻页撞边</string>
     <string name="setting_haptic_item_like">收藏与关注</string>
-    <string name="setting_haptic_item_like_desc">收藏按压段落感与取关轻震</string>
+    <string name="setting_haptic_item_like_desc">收藏、关注时触控板式的按下与松手两段触感，取消时更轻</string>
     <string name="setting_log_file_desc">可能影响性能\n日志文件在%1$s</string>
     <string name="setting_log_file_no_file">尚未生成</string>
     <string name="setting_log_file_share">分享日志文件</string>

@@ -3481,7 +3481,7 @@
     <string name="setting_haptic_item_scroll_edge">Liste kenarı tepkisi</string>
     <string name="setting_haptic_item_scroll_edge_desc">Liste başı/sonu ve roman okuyucu kenarlarında hafif titreşim</string>
     <string name="setting_haptic_item_like">Yer imi ve takip</string>
-    <string name="setting_haptic_item_like_desc">Yer imi ve takipte basma-bırakma titreşimi</string>
+    <string name="setting_haptic_item_like_desc">Yer imi ve takipte dokunmatik yüzey gibi basma ve bırakma, geri alırken daha hafif</string>
     <string name="setting_log_file_desc">Performansı etkileyebilir\nGünlük dosyası: %1$s</string>
     <string name="setting_log_file_no_file">Henüz oluşturulmadı</string>
     <string name="setting_log_file_share">Günlük dosyasını paylaş</string>

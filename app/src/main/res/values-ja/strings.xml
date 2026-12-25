@@ -3478,7 +3478,7 @@
     <string name="setting_haptic_item_scroll_edge">リスト端のバンプ</string>
     <string name="setting_haptic_item_scroll_edge_desc">リストの先頭・末尾や小説リーダー端での軽い振動</string>
     <string name="setting_haptic_item_like">ブックマークとフォロー</string>
-    <string name="setting_haptic_item_like_desc">ブックマーク・フォロー時の押し込み感と解除時の軽い振動</string>
+    <string name="setting_haptic_item_like_desc">ブックマーク・フォロー時にトラックパッド風の「押す・離す」2 段階、解除時はより軽く</string>
     <string name="setting_log_file_desc">パフォーマンスに影響する可能性があります\nログファイル: %1$s</string>
     <string name="setting_log_file_no_file">未生成</string>
     <string name="setting_log_file_share">ログファイルを共有</string>

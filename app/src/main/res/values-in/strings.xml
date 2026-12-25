@@ -3396,7 +3396,7 @@
     <string name="setting_haptic_item_scroll_edge">Pantulan tepi daftar</string>
     <string name="setting_haptic_item_scroll_edge_desc">Getaran halus saat daftar dan pembaca novel mencapai ujung</string>
     <string name="setting_haptic_item_like">Bookmark &amp; ikuti</string>
-    <string name="setting_haptic_item_like_desc">Denyut tekan-lepas saat membookmark dan mengikuti</string>
+    <string name="setting_haptic_item_like_desc">Tekan dan lepas ala trackpad saat membookmark dan mengikuti, lebih lembut saat dibatalkan</string>
     <string name="setting_log_file_desc">Dapat memengaruhi performa\nFile log ada di %1$s</string>
     <string name="setting_log_file_no_file">Belum dibuat</string>
     <string name="setting_log_file_share">Bagikan file log</string>

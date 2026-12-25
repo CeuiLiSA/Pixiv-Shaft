@@ -187,7 +187,6 @@ ceui/pixiv/ui/user/UserIllustFeedFragment.kt
 ceui/pixiv/ui/watchlater/NovelWatchLaterFeed.kt
 ceui/pixiv/ui/watchlater/WatchLaterFeedFragment.kt
 ceui/pixiv/utils/AndroidUtils.kt
-ceui/pixiv/utils/LikeHaptic.kt
 ceui/pixiv/utils/ViewerStateMirror.kt
 ceui/pixiv/widget/BaseStripWidgetWorker.kt
 ceui/pixiv/widget/RecommendCardWidgetProvider.kt

@@ -3493,7 +3493,7 @@
     <string name="setting_haptic_item_scroll_edge">Край списка</string>
     <string name="setting_haptic_item_scroll_edge_desc">Лёгкий толчок при достижении начала или конца списка и читалки</string>
     <string name="setting_haptic_item_like">Закладки и подписки</string>
-    <string name="setting_haptic_item_like_desc">Импульс нажатия при добавлении в закладки и подписке</string>
+    <string name="setting_haptic_item_like_desc">Нажатие и отпускание в стиле трекпада для закладок и подписок, при отмене — мягче</string>
     <string name="setting_log_file_desc">Может повлиять на производительность\nФайл журнала: %1$s</string>
     <string name="setting_log_file_no_file">Ещё не создан</string>
     <string name="setting_log_file_share">Поделиться файлом журнала</string>
