@@ -17,7 +17,9 @@ import ceui.pixiv.api.Client
 import ceui.pixiv.chat.base.toUserMessage
 import ceui.pixiv.db.folder.FolderItemSnapshot
 import ceui.pixiv.db.folder.UserFolderRepository
+import ceui.pixiv.db.mirror.FOLLOWING_MAX_OFFSET
 import ceui.pixiv.db.mirror.MirrorContentType
+import ceui.pixiv.db.mirror.isBeyondFollowingOffsetCap
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.pixiv.pixivFeedSource
@@ -95,10 +97,16 @@ class FollowUserFeedFragment : UserFeedFragment() {
         val uid = userId
         val restrict = starType
         val jump = jumpViewModel
-        pixivFeedSource({
-            // offset 只作用于首屏；refresh 时重读 jump.startOffset，翻页照常走响应的 next_url
-            Client.appApi.getFollowingUsers(uid, restrict, jump.startOffset.takeIf { it > 0 })
-        }) { resp, _ -> resp.user_previews.toUserFeedItems() }
+        pixivFeedSource(
+            initialFetch = {
+                // offset 只作用于首屏；refresh 时重读 jump.startOffset，翻页照常走响应的 next_url
+                Client.appApi.getFollowingUsers(uid, restrict, jump.startOffset.takeIf { it > 0 })
+            },
+            // 越过服务端 offset 上限的下一页必定 400，到此为止，不留一个永远重试不成功的 footer
+            nextCursorOf = { resp ->
+                resp.next_url?.takeIf { it.isNotEmpty() && !isBeyondFollowingOffsetCap(it) }
+            },
+        ) { resp, _ -> resp.user_previews.toUserFeedItems() }
     }
 
     // 内嵌 FragmentCollection 的 pager（无底栏）时补底部手势条 inset；带 toolbar 独立页由
@@ -200,7 +208,8 @@ class FollowUserFeedFragment : UserFeedFragment() {
                 Common.showToast(getString(R.string.follow_user_jump_no_users))
                 return@launch
             }
-            showPagePicker(activity, (total + PAGE_SIZE - 1) / PAGE_SIZE)
+            val totalPages = (total + PAGE_SIZE - 1) / PAGE_SIZE
+            showPagePicker(activity, totalPages.coerceAtMost(FOLLOWING_MAX_OFFSET / PAGE_SIZE + 1))
         }
     }
 
