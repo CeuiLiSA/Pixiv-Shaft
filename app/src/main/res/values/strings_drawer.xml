@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自定义侧边栏（#1482）。「常用 / 恢复默认 / 上移 / 下移」复用已有文案。 -->
+<resources>
+    <string name="drawer_customize">自定义</string>
+    <string name="drawer_customize_title">自定义侧边栏</string>
+    <string name="drawer_customize_desc">隐藏不常用的入口、调整顺序，把常用功能固定到顶部</string>
+    <string name="drawer_customize_done">完成</string>
+    <string name="drawer_customize_hint">长按拖动排序，图钉固定到常用</string>
+    <string name="drawer_quick_empty">点入口右侧的图钉，把它固定到这里</string>
+    <string name="drawer_quick_full">最多固定 %d 个常用入口</string>
+    <string name="drawer_section_hidden">已隐藏</string>
+    <string name="drawer_hidden_empty">点减号隐藏不常用的入口，随时可以从这里恢复</string>
+    <string name="drawer_reset_message">常用入口、排序和显示项都会恢复为默认。</string>
+    <string name="drawer_cd_hide">隐藏「%s」</string>
+    <string name="drawer_cd_show">显示「%s」</string>
+    <string name="drawer_cd_pin">将「%s」固定到常用</string>
+    <string name="drawer_cd_unpin">从常用中移除「%s」</string>
+</resources>

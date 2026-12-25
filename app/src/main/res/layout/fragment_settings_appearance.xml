@@ -179,6 +179,13 @@
                 app:m3Desc="@string/use_account_avatar_as_drawer_icon_desc"
                 app:m3Accessory="toggle" />
             <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/drawer_customize"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/drawer_customize_title"
+                app:m3Desc="@string/drawer_customize_desc"
+                app:m3Accessory="arrow" />
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/drawer_negative_screen"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"

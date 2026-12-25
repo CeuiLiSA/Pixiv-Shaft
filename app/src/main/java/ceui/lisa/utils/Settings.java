@@ -582,6 +582,9 @@ public class Settings {
     /** 是否将首页左上角侧边栏按钮展示为当前账号头像。默认关闭。 */
     private boolean useAccountAvatarAsDrawerIcon = false;
 
+    /** 侧边栏自定义（#1482）：隐藏 / 固定 / 排序的 JSON，空串 = 默认。读写一律经 DrawerMenuStore。 */
+    private String drawerCustomization = "";
+
     /** 隐藏小组件上浮在封面之上的收藏按钮（#1013：挡画面） */
     private boolean widgetHideBookmarkButton = false;
     /** 隐藏小组件上浮在封面之上的刷新按钮（#1013：挡画面） */
@@ -1831,6 +1834,14 @@ public class Settings {
 
     public void setUseAccountAvatarAsDrawerIcon(boolean useAccountAvatarAsDrawerIcon) {
         this.useAccountAvatarAsDrawerIcon = useAccountAvatarAsDrawerIcon;
+    }
+
+    public String getDrawerCustomization() {
+        return drawerCustomization;
+    }
+
+    public void setDrawerCustomization(String drawerCustomization) {
+        this.drawerCustomization = drawerCustomization;
     }
 
     public boolean isWidgetHideBookmarkButton() {

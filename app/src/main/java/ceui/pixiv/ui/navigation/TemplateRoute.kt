@@ -206,6 +206,7 @@ enum class TemplateRoute(@JvmField val key: String) {
 
     /** Shaft 开发者 3D 互动工牌页。 */
     DEVELOPER_BADGE("开发者工牌"),
+    DRAWER_CUSTOMIZE("自定义侧边栏"),
     ;
 
     companion object {

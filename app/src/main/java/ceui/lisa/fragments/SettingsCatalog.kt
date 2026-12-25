@@ -127,6 +127,7 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, R.id.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide_desc, keywords = "底栏 底部导航 导航栏 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 bottom bar navigation hide on scroll"))
         add(Entry(APPEARANCE, R.id.top_bar_scroll_hide, R.string.top_bar_scroll_hide, R.string.top_bar_scroll_hide_desc, keywords = "顶栏 标题栏 工具栏 推荐页 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 top bar toolbar hide on scroll"))
         add(Entry(APPEARANCE, R.id.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon_desc, keywords = "头像 账号头像 侧边栏 抽屉 菜单 左上角 图标 avatar profile drawer menu icon sidebar"))
+        add(Entry(APPEARANCE, R.id.drawer_customize, R.string.drawer_customize_title, R.string.drawer_customize_desc, keywords = "侧边栏 侧栏 抽屉 菜单 自定义 增减 隐藏 显示 排序 顺序 常用 固定 精简 入口 customize sidebar drawer menu hide reorder pin"))
         add(Entry(APPEARANCE, R.id.recommend_page_order_rela, R.string.recommend_page_content, R.string.recommend_page_content_desc, keywords = "推荐作品 热门标签 推荐页 顺序 排序 插画 小说 recommend hot tags tab order"))
         add(Entry(APPEARANCE, R.id.main_view_r18, R.string.string_359, keywords = "r18 r页 主页 首页 涩图"))
         // 别名按整串子串匹配（同上），「平板双栏」「左右分屏」这类连写说法各铺一遍

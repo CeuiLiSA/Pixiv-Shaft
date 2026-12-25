@@ -706,6 +706,13 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Local.setSettings(Shaft.sSettings);
         });
 
+        // 自定义侧边栏（#1482）：与抽屉里长按 / 「自定义」进的是同一套编辑
+        baseBind.drawerCustomize.setOnClickListener(v -> {
+            Intent intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.DRAWER_CUSTOMIZE.key);
+            startActivity(intent);
+        });
+
         // 负一屏手势打开侧边栏
         baseBind.drawerNegativeScreen.setChecked(Shaft.sSettings.isDrawerNegativeScreenEnabled());
         baseBind.drawerNegativeScreen.setOnCheckedChangeListener((buttonView, isChecked) -> {

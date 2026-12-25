@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">カスタマイズ</string>
+    <string name="drawer_customize_title">サイドバーをカスタマイズ</string>
+    <string name="drawer_customize_desc">使わない項目を隠し、順番を変え、よく使う機能を上部に固定できます</string>
+    <string name="drawer_customize_done">完了</string>
+    <string name="drawer_customize_hint">長押しでドラッグして並べ替え、ピンでよく使う項目に固定</string>
+    <string name="drawer_quick_empty">項目の右にあるピンをタップすると、ここに固定されます</string>
+    <string name="drawer_quick_full">固定できるのは %d 件までです</string>
+    <string name="drawer_section_hidden">非表示</string>
+    <string name="drawer_hidden_empty">マイナスをタップすると項目を隠せます。ここからいつでも戻せます。</string>
+    <string name="drawer_reset_message">固定した項目、並び順、表示設定がデフォルトに戻ります。</string>
+    <string name="drawer_cd_hide">「%s」を隠す</string>
+    <string name="drawer_cd_show">「%s」を表示</string>
+    <string name="drawer_cd_pin">「%s」をよく使う項目に固定</string>
+    <string name="drawer_cd_unpin">「%s」をよく使う項目から外す</string>
+</resources>

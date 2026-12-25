@@ -703,6 +703,7 @@ object TemplateRouteFactory {
             TemplateRoute.PUBLISH_ILLUST -> PublishIllustFragment()
             TemplateRoute.DB_STALL_RECORDS -> ceui.pixiv.db.DbStallRecordsFragment()
             TemplateRoute.DEVELOPER_BADGE -> ceui.pixiv.ui.developer.DeveloperBadgeFragment()
+            TemplateRoute.DRAWER_CUSTOMIZE -> ceui.pixiv.ui.navigation.drawer.DrawerCustomizeFragment()
             TemplateRoute.SNAPSHOT_VIEW ->
                 ArtworkV3Fragment.newInstanceSnapshot(
                     intent.requireString(SnapshotManagerFragment.ARG_SNAPSHOT_ID),

@@ -17,15 +17,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
@@ -46,6 +42,7 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.viewpager.widget.ViewPager;
 
 import ceui.lisa.R;
@@ -68,7 +65,6 @@ import ceui.lisa.view.DrawerLayoutViewPager;
 import ceui.pixiv.analytics.Analytics;
 import ceui.pixiv.analytics.AnalyticsScreen;
 import ceui.pixiv.config.RemoteAppConfig;
-import ceui.pixiv.db.discovery.ProfileManager;
 import ceui.pixiv.push.InAppPushCenter;
 import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.shaftapi.Nana7miPlan;
@@ -77,6 +73,9 @@ import ceui.pixiv.ui.navigation.BottomBarAutoHide;
 import ceui.pixiv.ui.navigation.DrawerIconCatalog;
 import ceui.pixiv.ui.navigation.HomeShellHost;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.ui.navigation.drawer.DrawerGatesSource;
+import ceui.pixiv.ui.navigation.drawer.DrawerMenuViewModel;
+import ceui.pixiv.ui.navigation.drawer.HomeDrawerMenu;
 import ceui.pixiv.ui.translate.LocalMangaViewer;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 import ceui.pixiv.witstudio.dialog.WitDialogAction;
@@ -90,7 +89,6 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassTabBar;
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView;
 import android.util.TypedValue;
 
-import ceui.pixiv.utils.SystemBars;
 import com.bumptech.glide.Glide;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
@@ -103,16 +101,15 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Inject Analytics analytics;
     @Inject SessionManager sessionManager;
     @Inject RemoteAppConfig remoteAppConfig;
-    @Inject ProfileManager profileManager;
     @Inject ceui.pixiv.login.LoginInviteRedemptionManager loginInviteRedemptionManager;
     @Inject ceui.pixiv.community.CommunityCenter communityCenter;
     @Inject ceui.lisa.http.CfEdgeDiscovery cfEdgeDiscovery;
-    @Nullable private TextView drawerNotificationBadgeView = null;
-    private int communityUnreadCount = 0;
+    @Inject DrawerGatesSource drawerGates;
+    /** 抽屉菜单（条目、编辑态、展开动效），见 {@link HomeDrawerMenu}；initView 里建。 */
+    private HomeDrawerMenu drawerMenu;
 
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
     private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
-    private static final long DEVELOPER_UID = 31660292L; // meppoi
     private long mExitTime;
     private static final long EXIT_WINDOW_MS = 2000;
     private OnBackPressedCallback mainBackCallback;
@@ -137,22 +134,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
     /** 最近一次已持久化的底部导航位置；用于去重，避免同一位置反复写 MMKV。 */
     private int lastPersistedNavigationPosition = -1;
-
-    /**
-     * 上次建抽屉时的可变门控输入（见 {@link #buildDrawerMenu()}）；null = 还没建过。 onResume 每次都会请求重建，输入没变就跳过：
-     * 整组 removeAllViews + 二十多行 inflate 会在每次从详情页返回时白跑一遍。
-     */
-    @Nullable private String drawerMenuInputs = null;
-
-    /**
-     * 抽屉菜单是否已过「首帧之后」这道闸（见 {@link #buildDrawerMenu()}）。
-     *
-     * <p>整组 removeAllViews + 二十多行 inflate 冷启动实测 226ms，而抽屉在冷启动时是关着的、
-     * 用户根本看不到——没必要挤在首页首帧里。首帧前无论谁请求（initView 的首次调用、
-     * referralEnabledLive 注册时的立即回调、onResume、profileReady 广播）都先挡住，
-     * 等首帧画完由 {@code initView} 排的那一帧统一补建一次。
-     */
-    private boolean drawerMenuReady = false;
 
     /** {@link #leaveDrawerThen} 已排上、还没执行的那次出场;非 null 时再点抽屉条目一律忽略。 */
     private Runnable pendingDrawerLeave;
@@ -278,21 +259,19 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
     @Override
     protected void initView() {
-        baseBind.drawerLayout.setScrimColor(Color.TRANSPARENT);
+        baseBind.drawerLayout.setScrimColor(DrawerPredictiveBack.SCRIM_COLOR);
 
         setUpAutoHidingBottomBar();
 
-        // 抽屉整体 edge-to-edge:顶部补 status bar,底部补 nav bar(BaseActivity 开了 EdgeToEdge)
-        baseBind.drawerContent.setPaddingRelative(
-                baseBind.drawerContent.getPaddingStart(),
-                SystemBars.statusBarHeight() + dp(12),
-                baseBind.drawerContent.getPaddingEnd(),
-                SystemBars.navBarHeight() + dp(24));
+        drawerMenu = new HomeDrawerMenu(
+                this,
+                baseBind,
+                new ViewModelProvider(this).get(DrawerMenuViewModel.class),
+                this::openFromDrawer);
         // MD3 modal drawer:容器右缘 28dp 圆角(outline 来自 bg_drawer_sheet)
         baseBind.navView.setClipToOutline(true);
-        // 抽屉菜单整块（实测 226ms）排到首帧之后再建：抽屉是关着的，用户根本看不到，
-        // 没必要挤在首页首帧里。首帧 layout 后排一个动画帧才开闸（见 buildDrawerMenu 的门闩），
-        // 把 initView / referralEnabledLive / onResume / profileReady 四处请求统一收口到这一次。
+        // 抽屉条目排到首帧之后再铺（见 HomeDrawerMenu.start）：抽屉是关着的，用户根本看不到，
+        // 没必要挤在首页首帧里。
         baseBind.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(
                 new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                     @Override
@@ -313,19 +292,19 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         if (eventBus != null) {
             eventBus.observeDiscoveryProfileReady(this, () -> {
                 timber.log.Timber.tag("Discovery/Gate").d("received DiscoveryProfileReady event");
-                buildDrawerMenu();
+                drawerMenu.refresh();
             });
         }
         ceui.pixiv.ui.invite.LoginInviteSuccessDialog.bind(this, loginInviteRedemptionManager);
         ceui.pixiv.community.CommunityUnreadObserver.bind(
-                this, communityCenter, this::updateCommunityUnreadBadge);
+                this, communityCenter, drawerMenu::setUnreadCount);
 
         // 侧边栏账号区完全由会话驱动：observe 在 onStart 先回放当前账号完成首绑,
         // 之后登录/切号/编辑资料/前台静默同步的每次写回都会自动重绑,不再需要
         // 手动 initDrawerHeader() 首绑 + Dev.refreshUser 在 onResume 补刷那一套。
         sessionManager.getLoggedInAccount().observe(this, account -> {
             initDrawerHeader();
-            buildDrawerMenu();
+            drawerMenu.refresh();
             if (baseBind.navigationRail != null) {
                 baseBind.navigationRail.updateMenuAvatar();
             }
@@ -333,7 +312,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 订阅档位是冷启动异步拉回来的,落地时机比账号晚,所以单独观察一次;不然徽章要等
         // 下一次冷启动才出现,首装的人则永远看不到。
         remoteAppConfig.getNana7miPlanLive().observe(this, plan -> bindPlanBadge());
-        remoteAppConfig.getReferralEnabledLive().observe(this, enabled -> buildDrawerMenu());
+        remoteAppConfig.getReferralEnabledLive().observe(this, enabled -> drawerMenu.refresh());
         // 应用内推送(付费用户公告)也是这次冷启动配置捎回来的,同样异步落地。只弹一次、
         // 弹过就回执,去重和让路(评分框)都在 InAppPushCenter 里。
         remoteAppConfig
@@ -459,7 +438,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     public void handleOnBackStarted(@NonNull BackEventCompat backEvent) {
                         // 关掉自绘开关时不 start,tracking 保持 false,
                         // close() 自然落到 DrawerLayout 自带的关闭动画。
-                        if (isDrawerOpen() && Shaft.sSettings.isDrawerPredictiveBackEnabled()) {
+                        if (canPreviewDrawerClose()) {
                             // 本进程还没发生过任何导航 → 该 ROM 可能尚未 primed,这一场手势只会拿到
                             // progress 恒为 0 的 stub,跟手无从驱动。那就允许退化成固定比例的预测
                             // 返回预览;DrawerPredictiveBack 会先等一小段真实进度,等到了就照常跟手,
@@ -472,7 +451,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
                     @Override
                     public void handleOnBackProgressed(@NonNull BackEventCompat backEvent) {
-                        if (isDrawerOpen() && Shaft.sSettings.isDrawerPredictiveBackEnabled()) {
+                        if (canPreviewDrawerClose()) {
                             drawerPredictiveBack.onProgressed(backEvent.getProgress());
                         }
                     }
@@ -485,7 +464,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                     @Override
                     public void handleOnBackPressed() {
                         if (isDrawerOpen()) {
-                            drawerPredictiveBack.close();
+                            // 编辑中先退出编辑，再按一次才关抽屉
+                            if (!drawerMenu.exitEditing()) {
+                                drawerPredictiveBack.close();
+                            }
                         } else {
                             exit();
                         }
@@ -533,10 +515,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                             drawerThreshold.reset();
                         }
                         // 冷启动后逐帧队列要等首页刷新收尾才建抽屉菜单；用户抢在那之前拉抽屉，
-                        // 就地补建，别让他看到空抽屉。队列里那次再建会因输入没变被跳过。
-                        if (newState != DrawerLayout.STATE_IDLE && !drawerMenuReady) {
-                            drawerMenuReady = true;
-                            buildDrawerMenu();
+                        // 就地补建，别让他看到空抽屉。
+                        if (newState != DrawerLayout.STATE_IDLE) {
+                            drawerMenu.start();
                         }
                     }
                 });
@@ -628,6 +609,13 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
 
     private boolean isDrawerOpen() {
         return baseBind.drawerLayout.isDrawerOpen(GravityCompat.START);
+    }
+
+    /** 返回手势要不要播抽屉跟手滑出：编辑态的返回只是退出编辑，抽屉不该先滑走一截。 */
+    private boolean canPreviewDrawerClose() {
+        return isDrawerOpen()
+                && !drawerMenu.isEditing()
+                && Shaft.sSettings.isDrawerPredictiveBackEnabled();
     }
 
     /** 抽屉开着 || 不在「再按一次退出」的 2 秒窗口内 → 接管返回;否则交给系统播预测式回桌面。 */
@@ -1031,10 +1019,7 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         for (int i = 0; i < baseFragments.length; i++) {
             enqueueFirstFrameTask(() -> { lazyAdapter.releaseOneDeferredPage(FragmentLeft.class); });
         }
-        enqueueFirstFrameTask(() -> {
-            drawerMenuReady = true;
-            buildDrawerMenu();
-        });
+        enqueueFirstFrameTask(() -> drawerMenu.start());
     }
 
     @Override
@@ -1078,31 +1063,6 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 Common.showToast(getString(R.string.access_denied));
                 finish();
             }
-        }
-    }
-
-    /** 侧边栏一条入口:分发 id + 标题 + 可见性门控。图标由动作目录统一提供。 */
-    private static class DrawerEntry {
-        final int id;
-        final int titleRes;
-        final boolean visible;
-
-        /** 行右侧小胶囊角标文案(如「NEW」);null = 不显示。 */
-        final String badge;
-
-        DrawerEntry(int id, int titleRes, boolean visible, String badge) {
-            this.id = id;
-            this.titleRes = titleRes;
-            this.visible = visible;
-            this.badge = badge;
-        }
-
-        DrawerEntry(int id, int titleRes, boolean visible) {
-            this(id, titleRes, visible, null);
-        }
-
-        DrawerEntry(int id, int titleRes) {
-            this(id, titleRes, true);
         }
     }
 
@@ -1198,229 +1158,12 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         }));
     }
 
-    /**
-     * 重建侧边栏分组(MD3-E 分段样式,同设置页)。所有入口的可见性门控收口在这里: - 发现:画像完备(PROFILE_READY 广播 / onResume 时重建) -
-     * 试验性分区:github 渠道 release 保留(标签热度导出仅 debug);google play 渠道为合规起见整段隐藏。
-     * - 当前最热 / 站长推荐 / 操作记录 / 通知中心:服务端或官方 API 依赖,google flavor 不展示。
-     * 行按可见项重新生成,分段圆角(top/mid/bottom/single)永远贴合,不存在隐藏行破角问题。
-     */
-    private void buildDrawerMenu() {
-        // 首帧之后才真正建（见 drawerMenuReady）：抽屉是关着的，用户看不到，
-        // 没必要占冷启动首帧——实测这一段 226ms，是首帧之外最大的一块。
-        if (!drawerMenuReady) {
-            return;
-        }
-        boolean isDebugBuild = ceui.lisa.BuildConfig.DEBUG;
-        boolean isLite = ceui.lisa.BuildConfig.IS_LITE;
-        boolean experimentalAllowed = !(isLite && !isDebugBuild);
-
-        ceui.pixiv.db.discovery.UserProfile profile = profileManager.cached();
-        boolean discoveryReady = profile != null && profile.isReady();
-        boolean referralEnabled = remoteAppConfig.getReferralEnabled();
-        boolean feedbackEnabled = canMessageDeveloper();
-        // 其余门控（flavor / buildType）和行内容（文案、图标）在 Activity 生命周期内都不变，
-        // 语言、主题变化会重建 Activity 连同这个字段一起复位。
-        String inputs = discoveryReady + "|" + referralEnabled + "|" + feedbackEnabled;
-        if (inputs.equals(drawerMenuInputs)) {
-            return;
-        }
-        drawerMenuInputs = inputs;
-        android.util.Log.d("Discovery/Gate", "buildDrawerMenu, discoveryReady=" + discoveryReady);
-
-        LinearLayout sections = baseBind.drawerSections;
-        sections.removeAllViews();
-        drawerNotificationBadgeView = null;
-
-        // 「浏览与发现」独立小组已撤:发现内容(最新/热度标签/特辑/本月收藏/当前最热)已铺进
-        // 「发现」tab 的内容货架,「置顶标签」是用户自己钉的标签、并入「我的」;「发现」(算法流)
-        // 只作深链兜底、gate 后极少可见,挪进「试验性」分区。点击 handler 全部保留。
-        // 「个人主页」入口去掉——顶部账号整块点击即进自己主页,不再重复一行。
-        // 原生插画投稿入口（仅非 Lite 渠道开放）放在「我的」分组首位，取代此前移除的网页 upload.php 链接。
-        addDrawerSection(
-                sections,
-                R.string.drawer_section_mine,
-                new DrawerEntry[] {
-                    new DrawerEntry(
-                            R.id.nav_publish_illust,
-                            R.string.publish_illust_entry,
-                            !isLite,
-                            "NEW"),
-                    new DrawerEntry(R.id.illust_star, R.string.string_319),
-                    new DrawerEntry(R.id.novel_star, R.string.string_320),
-                    new DrawerEntry(R.id.watch_later, R.string.watch_later),
-                    new DrawerEntry(R.id.nav_artlists, R.string.artlist_mine_title, !isLite),
-                    new DrawerEntry(R.id.nav_folders, R.string.folders_title),
-                    new DrawerEntry(R.id.nav_pinned_tags, R.string.pinned_content),
-                    // 精华列:各处「收藏到精华」写进 feature_table 的本地列表快照。c3f08172 侧栏
-                    // 「发现」分组瘦身时被连带删掉,但它不属于搬进「发现」tab 的那批(最新/热度标签/
-                    // 特辑/本月收藏/当前最热),页面和 handler 一直都在——只是没入口,存了看不了。
-                    new DrawerEntry(R.id.nav_feature, R.string.string_248),
-                    new DrawerEntry(R.id.watchlist, R.string.watchlist),
-                    new DrawerEntry(R.id.novel_markers, R.string.core_string_novel_marker),
-                    new DrawerEntry(R.id.follow_user, R.string.string_321),
-                    new DrawerEntry(R.id.nav_fans, R.string.string_322),
-                    new DrawerEntry(
-                            R.id.nav_community_follows,
-                            R.string.community_follows_entry,
-                            !isLite),
-                });
-
-        // 「搜索按热度排序」分组:用量查询与领取体验卡的推介计划放在一起。
-        // 紧贴「我的」之后、「记录与管理」之前。渠道口径跟着借号功能本身走
-        // (google flavor 整个借号搜索都不出现),所以是 !isLite 而不是 experimentalAllowed:
-        // 后者在 Lite debug 下仍会放行,会给一个功能不存在的包留下查不到东西的入口。
-        if (!isLite) {
-            addDrawerSection(
-                    sections,
-                    R.string.drawer_section_usage,
-                    new DrawerEntry[] {
-                        new DrawerEntry(
-                                R.id.nav_nana7mi_usage, R.string.nana7mi_usage_title, true, "NEW"),
-                        new DrawerEntry(
-                                R.id.nav_login_invite, R.string.my_invite_title, true, "NEW"),
-                        // 开关来自 /v1/config;活动入口关闭时隐藏此行。
-                        new DrawerEntry(
-                                R.id.nav_referral_plan,
-                                R.string.referral_entry,
-                                referralEnabled,
-                                "NEW"),
-                    });
-        }
-
-        // 高频入口前置:浏览历史 排在「记录与管理」首位,设置 排在「其他」首位。
-        addDrawerSection(
-                sections,
-                R.string.drawer_section_records,
-                new DrawerEntry[] {
-                    new DrawerEntry(nav_slideshow, R.string.view_history),
-                    new DrawerEntry(nav_gallery, R.string.download_manager),
-                    new DrawerEntry(R.id.nav_snapshot, R.string.snapshot_manager_title),
-                    new DrawerEntry(
-                            R.id.nav_notifications,
-                            R.string.notifications_and_info,
-                            experimentalAllowed),
-                    new DrawerEntry(R.id.muted_list, R.string.muted_history),
-                    new DrawerEntry(R.id.nav_event_history, R.string.event_history, !isLite),
-                });
-
-        addDrawerSection(
-                sections,
-                R.string.the_others,
-                new DrawerEntry[] {
-                    new DrawerEntry(R.id.nav_manage, R.string.app_settings),
-                    new DrawerEntry(R.id.nav_qr_login, R.string.qr_login_entry),
-                    new DrawerEntry(R.id.nav_ai_upscale, R.string.string_ai_upscale_standalone),
-                    new DrawerEntry(
-                            R.id.nav_local_manga_translate, R.string.local_manga_translate_entry),
-                    new DrawerEntry(R.id.nav_reverse, R.string.search_image_origin),
-                    new DrawerEntry(R.id.nav_share, R.string.about_app),
-                });
-
-        addDrawerSection(
-                sections,
-                R.string.experimental_section,
-                new DrawerEntry[] {
-                    new DrawerEntry(
-                            R.id.nav_discovery,
-                            R.string.string_discovery,
-                            experimentalAllowed && discoveryReady),
-                    new DrawerEntry(
-                            R.id.nav_local_novel, R.string.local_novel_entry, experimentalAllowed),
-                    new DrawerEntry(
-                            R.id.nav_network_test,
-                            R.string.nav_network_test_entry,
-                            experimentalAllowed),
-                    new DrawerEntry(
-                            R.id.nav_liquid_glass_debug,
-                            R.string.nav_liquid_glass_debug,
-                            isDebugBuild,
-                            "DEBUG"),
-                });
-
-        addDrawerSection(
-                sections,
-                R.string.drawer_section_contact_developer,
-                new DrawerEntry[] {
-                    new DrawerEntry(
-                            R.id.nav_developer_feedback,
-                            R.string.drawer_developer_feedback,
-                            feedbackEnabled),
-                });
-    }
-
-    private boolean canMessageDeveloper() {
-        // 与个人主页的私聊入口保持一致，单聊协议不允许向自己发消息。
-        long uid = sessionManager.getLoggedInUid();
-        return !ceui.lisa.BuildConfig.IS_LITE
-                && sessionManager.isLoggedIn()
-                && uid > 0L
-                && uid != DEVELOPER_UID;
-    }
-
-    /** 生成一个分组(MD3 drawer section):分割线 + 小节标题 + 透明底胶囊行。 全组不可见则整组(含分割线/标题)不出现。 */
-    private void addDrawerSection(LinearLayout parent, int titleRes, DrawerEntry[] entries) {
-        java.util.List<DrawerEntry> visible = new java.util.ArrayList<>();
-        for (DrawerEntry entry : entries) {
-            if (entry.visible) {
-                visible.add(entry);
-            }
-        }
-        if (visible.isEmpty()) {
-            return;
-        }
-        LayoutInflater inflater = LayoutInflater.from(this);
-        if (parent.getChildCount() > 0) {
-            parent.addView(inflater.inflate(R.layout.item_drawer_divider, parent, false));
-        }
-        TextView header = (TextView) inflater.inflate(R.layout.item_drawer_section, parent, false);
-        header.setText(titleRes);
-        parent.addView(header);
-        for (DrawerEntry entry : visible) {
-            View row = inflater.inflate(R.layout.item_drawer_row, parent, false);
-            ((ImageView) row.findViewById(R.id.drawer_row_icon))
-                    .setImageResource(DrawerIconCatalog.iconFor(entry.id));
-            TextView title = row.findViewById(R.id.drawer_row_title);
-            title.setText(entry.titleRes);
-            if (entry.id == R.id.nav_developer_feedback) {
-                title.setMaxLines(Integer.MAX_VALUE);
-            }
-            TextView badge = row.findViewById(R.id.drawer_row_badge);
-            if (entry.id == R.id.nav_notifications) {
-                drawerNotificationBadgeView = badge;
-                applyNotificationBadge(badge, communityUnreadCount);
-            } else if (entry.badge != null) {
-                badge.setText(entry.badge);
-                badge.setVisibility(View.VISIBLE);
-            }
-            row.setOnClickListener(
-                    v -> {
-                        // [实验] 武装点放在这里而不是 handleDrawerAction 里:那个方法还与
-                        // MeFragment / FragmentCenter 共用,只有这里是真正的"从侧边栏进入"。
-                        PredictiveBackSuppressor.armDrawerLaunch();
-                        leaveDrawerThen(() -> handleDrawerAction(entry.id));
-                    });
-            parent.addView(row);
-        }
-    }
-
-    private void updateCommunityUnreadBadge(int unreadCount) {
-        communityUnreadCount = Math.max(0, unreadCount);
-        if (drawerNotificationBadgeView != null) {
-            applyNotificationBadge(drawerNotificationBadgeView, communityUnreadCount);
-        }
-    }
-
-    private void applyNotificationBadge(@NonNull TextView badge, int unreadCount) {
-        if (unreadCount <= 0) {
-            badge.setVisibility(View.GONE);
-            return;
-        }
-        badge.setText(unreadCount > 99 ? "99+" : String.valueOf(unreadCount));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(dp(99));
-        bg.setColor(ceui.pixiv.community.CommunityUnreadObserver.BADGE_RED_COLOR);
-        badge.setBackground(bg);
-        badge.setVisibility(View.VISIBLE);
+    /** 抽屉里点了某个入口。 */
+    private void openFromDrawer(int actionId) {
+        // [实验] 武装点放在这里而不是 handleDrawerAction 里:那个方法还与
+        // MeFragment / FragmentCenter 共用,只有这里是真正的"从侧边栏进入"。
+        PredictiveBackSuppressor.armDrawerLaunch();
+        leaveDrawerThen(() -> handleDrawerAction(actionId));
     }
 
     private int dp(int value) {
@@ -1580,10 +1323,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 intent.putExtra(Params.TITLE, getString(R.string.fanbox_entry));
                 intent.putExtra(Params.PREFER_PRESERVE, true);
             }
-        } else if (id == R.id.nav_developer_feedback && canMessageDeveloper()) {
+        } else if (id == R.id.nav_developer_feedback && drawerGates.canMessageDeveloper()) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT.key);
-            intent.putExtra(TemplateActivity.EXTRA_CHAT_PEER_UID, DEVELOPER_UID);
+            intent.putExtra(TemplateActivity.EXTRA_CHAT_PEER_UID, DrawerGatesSource.DEVELOPER_UID);
         } else if (id == R.id.nav_chat_room) {
             intent = new Intent(mContext, TemplateActivity.class);
             intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT.key);
@@ -1802,8 +1545,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         // 回到前台时静默拉一次自己的资料(去抖 + 失败静默),在站外换头像后也能自动更新;
         // 侧边栏账号区由 loggedInAccount 观察者负责重绑。
         SessionManager.INSTANCE.syncLoggedInProfileIfNeeded();
-        // 发现入口(画像)可能在别的页面变化,回来时重建抽屉
-        buildDrawerMenu();
+        // 发现入口(画像)、侧边栏自定义都可能在别的页面变化,回来时重算抽屉
+        drawerMenu.refresh();
         // 「平板适配排版」可能刚在设置里切过，按当前开关重选底栏 / 侧栏(没变时是 no-op)
         applyNavigationMode(getResources().getConfiguration());
         ceui.pixiv.community.CommunityUnreadObserver.refreshNow(this, communityCenter);

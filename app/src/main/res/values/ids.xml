@@ -33,7 +33,7 @@
     <item type="id" name="action_3"/>
     <item type="id" name="action_4"/>
     <item type="id" name="action_5"/>
-    <!-- 侧边栏入口(MainActivity.buildDrawerMenu / MeFragment 共用的分发 id) -->
+    <!-- 侧边栏入口(DrawerEntry / MeFragment 共用的分发 id) -->
     <item type="id" name="nav_discovery"/>
     <item type="id" name="nav_prime_tags"/>
     <item type="id" name="nav_pinned_tags"/>

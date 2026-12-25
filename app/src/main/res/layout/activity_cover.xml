@@ -75,167 +75,213 @@
 
     </LinearLayout>
 
-    <!-- 侧边栏：MD3 modal navigation drawer（替代 NavigationView+menu）。
-         容器右缘 28dp 圆角（代码里 setClipToOutline），条目为透明底胶囊行，
-         分组行按可见性在 MainActivity.buildDrawerMenu 里动态生成；
-         顶部 status bar / 底部 nav bar padding 运行时用 BarUtils 补。 -->
+    <!-- 侧边栏（#1482）：头部固定，账号卡与编辑栏叠在同一格里互换；下面是可自定义的入口列表。
+         外观、安全区与编辑态由 HomeDrawerMenu 负责，条目见 DrawerCatalog。
+         DrawerLayout 会给抽屉留出至少 64dp 的主页，窄屏上宽度自动收窄。 -->
     <LinearLayout
         android:id="@+id/nav_view"
-        android:layout_width="304dp"
+        android:layout_width="336dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@drawable/bg_drawer_sheet"
         android:clickable="true"
         android:orientation="vertical">
 
-        <ScrollView
+        <FrameLayout
+            android:id="@+id/drawer_header_host"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:overScrollMode="never"
-            android:scrollbars="none">
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp">
 
-            <LinearLayout
-                android:id="@+id/drawer_content"
+            <!-- 账号区：整块点开自己主页；头像长按沿用 R-18 临时过滤开关 -->
+            <RelativeLayout
+                android:id="@+id/drawer_header"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
+                android:clickable="true"
+                android:padding="12dp">
 
-                <!-- 账号区：整块点开自己主页；头像长按沿用 R-18 临时过滤开关 -->
-                <RelativeLayout
-                    android:id="@+id/drawer_header"
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/user_head"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_centerVertical="true"
+                    android:contentDescription="@string/nav_header_desc"
+                    android:src="@drawable/no_profile"
+                    app:strokeColor="?attr/colorPrimary"
+                    app:strokeWidth="1.5dp"
+                    android:scaleType="centerCrop"
+                    android:padding="0.75dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
+
+                <!--
+                    文字区右边界压在切换按钮的盒子里（marginEnd 8 → 2），换 6dp 给邮箱。
+                    按钮盒 40dp 而图标只有 24dp，左右各 8dp 是空气，文字推进 6dp 后与图标
+                    之间仍有 10dp 视觉间隔；不推这一下，12sp Montserrat 下 19 个字符的
+                    邮箱要 141.3dp，而原来只有 138dp —— 差 3.3dp，正好够丢最后一个字符
+                    再补一个省略号，看着像「省了但没完全省」。
+                -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_drawer_item_pill"
-                    android:clickable="true"
-                    android:paddingStart="16dp"
-                    android:paddingTop="14dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
-
-                    <com.google.android.material.imageview.ShapeableImageView
-                        android:id="@+id/user_head"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
-                        android:layout_centerVertical="true"
-                        android:contentDescription="@string/nav_header_desc"
-                        android:src="@drawable/no_profile"
-                        app:strokeColor="?attr/colorPrimary"
-                        app:strokeWidth="1.5dp"
-                        android:scaleType="centerCrop"
-                        android:padding="0.75dp"
-                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
+                    android:layout_centerVertical="true"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_toStartOf="@+id/drawer_switch_account"
+                    android:layout_toEndOf="@id/user_head"
+                    android:orientation="vertical">
 
                     <!--
-                        文字区右边界压在切换按钮的盒子里（marginEnd 8 → 2），换 6dp 给邮箱。
-                        按钮盒 40dp 而图标只有 24dp，左右各 8dp 是空气，文字推进 6dp 后与图标
-                        之间仍有 10dp 视觉间隔；不推这一下，12sp Montserrat 下 19 个字符的
-                        邮箱要 141.3dp，而原来只有 138dp —— 差 3.3dp，正好够丢最后一个字符
-                        再补一个省略号，看着像「省了但没完全省」。
+                        用户名 + 订阅徽章同排。名字用 0dp+weight 而不是 wrap_content：
+                        长名字要让给徽章收缩，而不是把徽章挤出可视区 —— 徽章才是这行
+                        新增的信息，名字截断了还有头像和邮箱在旁边认人。
                     -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_centerVertical="true"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginEnd="2dp"
-                        android:layout_toStartOf="@+id/drawer_switch_account"
-                        android:layout_toEndOf="@id/user_head"
-                        android:orientation="vertical">
-
-                        <!--
-                            用户名 + 订阅徽章同排。名字用 0dp+weight 而不是 wrap_content：
-                            长名字要让给徽章收缩，而不是把徽章挤出可视区 —— 徽章才是这行
-                            新增的信息，名字截断了还有头像和邮箱在旁边认人。
-                        -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/user_name"
-                                style="@style/textMontserratSemiBold"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:textColor="@color/v3_text_1"
-                                android:textSize="19sp"
-                                android:textStyle="bold" />
-
-                            <!--
-                                订阅档位。免费/未登录/拉不到配置一律 gone —— 没订阅的人
-                                侧边栏应该和以前一模一样，不该多出一块空白或一个「免费」。
-                                描边药丸复用 badge_current，它吃 ?attr/colorPrimary，
-                                十档预设主题和自定义 HEX 都自动跟随。
-                            -->
-                            <TextView
-                                android:id="@+id/user_plan_badge"
-                                style="@style/textMontserratBold"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:background="@drawable/badge_current"
-                                android:paddingStart="7dp"
-                                android:paddingTop="1dp"
-                                android:paddingEnd="7dp"
-                                android:paddingBottom="2dp"
-                                android:textColor="?attr/colorPrimary"
-                                android:textSize="10sp"
-                                android:visibility="gone"
-                                tools:text="MAX"
-                                tools:visibility="visible" />
-                        </LinearLayout>
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/user_email"
-                            style="@style/textMontserratMedium"
-                            android:layout_width="match_parent"
+                            android:id="@+id/user_name"
+                            style="@style/textMontserratSemiBold"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
+                            android:layout_weight="1"
                             android:ellipsize="end"
                             android:maxLines="1"
-                            android:text="@string/nav_header_subtitle"
-                            android:textColor="@color/v3_text_2"
-                            android:textSize="12sp" />
+                            android:textColor="@color/v3_text_1"
+                            android:textSize="19sp"
+                            android:textStyle="bold" />
 
+                        <!--
+                            订阅档位。免费/未登录/拉不到配置一律 gone —— 没订阅的人
+                            侧边栏应该和以前一模一样，不该多出一块空白或一个「免费」。
+                            描边药丸复用 badge_current，它吃 ?attr/colorPrimary，
+                            十档预设主题和自定义 HEX 都自动跟随。
+                        -->
+                        <TextView
+                            android:id="@+id/user_plan_badge"
+                            style="@style/textMontserratBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/badge_current"
+                            android:paddingStart="7dp"
+                            android:paddingTop="1dp"
+                            android:paddingEnd="7dp"
+                            android:paddingBottom="2dp"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="10sp"
+                            android:visibility="gone"
+                            tools:text="MAX"
+                            tools:visibility="visible" />
                     </LinearLayout>
 
-                    <!--
-                        账号切换快捷入口。以前这里是个纯装饰的「>」，只是提示整块可点；
-                        换成真按钮直达账号管理页，点它不再经过 drawer_header 的主页跳转。
-                        图标复用账号操作面板「切换到这个账号」的 swap_horiz，颜色跟抽屉
-                        其他行图标一样走 v3_text_2，不抢主题色。
-                    -->
-                    <ImageButton
-                        android:id="@+id/drawer_switch_account"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_alignParentEnd="true"
-                        android:layout_centerVertical="true"
-                        android:layout_marginEnd="-8dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/drawer_switch_account"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_v3_swap_account_24"
-                        app:tint="@color/v3_text_2" />
+                    <TextView
+                        android:id="@+id/user_email"
+                        style="@style/textMontserratMedium"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/nav_header_subtitle"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="12sp" />
 
-                </RelativeLayout>
+                </LinearLayout>
+
+                <!--
+                    账号切换快捷入口。以前这里是个纯装饰的「>」，只是提示整块可点；
+                    换成真按钮直达账号管理页，点它不再经过 drawer_header 的主页跳转。
+                    图标复用账号操作面板「切换到这个账号」的 swap_horiz，颜色跟抽屉
+                    其他行图标一样走 v3_text_2，不抢主题色。
+                -->
+                <ImageButton
+                    android:id="@+id/drawer_switch_account"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_alignParentEnd="true"
+                    android:layout_centerVertical="true"
+                    android:layout_marginEnd="-8dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/drawer_switch_account"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_v3_swap_account_24"
+                    app:tint="@color/v3_text_2" />
+
+            </RelativeLayout>
+
+            <!-- 编辑栏：不可见时仍占位，取两者较高的一个，切换时下面的列表不跳。 -->
+            <LinearLayout
+                android:id="@+id/drawer_edit_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:visibility="invisible">
 
                 <LinearLayout
-                    android:id="@+id/drawer_sections"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
+                    <TextView
+                        android:id="@+id/drawer_edit_title"
+                        style="@style/textMontserratBold"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/drawer_customize_title"
+                        android:textColor="@color/v3_text_1"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/drawer_customize_hint"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/drawer_edit_done"
+                    style="@style/textMontserratSemiBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="64dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="20dp"
+                    android:text="@string/drawer_customize_done"
+                    android:textSize="14sp" />
             </LinearLayout>
 
-        </ScrollView>
+        </FrameLayout>
+
+        <View
+            android:id="@+id/drawer_header_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:background="@color/v3_border_2"
+            android:visibility="invisible" />
+
+        <ceui.pixiv.ui.navigation.drawer.DrawerMenuListView
+            android:id="@+id/drawer_menu"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingHorizontal="12dp"
+            android:paddingBottom="24dp" />
 
     </LinearLayout>
 
