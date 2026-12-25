@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.chromium.net.CronetEngine
@@ -71,6 +72,7 @@ internal class CronetEdgeRouter(
     val isImageLoadingRouter: Boolean = false,
     private val imageProtocolEngineFactory: ((String, File?, CronetAlpnMode) -> CronetEngine)? = null,
     private val imageRecordProvider: () -> CfDiscoveredEdges = { CfDiscoveredEdges.load() },
+    private val onRestrictedEdgeEvicted: (String) -> Unit = {},
 ) {
     private val imageRouter = lazy { imageRouterFactory?.invoke() }
 
@@ -99,6 +101,7 @@ internal class CronetEdgeRouter(
     interface PreferredIpStore {
         fun load(): String?
         fun save(ip: String)
+        fun clearIfMatches(ip: String) = Unit
     }
 
     interface StorageAllocator {
@@ -113,16 +116,19 @@ internal class CronetEdgeRouter(
         val elapsedMs: Long,
         val error: String? = null,
         val traceResponseHeaders: String? = null,
+        val reachedOrigin: Boolean = false,
+        val edgeIpRestricted: Boolean = false,
     ) {
         /**
          * 分级评分，数值越小越优：
          * - 1: HTTP 200 且协商为 QUIC/HTTP3（目标直连路径全通）
          * - 2: HTTP 200（其他协议，如代理/无阻断环境下的 H2/H1.1）
-         * - 3: 非 200 但拿到有效 HTTP 响应（如 403/429，说明边缘节点传输层可达）
-         * - null: 传输失败，不可用
+         * - 3: 非 200 但拿到有效 HTTP 响应（如 403/429，说明边缘节点传输层可达；排除 CF Error 1034 受限节点）
+         * - null: 传输失败或边缘受限（Error 1034），不可用
          */
         val tier: Int?
             get() = when {
+                edgeIpRestricted -> null
                 httpCode == 200 && isQuicProtocol(protocol) -> 1
                 httpCode == 200 -> 2
                 httpCode != null && httpCode in 201..499 -> 3
@@ -223,6 +229,7 @@ internal class CronetEdgeRouter(
 
     private val lock = Any()
     private val imageEngines = LinkedHashMap<Pair<String, CronetAlpnMode>, ManagedEngine>(6, 0.75f, true)
+    private val restrictedEdgeIps = ConcurrentHashMap.newKeySet<String>()
     private val busyHandles = AtomicInteger()
     private val echEngineRotatePending = AtomicBoolean(false)
 
@@ -246,12 +253,17 @@ internal class CronetEdgeRouter(
     }
 
     private fun resolveFallbackEdgeIp(): String {
-        discoveredIpProvider()?.let { return it }
+        val discovered = runCatching { discoveredIpProvider() }.getOrNull()
+        if (discovered != null && isValidPublicIpv4(discovered) && discovered !in restrictedEdgeIps) {
+            return discovered
+        }
         val persisted = runCatching { preferredIpStore.load() }.getOrNull()
-        if (persisted != null && isValidPublicIpv4(persisted)) {
+        if (persisted != null && isValidPublicIpv4(persisted) && persisted !in restrictedEdgeIps) {
             return persisted
         }
-        return defaultCandidates.firstOrNull { isValidIpv4Syntax(it) } ?: CronetInterceptor.CF_IP_PRIMARY
+        return defaultCandidates.firstOrNull { isValidIpv4Syntax(it) && it !in restrictedEdgeIps }
+            ?: defaultCandidates.firstOrNull { isValidIpv4Syntax(it) }
+            ?: CronetInterceptor.CF_IP_PRIMARY
     }
 
     fun isUnavailable(): Boolean = engineUnavailable
@@ -266,8 +278,9 @@ internal class CronetEdgeRouter(
 
     fun getActiveEdgeIp(): String = activeEdgeIp
 
-    /** 网络切换（如 Wi-Fi ↔ 蜂窝）后清空冷却期，允许新网络下立刻探活。 */
+    /** 网络切换（如 Wi-Fi ↔ 蜂窝）后清空冷却期与受限边缘黑名单，允许新网络下立刻探活。 */
     fun onNetworkChanged() {
+        restrictedEdgeIps.clear()
         synchronized(lock) {
             consecutiveFailures = 0
             lastAllFailedAtMs = Long.MIN_VALUE
@@ -417,7 +430,8 @@ internal class CronetEdgeRouter(
         if (!isImageLoadingRouter || CfPreferredEdgeStore.DefaultBackend.loadConfigured().isNotBlank()) return null
         val record = imageRecordProvider()
         if (record.imageIp != activeEdgeIp || record.imageAlternates.isEmpty()) return null
-        val ips = record.activeImageIps
+        val ips = record.activeImageIps.filterNot { it in restrictedEdgeIps }
+        if (ips.isEmpty()) return null
         val selected = imageEdgeForUrl(imageUrl, ips)
         val target = if (avoidCooledImageEdges && imageHeaderBackoff.isCooling(selected)) {
             ips.firstOrNull { !imageHeaderBackoff.isCooling(it) } ?: selected
@@ -434,7 +448,9 @@ internal class CronetEdgeRouter(
         if (!allowsImageHeaderFailover()) return null
         val record = imageRecordProvider()
         if (record.imageIp != activeEdgeIp) return null
-        return record.activeImageIps.firstOrNull { it != currentIp && !imageHeaderBackoff.isCooling(it) }
+        return record.activeImageIps.firstOrNull {
+            it != currentIp && it !in restrictedEdgeIps && !imageHeaderBackoff.isCooling(it)
+        }
     }
 
     fun onImageHeaderTimeout(ip: String) {
@@ -458,7 +474,7 @@ internal class CronetEdgeRouter(
             return null
         }
         val record = CfDiscoveredEdges.load()
-        val candidates = record.recoveryImageIps(currentIp)
+        val candidates = record.recoveryImageIps(currentIp).filterNot { it in restrictedEdgeIps }
         if (candidates.isEmpty()) {
             Timber.tag("PixivImageRanges").i(
                 "original edge jump unavailable reason=no-candidate current=%s recorded=%s",
@@ -633,6 +649,99 @@ internal class CronetEdgeRouter(
             echEngineRotatePending.set(false)
             Timber.tag(TAG).w(t, "Failed to schedule CronetEngine rotation after ECH config update")
         }
+    }
+
+    /**
+     * 收到 Cloudflare Error 1034（Edge IP Restricted）时立即淘汰该边缘 IP：
+     * 1. 加入当前网络受限黑名单，避免后续探活或回退再次选回；
+     * 2. 清除已持久化的自动发现/优选缓存记录，避免被 3 小时有效期钉死；
+     * 3. 退役对应缓存引擎并立即切离到健康边缘节点（不等待连续失败阈值或切换冷却期）。
+     */
+    @JvmOverloads
+    fun onEdgeIpRestricted(
+        restrictedIp: String,
+        cancelCheck: () -> Boolean = { false },
+    ): FailoverOutcome {
+        if (engineUnavailable || failureThreshold == Int.MAX_VALUE) {
+            return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+        }
+        val userLocked = runCatching { userPreferredIpProvider() }.getOrNull()
+        if (userLocked != null && userLocked == restrictedIp) {
+            return FailoverOutcome(shouldRetryIdempotent = false, activeIp = activeEdgeIp)
+        }
+
+        restrictedEdgeIps.add(restrictedIp)
+        runCatching { onRestrictedEdgeEvicted(restrictedIp) }
+        runCatching { preferredIpStore.clearIfMatches(restrictedIp) }
+
+        val joinFuture: CompletableFuture<ProbeOutcome>?
+        val isLeader: Boolean
+        synchronized(lock) {
+            val iterator = imageEngines.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key.first == restrictedIp) {
+                    entry.value.retire()
+                    iterator.remove()
+                }
+            }
+            if (activeEdgeIp != restrictedIp) {
+                return FailoverOutcome(shouldRetryIdempotent = true, activeIp = activeEdgeIp)
+            }
+            val existing = inFlightProbe
+            if (existing != null) {
+                joinFuture = existing
+                isLeader = false
+            } else {
+                val future = CompletableFuture<ProbeOutcome>()
+                inFlightProbe = future
+                joinFuture = future
+                isLeader = true
+            }
+        }
+
+        val outcome = if (isLeader) {
+            executeProbeAsLeader(joinFuture!!, restrictedIp, force = true, cancelCheck = cancelCheck)
+        } else {
+            awaitProbeFuture(joinFuture!!, cancelCheck)
+        }
+
+        // 若探活未选出新节点（瞬时抖动或当前请求中途被取消），仍必须立刻脱离已确认 1034 的边缘 IP：
+        // 未取消时同步切至兜底引擎以便本请求直接重试；已取消时 O(1) 退役坏引擎并重置活跃 IP，
+        // 避免后续新请求再次撞上同一个 1034 节点。
+        if (activeEdgeIp == restrictedIp) {
+            synchronized(lock) {
+                if (activeEdgeIp == restrictedIp) {
+                    val fallback = defaultCandidates.firstOrNull {
+                        isValidPublicIpv4(it) && it !in restrictedEdgeIps
+                    }
+                    if (fallback != null) {
+                        if (cancelCheck()) {
+                            activeEngine?.retire()
+                            activeEngine = null
+                            activeEdgeIp = fallback
+                        } else {
+                            switchActiveEngineLocked(fallback, persist = false)
+                        }
+                    }
+                }
+            }
+        }
+
+        val currentIp = activeEdgeIp
+        val switchedAway = currentIp != restrictedIp
+        Timber.tag(TAG).w(
+            "Evicted CF Error 1034 edge %s -> %s (switched=%s, image=%s)",
+            restrictedIp,
+            currentIp,
+            switchedAway,
+            isImageLoadingRouter,
+        )
+        return FailoverOutcome(
+            shouldRetryIdempotent = switchedAway,
+            activeIp = currentIp,
+            probeOutcome = outcome,
+        )
     }
 
     /**
@@ -924,7 +1033,8 @@ internal class CronetEdgeRouter(
             val initialCandidates = collectInitialCandidates(failedIp)
             val allAttempts = mutableListOf<ProbeAttempt>()
             allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
-            var best = pickBestAttempt(allAttempts)
+            allAttempts.filter { it.edgeIpRestricted }.forEach { restrictedEdgeIps.add(it.ip) }
+            var best = pickBestAttempt(allAttempts.filterNot { it.ip in restrictedEdgeIps })
             var echEngineRotateNeeded = false
             if (best == null && echCoordinator != null && echCoordinator.isQuicEchActive() && !cancelCheck()) {
                 val echRefresh = echCoordinator.refreshEchConfig(failedIp, force = false, cancelCheck = cancelCheck)
@@ -932,8 +1042,9 @@ internal class CronetEdgeRouter(
                     echEngineRotateNeeded = true
                 }
                 if ((echRefresh.configUpdated || echRefresh.fallbackPlainQuic) && !cancelCheck()) {
-                    allAttempts.addAll(runParallelProbe(initialCandidates, cancelCheck))
-                    best = pickBestAttempt(allAttempts)
+                    allAttempts.addAll(runParallelProbe(initialCandidates.filterNot { it in restrictedEdgeIps }, cancelCheck))
+                    allAttempts.filter { it.edgeIpRestricted }.forEach { restrictedEdgeIps.add(it.ip) }
+                    best = pickBestAttempt(allAttempts.filterNot { it.ip in restrictedEdgeIps })
                 }
             }
 
@@ -944,23 +1055,24 @@ internal class CronetEdgeRouter(
                 }.getOrDefault(emptyList())
                 val triedSet = initialCandidates.toHashSet()
                 val extraCandidates = buildCandidateList(
-                    dohIps = liveDohIps.filterNot { it in triedSet },
+                    dohIps = liveDohIps.filterNot { it in triedSet || it in restrictedEdgeIps },
                     defaultIps = emptyList(),
                     deprioritizedIp = failedIp,
-                )
+                ).filterNot { it in restrictedEdgeIps }
                 if (extraCandidates.isNotEmpty() && !cancelCheck()) {
                     allAttempts.addAll(runParallelProbe(extraCandidates, cancelCheck))
-                    best = pickBestAttempt(allAttempts)
+                    allAttempts.filter { it.edgeIpRestricted }.forEach { restrictedEdgeIps.add(it.ip) }
+                    best = pickBestAttempt(allAttempts.filterNot { it.ip in restrictedEdgeIps })
                 }
             }
 
             val attempts = allAttempts.toList()
             val now = clockMs()
-            if (best != null) {
+            if (best != null && best.ip !in restrictedEdgeIps) {
                 val switched: Boolean
                 val installed: Boolean
                 synchronized(lock) {
-                    if (inFlightProbe !== future || future.isCancelled) {
+                    if (inFlightProbe !== future || future.isCancelled || best.ip in restrictedEdgeIps) {
                         return ProbeOutcome(failedIp, null, false, null, attempts)
                     }
                     val targetChanged = best.ip != activeEdgeIp
@@ -1049,7 +1161,7 @@ internal class CronetEdgeRouter(
             dohIps = cachedDohIps,
             defaultIps = defaultCandidates,
             deprioritizedIp = deprioritizedIp,
-        )
+        ).filterNot { it in restrictedEdgeIps }
     }
 
     private fun runParallelProbe(
@@ -1184,7 +1296,6 @@ internal class CronetEdgeRouter(
                 "172.64.146.116",
                 "104.16.100.1",
                 "104.18.0.1",
-                "162.159.0.1",
                 "188.114.96.1",
             ),
         )
@@ -1448,10 +1559,16 @@ internal class CronetEdgeRouter(
                         Params.IMAGE_REFERER,
                     )
                     val code = attempt.httpCode
-                    return if (code != null && code !in 200..299) {
-                        attempt.copy(httpCode = null, error = "Image probe HTTP $code")
-                    } else {
-                        attempt
+                    return when {
+                        attempt.edgeIpRestricted -> attempt.copy(
+                            httpCode = null,
+                            error = "Image probe CF Error 1034 (edge IP restricted)",
+                        )
+                        code != null && code !in 200..299 -> attempt.copy(
+                            httpCode = null,
+                            error = "Image probe HTTP $code",
+                        )
+                        else -> attempt
                     }
                 }
             }
@@ -1474,6 +1591,13 @@ internal class CronetEdgeRouter(
                     { ip, dir, mode -> buildCronetEngine(appContext, ip, dir, mode) }
                 } else {
                     null
+                },
+                onRestrictedEdgeEvicted = { ip ->
+                    if (image) {
+                        CfDiscoveredEdges.removeImageIp(ip)
+                    } else {
+                        CfDiscoveredEdges.removeApiIp(ip)
+                    }
                 },
             )
         }
@@ -1541,6 +1665,14 @@ internal class CronetEdgeRouter(
             mode: CronetAlpnMode,
         ): ProbeAttempt = probeEdgeWithCronet(context, edgeIp, timeoutMs, cancelSignal, mode, target)
 
+        internal fun probeApiEdgeWithCronet(
+            context: Context,
+            edgeIp: String,
+            timeoutMs: Long,
+            cancelSignal: AtomicBoolean,
+            mode: CronetAlpnMode,
+        ): ProbeAttempt = probeEdgeWithCronet(context, edgeIp, timeoutMs, cancelSignal, mode, traceTarget = null)
+
         /**
          * 用无盘临时 CronetEngine 对指定边缘 IP 发起真实业务探活：
          * 仅读取响应头（拿到状态码和协商协议即取消响应体读取），等待终态回调后再安全 shutdown。
@@ -1576,6 +1708,9 @@ internal class CronetEdgeRouter(
             val responseInfoRef = AtomicReference<UrlResponseInfo?>(null)
             val headersElapsedMs = AtomicLong()
             val errorRef = AtomicReference<Throwable?>(null)
+            val restrictedSnippet = ByteArray(CfBlockDetector.EDGE_RESTRICTED_BODY_PEEK_BYTES.toInt())
+            val restrictedSnippetLen = AtomicInteger(0)
+            val restrictedBodyCompleted = AtomicBoolean(false)
             val finishedLatch = CountDownLatch(1)
             val shutdownSubmitted = AtomicBoolean(false)
 
@@ -1608,12 +1743,17 @@ internal class CronetEdgeRouter(
                         }
 
                         override fun onResponseStarted(req: UrlRequest, info: UrlResponseInfo) {
-                            if (traceTarget != null) {
-                                headersElapsedMs.set((SystemClock.elapsedRealtime() - traceStartedAtMs).coerceAtLeast(1L))
-                            }
+                            headersElapsedMs.set((SystemClock.elapsedRealtime() - traceStartedAtMs).coerceAtLeast(1L))
                             responseInfoRef.compareAndSet(null, info)
-                            // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
-                            req.cancel()
+                            val headers = headersFrom(info)
+                            if (CfBlockDetector.mayBeCfEdgeIpRestricted(info.httpStatusCode, headers)) {
+                                // 疑似 CF Error 1034（HTTP 403 text/plain 且无源站头）：只读前 64 字节确认正文，
+                                // 避免误把受限节点当作可用边缘放行。
+                                req.read(ByteBuffer.allocateDirect(restrictedSnippet.size))
+                            } else {
+                                // 已拿到状态码和协商协议，无需下载正文，直接取消以缩短探活耗时。
+                                req.cancel()
+                            }
                         }
 
                         override fun onReadCompleted(
@@ -1621,10 +1761,24 @@ internal class CronetEdgeRouter(
                             info: UrlResponseInfo,
                             byteBuffer: ByteBuffer,
                         ) {
-                            req.cancel()
+                            byteBuffer.flip()
+                            val current = restrictedSnippetLen.get()
+                            val toCopy = minOf(byteBuffer.remaining(), restrictedSnippet.size - current)
+                            if (toCopy > 0) {
+                                byteBuffer.get(restrictedSnippet, current, toCopy)
+                                restrictedSnippetLen.set(current + toCopy)
+                            }
+                            if (restrictedSnippetLen.get() >= restrictedSnippet.size) {
+                                restrictedBodyCompleted.set(true)
+                                req.cancel()
+                            } else {
+                                byteBuffer.clear()
+                                req.read(byteBuffer)
+                            }
                         }
 
                         override fun onSucceeded(req: UrlRequest, info: UrlResponseInfo) {
+                            restrictedBodyCompleted.set(true)
                             responseInfoRef.compareAndSet(null, info)
                             finishedLatch.countDown()
                             scheduleProbeShutdown()
@@ -1696,12 +1850,36 @@ internal class CronetEdgeRouter(
                 if (!alpnMode.accepts(protocol)) {
                     return ProbeAttempt(edgeIp, null, protocol, elapsed, alpnMode.mismatchMessage(protocol))
                 }
+                val headers = headersFrom(info)
+                val reachedOrigin = CfBlockDetector.reachedOrigin(headers)
+                val snippetLen = restrictedSnippetLen.get()
+                val mayBeRestricted = CfBlockDetector.mayBeCfEdgeIpRestricted(info.httpStatusCode, headers)
+                if (mayBeRestricted && snippetLen == 0 && !restrictedBodyCompleted.get()) {
+                    val err = errorRef.get()
+                    val incompleteReason = when {
+                        err != null -> err.message ?: err.javaClass.simpleName
+                        cancelSignal.get() -> "cancelled"
+                        else -> "timeout"
+                    }
+                    return ProbeAttempt(
+                        ip = edgeIp,
+                        httpCode = null,
+                        protocol = protocol,
+                        elapsedMs = elapsed,
+                        error = "403 text/plain body incomplete ($incompleteReason)",
+                        reachedOrigin = false,
+                        edgeIpRestricted = false,
+                    )
+                }
+                val bodySnippet = if (snippetLen > 0) String(restrictedSnippet, 0, snippetLen, Charsets.UTF_8) else null
+                val edgeIpRestricted = CfBlockDetector.isCfEdgeIpRestricted(info.httpStatusCode, headers, bodySnippet)
                 return ProbeAttempt(
                     ip = edgeIp,
                     httpCode = info.httpStatusCode,
                     protocol = protocol,
                     elapsedMs = headersElapsedMs.get().takeIf { it > 0 } ?: elapsed,
-                    traceResponseHeaders = if (traceTarget != null && info.httpStatusCode !in 200..299) {
+                    error = if (edgeIpRestricted) "CF Error 1034 (edge IP restricted)" else null,
+                    traceResponseHeaders = if (info.httpStatusCode !in 200..299) {
                         listOf("server", "cf-ray", "cf-mitigated").joinToString(" ") { name ->
                             val value = info.allHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }
                                 ?.value?.firstOrNull().orEmpty().ifBlank { "-" }
@@ -1710,6 +1888,8 @@ internal class CronetEdgeRouter(
                     } else {
                         null
                     },
+                    reachedOrigin = reachedOrigin,
+                    edgeIpRestricted = edgeIpRestricted,
                 )
             }
             val err = errorRef.get()
@@ -1726,6 +1906,18 @@ internal class CronetEdgeRouter(
                 error = errMsg,
             )
         }
+
+        internal fun headersFrom(allHeaders: Map<String, List<String>>): Headers {
+            val builder = Headers.Builder()
+            for ((name, values) in allHeaders) {
+                for (value in values) {
+                    runCatching { builder.addUnsafeNonAscii(name, value) }
+                }
+            }
+            return builder.build()
+        }
+
+        private fun headersFrom(info: UrlResponseInfo): Headers = headersFrom(info.allHeaders)
     }
 
     /**
@@ -1791,6 +1983,15 @@ internal class CronetEdgeRouter(
         override fun save(ip: String) {
             runCatching {
                 MMKV.defaultMMKV()?.encode(key, ip)
+            }
+        }
+
+        override fun clearIfMatches(ip: String) {
+            runCatching {
+                val store = MMKV.defaultMMKV() ?: return
+                if (store.decodeString(key, null) == ip) {
+                    store.removeValueForKey(key)
+                }
             }
         }
     }

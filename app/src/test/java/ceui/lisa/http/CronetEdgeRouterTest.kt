@@ -1413,6 +1413,248 @@ class CronetEdgeRouterTest {
         assertEquals(2, engineCreates.get())
     }
 
+    @Test
+    fun `DEFAULT_EDGE_IPS excludes 162_159_0_1 which returns 1034 for i_pximg_net`() {
+        assertFalse("162.159.0.1" in CronetEdgeRouter.DEFAULT_EDGE_IPS)
+        assertTrue(CronetEdgeRouter.DEFAULT_EDGE_IPS.isNotEmpty())
+    }
+
+    @Test
+    fun `pickBestAttempt ignores edgeIpRestricted error 1034 candidates`() {
+        val attempts = listOf(
+            CronetEdgeRouter.ProbeAttempt("162.159.140.220", 403, "h3", 10, edgeIpRestricted = true),
+            CronetEdgeRouter.ProbeAttempt("172.66.0.218", 200, "h3", 12, edgeIpRestricted = true),
+            CronetEdgeRouter.ProbeAttempt("104.18.42.239", 200, "h3", 80),
+        )
+        assertNull(attempts[0].tier)
+        assertFalse(attempts[0].isReachable)
+        assertEquals("104.18.42.239", CronetEdgeRouter.pickBestAttempt(attempts)?.ip)
+        assertNull(CronetEdgeRouter.pickBestAttempt(attempts.take(2)))
+    }
+
+    @Test
+    fun `CF Error 1034 immediately evicts restricted API edge switches and retries GET and POST transparently`() {
+        val restrictedIp = "162.159.140.220"
+        val restrictedIp2 = "172.66.0.218"
+        val healthyIp = "104.18.42.239"
+        var discovered: String? = restrictedIp
+        val store = InMemoryIpStore(restrictedIp)
+        val evicted = mutableListOf<String>()
+        val probedIps = mutableListOf<String>()
+        val engines = mutableMapOf<String, FakeCronetEngine>()
+
+        val router = newTestRouter(
+            store = store,
+            candidates = listOf(healthyIp, "172.64.145.17"),
+            discoveredIpProvider = { discovered },
+            onRestrictedEdgeEvicted = { ip ->
+                evicted += ip
+                if (discovered == ip) discovered = null
+            },
+            engineCreator = { ip, _ ->
+                if (ip == restrictedIp || ip == restrictedIp2) {
+                    FakeCronetEngine(
+                        edgeIp = ip,
+                        statusCode = 403,
+                        responseBody = "error code: 1034",
+                        contentType = "text/plain; charset=UTF-8",
+                    )
+                } else {
+                    FakeCronetEngine(edgeIp = ip, statusCode = 200, responseBody = """{"ok":true}""")
+                }.also { engines[ip] = it }
+            },
+            prober = { ip, _, _ ->
+                probedIps += ip
+                CronetEdgeRouter.ProbeAttempt(ip, 200, "h3", 25, reachedOrigin = true)
+            },
+        )
+
+        val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/illust/recommended").get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("""{"ok":true}""", resp.body?.string())
+        }
+
+        assertEquals(listOf(restrictedIp), evicted)
+        assertNull(discovered)
+        assertFalse(restrictedIp in probedIps)
+        assertEquals(healthyIp, router.getActiveEdgeIp())
+        assertEquals(healthyIp, store.savedIp)
+        assertTrue(engines.getValue(restrictedIp).shutdownCalled.get())
+
+        // 模拟另一个受限节点：POST 可重放请求遇到 1034 同样在边缘即被拒，可安全切节点重试
+        assertTrue(router.forceEdgeIpForTest(restrictedIp2))
+        client.newCall(
+            Request.Builder()
+                .url("https://app-api.pixiv.net/v2/illust/bookmark/add")
+                .post("illust_id=1".toRequestBody())
+                .build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("""{"ok":true}""", resp.body?.string())
+        }
+        assertEquals(healthyIp, router.getActiveEdgeIp())
+        assertTrue(restrictedIp2 in evicted)
+        assertTrue(engines.getValue(restrictedIp2).shutdownCalled.get())
+    }
+
+    @Test
+    fun `CF Error 1034 still switches off restricted edge to clean fallback even if probe finds no reachable ip`() {
+        val restrictedIp = "162.159.140.220"
+        val fallbackIp = "104.18.42.239"
+        val store = InMemoryIpStore(restrictedIp)
+        val router = newTestRouter(
+            store = store,
+            candidates = listOf(fallbackIp),
+            discoveredIpProvider = { restrictedIp },
+            engineCreator = { ip, _ ->
+                if (ip == restrictedIp) {
+                    FakeCronetEngine(
+                        edgeIp = ip,
+                        statusCode = 403,
+                        responseBody = "error code: 1034\n",
+                        contentType = "text/plain; charset=UTF-8",
+                    )
+                } else {
+                    FakeCronetEngine(edgeIp = ip, statusCode = 200, responseBody = """{"recovered":true}""")
+                }
+            },
+            prober = { ip, _, _ -> CronetEdgeRouter.ProbeAttempt(ip, null, null, 50, "timeout") },
+        )
+
+        val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/illust/detail?illust_id=1").get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertEquals("""{"recovered":true}""", resp.body?.string())
+        }
+
+        assertEquals(fallbackIp, router.getActiveEdgeIp())
+        assertNull(store.savedIp)
+    }
+
+    @Test
+    fun `CF Error 1034 on alternate image edge evicts it and falls back to healthy active image edge`() =
+        withCloudflareImages {
+            val activeHealthy = "104.18.14.19"
+            val restrictedAlt = "162.159.0.1"
+            val evicted = mutableListOf<String>()
+            var record = CfDiscoveredEdges(null, 0L, activeHealthy, 1_000L, listOf(restrictedAlt))
+            val router = newTestRouter(
+                candidates = listOf(activeHealthy),
+                discoveredIpProvider = { record.imageIp },
+                isImageLoadingRouter = true,
+                imageRecordProvider = { record },
+                onRestrictedEdgeEvicted = { ip ->
+                    evicted += ip
+                    record = record.withoutImageIp(ip)
+                },
+                engineCreator = { ip, _ ->
+                    if (ip == restrictedAlt) {
+                        FakeCronetEngine(
+                            edgeIp = ip,
+                            statusCode = 403,
+                            responseBody = "error code: 1034",
+                            contentType = "text/plain; charset=UTF-8",
+                        )
+                    } else {
+                        FakeCronetEngine(edgeIp = ip, statusCode = 200, responseBody = "jpeg-bytes")
+                    }
+                },
+            )
+
+            val url = (1..20).map { "https://i.pximg.net/$it.jpg" }.first {
+                CronetEdgeRouter.imageEdgeForUrl(it, listOf(activeHealthy, restrictedAlt)) == restrictedAlt
+            }
+            val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("jpeg-bytes", resp.body?.string())
+                assertEquals(activeHealthy, resp.request.tag(CronetInterceptor.ImageEdgeAffinity::class.java)?.ip)
+            }
+
+            assertEquals(listOf(restrictedAlt), evicted)
+            assertTrue(record.imageAlternates.isEmpty())
+            assertNull(router.selectImageEdge(url))
+        }
+
+    @Test
+    fun `manual preferred edge lock is respected even on CF Error 1034`() {
+        val lockedIp = "162.159.140.220"
+        val evicted = mutableListOf<String>()
+        val router = newTestRouter(
+            candidates = listOf("104.18.42.239"),
+            userPreferredIpProvider = { lockedIp },
+            onRestrictedEdgeEvicted = { evicted += it },
+            engineCreator = { ip, _ ->
+                FakeCronetEngine(
+                    edgeIp = ip,
+                    statusCode = 403,
+                    responseBody = "error code: 1034",
+                    contentType = "text/plain; charset=UTF-8",
+                )
+            },
+        )
+        val client = OkHttpClient.Builder().addInterceptor(CronetInterceptor(router)).build()
+        client.newCall(
+            Request.Builder().url("https://app-api.pixiv.net/v1/illust/detail?illust_id=1").get().build(),
+        ).execute().use { resp ->
+            assertEquals(403, resp.code)
+            assertEquals("error code: 1034", resp.body?.string())
+        }
+        assertTrue(evicted.isEmpty())
+        assertEquals(lockedIp, router.getActiveEdgeIp())
+    }
+
+    @Test
+    fun `onEdgeIpRestricted still leaves restricted activeEdgeIp even when caller is canceled mid-probe`() {
+        val restrictedIp = "162.159.140.220"
+        val fallbackIp = "104.18.42.239"
+        val engines = mutableMapOf<String, FakeCronetEngine>()
+        val router = newTestRouter(
+            candidates = listOf(fallbackIp),
+            discoveredIpProvider = { restrictedIp },
+            engineCreator = { ip, _ -> FakeCronetEngine(ip).also { engines[ip] = it } },
+            prober = { ip, _, _ -> CronetEdgeRouter.ProbeAttempt(ip, null, null, 10, "cancelled") },
+        )
+        router.acquireActiveEngine()!!.release()
+        assertEquals(restrictedIp, router.getActiveEdgeIp())
+
+        val outcome = router.onEdgeIpRestricted(restrictedIp) { true }
+        assertTrue(outcome.shouldRetryIdempotent)
+        assertEquals(fallbackIp, outcome.activeIp)
+        assertEquals(fallbackIp, router.getActiveEdgeIp())
+        assertTrue(engines.getValue(restrictedIp).shutdownCalled.get())
+        // 已取消调用路径采用 O(1) 惰性重置，不在取消线程上同步重建新引擎
+        assertFalse(fallbackIp in engines)
+        // 后续新请求惰性创建健康兜底引擎
+        val next = router.acquireActiveEngine()!!
+        try {
+            assertEquals(fallbackIp, next.edgeIp)
+            assertTrue(fallbackIp in engines)
+        } finally {
+            next.release()
+        }
+    }
+
+    @Test
+    fun `headersFrom tolerates non-ASCII values and invalid header names without throwing`() {
+        val headers = CronetEdgeRouter.headersFrom(
+            mapOf(
+                "content-type" to listOf("text/plain; charset=UTF-8"),
+                "x-custom-utf8" to listOf("中文值"),
+                ":status" to listOf("403"),
+                "" to listOf("empty-name"),
+            ),
+        )
+        assertEquals("text/plain; charset=UTF-8", headers["content-type"])
+        assertEquals("中文值", headers["x-custom-utf8"])
+        assertTrue(CfBlockDetector.mayBeCfEdgeIpRestricted(403, headers))
+    }
+
     private fun newTestRouter(
         clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
         store: InMemoryIpStore = InMemoryIpStore(),
@@ -1435,6 +1677,7 @@ class CronetEdgeRouterTest {
         isImageLoadingRouter: Boolean = false,
         imageRouterFactory: (() -> CronetEdgeRouter)? = null,
         imageRecordProvider: () -> CfDiscoveredEdges = { CfDiscoveredEdges.load() },
+        onRestrictedEdgeEvicted: (String) -> Unit = {},
     ): CronetEdgeRouter {
         val directExecutor = Executor { it.run() }
         val directService = DirectExecutorService(directExecutor)
@@ -1474,6 +1717,7 @@ class CronetEdgeRouterTest {
             imageRouterFactory = imageRouterFactory,
             isImageLoadingRouter = isImageLoadingRouter,
             imageRecordProvider = imageRecordProvider,
+            onRestrictedEdgeEvicted = onRestrictedEdgeEvicted,
         )
     }
 
@@ -1481,6 +1725,12 @@ class CronetEdgeRouterTest {
         override fun load(): String? = savedIp
         override fun save(ip: String) {
             savedIp = ip
+        }
+
+        override fun clearIfMatches(ip: String) {
+            if (savedIp == ip) {
+                savedIp = null
+            }
         }
     }
 
@@ -1517,6 +1767,7 @@ class CronetEdgeRouterTest {
         private val stallAfterFirstRead: Boolean = false,
         private val responseHeadersDelayMs: Long = 0,
         private val beforeRead: ((Int) -> Unit)? = null,
+        private val contentType: String = "application/json",
     ) : CronetEngine() {
         val shutdownCalled = AtomicBoolean(false)
         val requestCount = AtomicInteger(0)
@@ -1565,7 +1816,7 @@ class CronetEdgeRouterTest {
                     override fun getAllHeadersAsList(): MutableList<MutableMap.MutableEntry<String, String>> =
                         mutableListOf()
                     override fun getAllHeaders(): MutableMap<String, MutableList<String>> =
-                        Collections.singletonMap("content-type", mutableListOf("application/json"))
+                        Collections.singletonMap("content-type", mutableListOf(contentType))
                     override fun wasCached(): Boolean = false
                     override fun getNegotiatedProtocol(): String = protocol
                     override fun getProxyServer(): String = ""

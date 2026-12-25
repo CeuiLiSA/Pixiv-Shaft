@@ -277,6 +277,46 @@ class CfBlockDetectorTest {
         )
     }
 
+    // ── CF Error 1034（Edge IP Restricted） ────────────────────────────
+
+    @Test
+    fun `Error 1034 命中——403 text_plain 且无源站头、正文为 error code 1034`() {
+        val headers1034 = headersOf(
+            "Content-Type" to "text/plain; charset=UTF-8",
+            "Referrer-Policy" to "same-origin",
+            "X-Frame-Options" to "SAMEORIGIN",
+            "Server" to "cloudflare",
+            "CF-RAY" to "a6f478371e66db51-SIN",
+        )
+        assertTrue(CfBlockDetector.mayBeCfEdgeIpRestricted(403, headers1034))
+        assertTrue(CfBlockDetector.isCfEdgeIpRestricted(403, headers1034, "error code: 1034"))
+        assertTrue(CfBlockDetector.isCfEdgeIpRestricted(403, headers1034, "  Error Code: 1034\n"))
+        // 1034 是边缘选错而非出口被 WAF 封，不应误判为 WAF 拦截页
+        assertFalse(CfBlockDetector.isCfBlock(403, headers1034, "error code: 1034"))
+    }
+
+    @Test
+    fun `Error 1034 不误伤源站 403、WAF HTML 403 与非 403`() {
+        val originPlain = headersOf(
+            "Content-Type" to "text/plain; charset=UTF-8",
+            "x-envoy-upstream-service-time" to "12",
+            "Server" to "cloudflare",
+        )
+        assertFalse(CfBlockDetector.mayBeCfEdgeIpRestricted(403, originPlain))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(403, originPlain, "error code: 1034"))
+
+        // WAF 403 是 text/html，不走 1034 分支
+        assertFalse(CfBlockDetector.mayBeCfEdgeIpRestricted(403, cfBlockHeaders))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(403, cfBlockHeaders, cfPageBody))
+
+        val plainNoOrigin = headersOf("Content-Type" to "text/plain; charset=UTF-8")
+        assertFalse(CfBlockDetector.mayBeCfEdgeIpRestricted(200, plainNoOrigin))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(200, plainNoOrigin, "error code: 1034"))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(403, plainNoOrigin, "error code: 1020"))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(403, plainNoOrigin, ""))
+        assertFalse(CfBlockDetector.isCfEdgeIpRestricted(403, plainNoOrigin, null))
+    }
+
     // ── 从异常解包 ────────────────────────────────────────────────────
 
     @Test

@@ -351,7 +351,9 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         Timber.tag(TAG).i("Trace shortlist (%d): %s", selected.size, selected)
         appendReport("响应探测完成，${traceResults.size} 个地址通过，${selected.size} 个入围。")
         selected.forEach { appendReport("${it.ip} · 响应 ${it.responseMs} ms · 失败 ${it.failedAttempts} 次") }
-        val apiIp = selectApiEdge(ranked, currentApiIp)?.ip
+        val apiIp = selectVerifiedApiEdge(ranked, currentApiIp) { candidateIp ->
+            verifyApiEdge(candidateIp, alpnMode)
+        }?.ip
         if (currentImageIp == null) {
             appendReport("当前图片源只测响应耗时。")
             return ScanResult(currentApiIp, null, apiIp, null, emptyList())
@@ -413,6 +415,39 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
             reason,
         )
         attempt.elapsedMs.takeIf { success }
+    }
+
+    private suspend fun verifyApiEdge(ip: String, mode: CronetAlpnMode): Boolean = runInterruptible(Dispatchers.IO) {
+        val attempt = try {
+            CronetEdgeRouter.probeApiEdgeWithCronet(context, ip, API_ADMISSION_TIMEOUT_MS, AtomicBoolean(), mode)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "API admission %s ALPN=%s: %s", ip, mode.id, e.message ?: e.javaClass.simpleName)
+            return@runInterruptible false
+        } catch (e: UnsatisfiedLinkError) {
+            Timber.tag(TAG).d(e, "API admission %s ALPN=%s: Cronet native library unavailable", ip, mode.id)
+            return@runInterruptible false
+        }
+        if (Thread.currentThread().isInterrupted) return@runInterruptible false
+        val admitted = isApiEdgeAdmitted(attempt)
+        val summary = when {
+            admitted -> "HTTP ${attempt.httpCode} · ${attempt.protocol ?: "-"} · ${attempt.elapsedMs} ms"
+            attempt.edgeIpRestricted -> "CF Error 1034（受限边缘 IP）"
+            attempt.httpCode != null -> "HTTP ${attempt.httpCode} ${attempt.traceResponseHeaders.orEmpty()}".trim()
+            else -> attempt.error ?: "无响应"
+        }
+        Timber.tag(TAG).i(
+            "API admission %s ALPN=%s admitted=%s http=%s origin=%s restricted=%s proto=%s elapsed=%dms",
+            ip,
+            mode.id,
+            admitted,
+            attempt.httpCode?.toString() ?: "-",
+            attempt.reachedOrigin,
+            attempt.edgeIpRestricted,
+            attempt.protocol ?: "-",
+            attempt.elapsedMs,
+        )
+        appendReport("API 准入 · $ip · ${if (admitted) "通过" else "拒绝"}（$summary）")
+        admitted
     }
 
     private suspend fun measureImage(ip: String, mode: CronetAlpnMode): ImageMeasurement? {
@@ -543,18 +578,24 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         private const val AUTO_IDLE_WAIT_MS = 10_000L
         private const val DNS_TIMEOUT_MS = 700L
         private const val TRACE_TIMEOUT_MS = 1_600L
+        private const val API_ADMISSION_TIMEOUT_MS = 2_500L
         private const val IMAGE_TIMEOUT_MS = 8_000L
         private const val TRACE_ATTEMPTS = 2
         private const val TRACE_CONCURRENCY = 8
         private const val AUTO_TRACE_CONCURRENCY = 3
+        private const val API_ADMISSION_CANDIDATE_LIMIT = 5
         private const val IMAGE_CANDIDATE_LIMIT = 5
         private val TRACE_URL = "https://speed.cloudflare.com/cdn-cgi/trace".toHttpUrl()
         private val IO_EXECUTOR = Dispatchers.IO.asExecutor()
-        private val SEED_HOSTS = listOf(
-            "www.visa.com", "dynadot.com", "www.shopify.com",
-            "cloudflare.byoip.top", "speed.cloudflare.com", "www.wemod.com",
-            "imgs.hcaptcha.com", "www.canva.com", "www.udemy.com",
-            "www.shopify.com", "www.speedtest.net", "z.ainsource.com"
+        internal val SEED_HOSTS = listOf(
+            "www.visa.com",
+            "dynadot.com",
+            "www.shopify.com",
+            "www.wemod.com",
+            "imgs.hcaptcha.com",
+            "www.udemy.com",
+            "www.speedtest.net",
+            "z.ainsource.com",
         )
 
         internal suspend fun awaitIdleWindow(isBusy: () -> Boolean): Boolean =
@@ -571,13 +612,69 @@ class CfEdgeDiscovery @Inject constructor(@ApplicationContext private val contex
         internal fun rankTraceCandidates(results: List<TraceMeasurement>): List<TraceMeasurement> =
             results.sortedWith(compareBy({ it.failedAttempts }, { it.responseMs }, { it.ip }))
 
+        internal fun isApiEdgeAdmitted(attempt: CronetEdgeRouter.ProbeAttempt): Boolean {
+            if (attempt.edgeIpRestricted) return false
+            val code = attempt.httpCode ?: return false
+            if (code == 403) return false
+            return code in 200..299 || (code in 400..499 && attempt.reachedOrigin)
+        }
+
         internal fun selectApiEdge(ranked: List<TraceMeasurement>, currentIp: String): TraceMeasurement? {
             val current = ranked.firstOrNull { it.ip == currentIp }
-            if (current == null) return ranked.firstOrNull()
+            if (current == null) return ranked.firstOrNull { CloudflareIpv4Ranges.isCloudflareIpv4(it.ip) }
             return ranked.firstOrNull {
                 it.ip != currentIp && CloudflareIpv4Ranges.isCloudflareIpv4(it.ip) &&
                     withinBaseline(it.responseMs, it.failedAttempts, current.responseMs, current.failedAttempts)
             } ?: current
+        }
+
+        /**
+         * 选出最终 `apiIp` 前逐个对 `app-api.pixiv.net` 做准入校验：
+         * 1. 先按 Trace 排名校验满足基线预算的非当前候选，命中首个通过准入的即返回；
+         * 2. 若都未通过，校验当前基线 `currentIp`；仍健康则保留当前；
+         * 3. 若当前基线本身已失效（例如旧版缓存了 1034 受限 IP），放开延迟预算继续校验其余候选，
+         *    避免损坏的基线卡死健康边缘切换。
+         */
+        internal suspend fun selectVerifiedApiEdge(
+            ranked: List<TraceMeasurement>,
+            currentIp: String,
+            verifyApiEdge: suspend (String) -> Boolean,
+        ): TraceMeasurement? {
+            val validRanked = ranked.filter { CloudflareIpv4Ranges.isCloudflareIpv4(it.ip) }
+            val current = validRanked.firstOrNull { it.ip == currentIp }
+            val withinBudget = if (current == null) {
+                validRanked
+            } else {
+                validRanked.filter {
+                    it.ip != currentIp &&
+                        withinBaseline(it.responseMs, it.failedAttempts, current.responseMs, current.failedAttempts)
+                }
+            }
+            val checked = LinkedHashSet<String>()
+            suspend fun check(candidate: TraceMeasurement): Boolean {
+                if (checked.size >= API_ADMISSION_CANDIDATE_LIMIT) return false
+                if (!checked.add(candidate.ip)) return false
+                return verifyApiEdge(candidate.ip)
+            }
+            val withinBudgetLimit = if (current != null) {
+                API_ADMISSION_CANDIDATE_LIMIT - 1
+            } else {
+                API_ADMISSION_CANDIDATE_LIMIT
+            }
+            for (candidate in withinBudget) {
+                if (checked.size >= withinBudgetLimit) break
+                if (check(candidate)) return candidate
+            }
+            if (current != null && check(current)) {
+                return current
+            }
+            // 当前基线不在榜或自身未通过 app-api 准入：继续放开延迟预算寻找可用健康边缘。
+            for (candidate in validRanked) {
+                if (candidate.ip in checked) continue
+                if (checked.size >= API_ADMISSION_CANDIDATE_LIMIT) break
+                if (check(candidate)) return candidate
+            }
+            return null
         }
 
         internal fun selectImageEdge(candidates: List<ImageMeasurement>, current: ImageMeasurement?): ImageMeasurement? {
