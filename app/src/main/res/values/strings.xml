@@ -2092,9 +2092,9 @@
     <string name="web_login_ready_collapse">收起</string>
     <string name="web_login_ready_return">下一步</string>
     <string name="web_login_ready_expand">显示登录完成提示</string>
-    <string name="debug_web_login_expired_title">让 Web 登录态伪失效</string>
-    <string name="debug_web_login_expired_desc">仅将 App 内 Web 登录状态标为失效并清 MMKV，不动内置浏览器 Cookie，用于测试防无限重定向</string>
-    <string name="debug_web_login_expired_toast">已将 Web 登录态置为伪失效（未动浏览器 Cookie）</string>
+    <string name="debug_web_login_expired_title" translatable="false">让 Web 登录态伪失效</string>
+    <string name="debug_web_login_expired_desc" translatable="false">仅将 App 内 Web 登录状态标为失效并清 MMKV，不动内置浏览器 Cookie，用于测试防无限重定向</string>
+    <string name="debug_web_login_expired_toast" translatable="false">已将 Web 登录态置为伪失效（未动浏览器 Cookie）</string>
     <string name="street_title">Web 首页</string>
     <string name="street_label_trending_tags">热门标签</string>
     <!-- pickup：某条内容是被谁的哪句评论捞上首页的 -->

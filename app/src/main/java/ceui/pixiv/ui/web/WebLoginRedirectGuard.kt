@@ -95,6 +95,12 @@ internal const val PIXIV_WEB_HOME_URL = "$PIXIV_WEB_ORIGIN/"
 internal const val PIXIV_ACCOUNTS_ORIGIN = "https://accounts.pixiv.net"
 internal const val PIXIV_LOGIN_URL = "$PIXIV_ACCOUNTS_ORIGIN/login"
 
+/** 按主机名认 www 站点：登录域的 URL 可能带 `return_to=https%3A%2F%2Fwww.pixiv.net…`，用 contains 会误判。 */
+internal fun isPixivWebUrl(url: String?): Boolean {
+    val normalized = WebLoginRedirectGuard.normalizeUrl(url) ?: return false
+    return normalized == PIXIV_WEB_ORIGIN || normalized.startsWith(PIXIV_WEB_HOME_URL)
+}
+
 private val PIXIV_LOGIN_ORIGINS = listOf(
     PIXIV_WEB_ORIGIN,
     PIXIV_ACCOUNTS_ORIGIN,

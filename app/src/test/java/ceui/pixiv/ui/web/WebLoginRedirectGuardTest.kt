@@ -65,4 +65,14 @@ class WebLoginRedirectGuardTest {
         assertNull(WebLoginRedirectGuard.normalizeUrl("javascript:void(0)"))
         assertNull(WebLoginRedirectGuard.normalizeUrl(null))
     }
+
+    @Test
+    fun `isPixivWebUrl matches host instead of return_to parameter`() {
+        assertTrue(isPixivWebUrl("https://www.pixiv.net/"))
+        assertTrue(isPixivWebUrl("https://www.pixiv.net"))
+        assertTrue(isPixivWebUrl("https://www.pixiv.net/en/?from=login"))
+        assertFalse(isPixivWebUrl("https://accounts.pixiv.net/post-redirect?return_to=https%3A%2F%2Fwww.pixiv.net%2F"))
+        assertFalse(isPixivWebUrl("https://www.pixiv.net.example.com/"))
+        assertFalse(isPixivWebUrl(null))
+    }
 }

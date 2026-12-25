@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -17,6 +18,7 @@ import android.widget.ImageView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -61,6 +63,7 @@ import ceui.pixiv.ui.web.WebLoginRedirectGuard
 import ceui.pixiv.ui.web.clearPixivWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
+import ceui.pixiv.ui.web.isPixivWebUrl
 import ceui.pixiv.ui.web.showWebLoginAccountMismatchDialog
 import ceui.pixiv.ui.web.showWebLoginRedirectLoopDialog
 import ceui.pixiv.ui.web.showWebLoginVerifyUnavailableDialog
@@ -157,6 +160,8 @@ private const val RAIL_CELL_SIZE_DP = 120
 private const val PICKUP_STAMP_PLACEHOLDER = "(normal)"
 private const val MENU_ID_SHOW_LOGIN_READY = 0x574C52
 
+private const val STATE_LOGIN_SITE_DATA_CLEARED = "login_site_data_cleared"
+
 class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     private val viewModel: StreetMainViewModel by viewModels()
@@ -168,7 +173,19 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun bindView(root: View): FragmentBaseListBinding = FragmentBaseListBinding.bind(root)
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loginSiteDataCleared = savedInstanceState?.getBoolean(STATE_LOGIN_SITE_DATA_CLEARED) == true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOGIN_SITE_DATA_CLEARED, loginSiteDataCleared)
+    }
+
     override fun initView() {
+        // API 29 及以下顶栏消费掉 inset 后兄弟节点就收不到了，登录浮条会被导航栏盖住。
+        ViewGroupCompat.installCompatInsetsDispatch(baseBind.root)
         baseBind.toolbar.setNavigationOnClickListener { activity?.finish() }
         baseBind.toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == MENU_ID_SHOW_LOGIN_READY) {
@@ -244,6 +261,15 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private var redirectLoopDialog: WitDialog? = null
 
     /**
+     * 本轮登录是否已清过残留 Cookie。旋转 / 深色切换会重建本页并再次走到 [startWebLogin]，
+     * 此时 WebView 里的 Cookie 是这一轮刚登录出来的，不能再当残留清掉。
+     */
+    private var loginSiteDataCleared = false
+
+    /** 当前页是不是已经加载完的 www 首页；没加载完就抠 CSRF 会把重试次数白白耗光。 */
+    private var homePageLoaded = false
+
+    /**
      * 在 [view] 上取 CSRF token；取不到就隔 [CSRF_RETRY_DELAY_MS] 再试，最多 [CSRF_MAX_ATTEMPTS] 次，
      * 仍失败则退到 [CsrfTokenProvider.fetch]（OkHttp 直抓首页，跟 WebView 是两条独立链路）。
      * 全部落空才回调 null。
@@ -297,7 +323,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         val cookies = MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, "")
         if (autoStartWebLogin()) {
             // 显式重登入口（如切换账号 / 会话失效）始终进入带 Toolbar 的登录页，不被旧存量 Cookie 挡住。
-            startWebLogin()
+            startWebLogin(keepSiteData = loginSiteDataCleared)
         } else if (!SessionManager.isLoggedInWebCookie(cookies)) {
             // 含匿名 PHPSESSID 的旧存量也走这里重新登录,不然会卡在「拿不到 CSRF token」。
             showWebLoginDialog()
@@ -390,13 +416,14 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             .show()
     }
 
-    private fun startWebLogin() {
+    private fun startWebLogin(keepSiteData: Boolean = false) {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
         cancelActiveVerify()
         removeLoginReadyBar()
         cookieSaved = false
         extractingCsrf = false
+        homePageLoaded = false
         lastRejectedCookie = null
         loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
@@ -428,6 +455,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                homePageLoaded = false
                 if (!cookieSaved && view != null) {
                     if (loginRedirectGuard.recordNavigation(url)) {
                         handleLoginRedirectLoop(view)
@@ -454,9 +482,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                homePageLoaded = isPixivWebUrl(url)
                 if (!cookieSaved) {
                     view?.let { checkAndSaveCookie(it) }
-                } else if (url?.contains("www.pixiv.net") == true) {
+                } else if (homePageLoaded) {
                     val webView = view ?: return
                     completeLoginOnHomePage(webView)
                 }
@@ -470,10 +499,15 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         baseBind.listContainer.addView(webView)
+        if (keepSiteData) {
+            webView.loadUrl(PIXIV_LOGIN_URL)
+            return
+        }
         // 登录前先按域清空 Pixiv 残留的旧 Cookie 与站点数据（避免误伤 FANBOX），
         // 避免 checkAndSaveCookie() 在首帧把已失效的旧 PHPSESSID 误判为登录成功导致重定向循环。
         clearPixivWebViewCookiesAndSiteData(webView) {
             if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
+            loginSiteDataCleared = true
             loginRedirectGuard.reset()
             webView.loadUrl(PIXIV_LOGIN_URL)
         }
@@ -486,7 +520,8 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     private var verifyGeneration: Long = 0L
 
     private fun checkAndSaveCookie(webView: WebView) {
-        if (cookieSaved) return
+        // 弹窗等用户表态期间不能重新核验：代次一变，弹窗上的按钮就全部失效。
+        if (cookieSaved || redirectLoopDialog?.isShowing == true) return
         val rawCookie = CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN) ?: return
         // 必须是「已登录」的 PHPSESSID(<uid>_<hash>)。这里曾经只判 contains("PHPSESSID"),
         // 而登录页一加载 pixiv 就先发匿名 PHPSESSID —— 于是 onPageFinished 第一帧就判成功、
@@ -495,7 +530,11 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         if (!SessionManager.isLoggedInWebCookie(rawCookie)) return
 
         val normalized = SessionManager.normalizeWebCookie(rawCookie)
-        if (normalized == verifyingCookie || normalized == lastRejectedCookie) return
+        if (WebDiscoverySession.isSameSession(normalized, verifyingCookie) ||
+            WebDiscoverySession.isSameSession(normalized, lastRejectedCookie)
+        ) {
+            return
+        }
 
         val appUid = SessionManager.loggedInUid
         if (appUid > 0L && !WebDiscoverySession.matchesAccount(normalized, appUid)) {
@@ -527,14 +566,14 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             val currentCookie = SessionManager.normalizeWebCookie(
                 CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
             )
-            if (currentCookie != normalized) {
+            if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
                 removeLoginReadyBar()
                 checkAndSaveCookie(webView)
                 return@launch
             }
             when (result) {
                 WebSessionManager.CheckResult.SUCCESS ->
-                    commitLoggedInCookie(normalized, verifiedSuccess = true, appUid = appUid)
+                    commitLoggedInCookie(currentCookie, verifiedSuccess = true, appUid = appUid)
                 WebSessionManager.CheckResult.EXPIRED -> {
                     lastRejectedCookie = normalized
                     removeLoginReadyBar()
@@ -576,10 +615,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             WebSessionManager.recordSuccess(appUid, normalized)
         }
 
-        // 若首页已先一步加载完（直接跳过安全设置页，或校验比首页加载慢半拍返回），立即自动提取 CSRF 收尾；
+        // 若已到首页（直接跳过安全设置页），自动提取 CSRF 收尾，首页还在加载则等它加载完；
         // 否则停留在「确认安全设置」等中间页，浮出「登录似乎已成功，但有些流程没有走完 / 收起 / 下一步」。
         val currentWebView = loginWebView
-        if (currentWebView != null && currentWebView.url?.contains("www.pixiv.net") == true) {
+        if (currentWebView != null && isPixivWebUrl(currentWebView.url)) {
             completeLoginOnHomePage(currentWebView)
         } else {
             showLoginReadyBar(LoginReadyBarState.READY)
@@ -590,8 +629,10 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     private fun completeLoginOnHomePage(webView: WebView) {
         if (extractingCsrf || !isAdded || view == null || loginWebView !== webView) return
-        extractingCsrf = true
         showLoginReadyBar(LoginReadyBarState.FINISHING)
+        // 还没加载完就先挂着「正在完成」，onPageFinished 会再进来一次。
+        if (!homePageLoaded) return
+        extractingCsrf = true
         extractCsrfToken(webView) { token ->
             if (!isAdded || view == null || loginWebView !== webView) return@extractCsrfToken
             cleanupWebView()
@@ -665,7 +706,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             b.webLoginReadyCollapse.setOnClickListener { hideLoginReadyBar() }
             b.webLoginReadyReturn.setOnClickListener {
                 val webView = loginWebView ?: return@setOnClickListener
-                if (webView.url?.contains("www.pixiv.net") == true) {
+                if (isPixivWebUrl(webView.url)) {
                     completeLoginOnHomePage(webView)
                 } else {
                     // 从「确认安全设置」页主动进入下一步：加载首页提取 CSRF Token 后自动收尾返回。
@@ -806,7 +847,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         appUid: Long,
         generation: Long,
     ) {
-        webView.stopLoading()
+        // 不 stopLoading：用户选「强制继续」后还要靠这张首页取 CSRF token。
         if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
         redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
             context = requireContext(),
@@ -819,7 +860,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 val currentCookie = SessionManager.normalizeWebCookie(
                     CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
-                if (currentCookie != normalized) {
+                if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
                     checkAndSaveCookie(webView)
                     return@showWebLoginVerifyUnavailableDialog
                 }
@@ -835,11 +876,11 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 val currentCookie = SessionManager.normalizeWebCookie(
                     CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
                 )
-                if (currentCookie != normalized) {
+                if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
                     checkAndSaveCookie(webView)
                     return@showWebLoginVerifyUnavailableDialog
                 }
-                commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
+                commitLoggedInCookie(currentCookie, verifiedSuccess = false, appUid = appUid)
             },
         )
     }
