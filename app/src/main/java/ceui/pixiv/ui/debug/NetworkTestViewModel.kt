@@ -767,9 +767,8 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             }
         }
 
-        val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
-        if (!isCfDomainActive && direct && cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
-            val edgeIp = CronetInterceptor.getActiveImageEdgeIp()
+        if (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
+            val edgeIp = activeCfIp ?: CronetInterceptor.getActiveImageEdgeIp()
             val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
             if (pinnedAddr != null) {
                 addStep(
@@ -792,6 +791,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 )
             }
         }
+        val isCfDomainActive = activeCfIp != null && cfState != null && !CloudflareIpv4Ranges.isIpv4Literal(cfState.configured)
         val dnsHost = if (isCfDomainActive) cfState!!.configured else originalHost
         val effectiveCidrs = if (isCfDomainActive) (cfg.cidrs ?: CloudflareIpv4Ranges.CIDRS) else cfg.cidrs
         if (isCfDomainActive) {
@@ -1391,7 +1391,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             if (cfg.kind == TargetKind.APP_API && cfg.rootUrl == null &&
                 !(skipTraceWhenFailed && samples.isEmpty())
             ) {
-                probeCdnTrace(idx, cfg, client)
+                probeCdnTrace(idx, cfg, client, direct = !fakeIp && direct)
             }
         } finally {
             activeClients.remove(client)
@@ -1479,7 +1479,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
      * 只对**官方** app-api.pixiv.net 调用（PxveAPI 代理目标的 host 是自建源，
      * 它的 trace 反映的是那一跳的边缘，语义不同，不在这里展示）。
      */
-    private fun probeCdnTrace(idx: Int, cfg: TargetConfig, client: OkHttpClient) {
+    private fun probeCdnTrace(idx: Int, cfg: TargetConfig, client: OkHttpClient, direct: Boolean) {
         // 握手可能因退出页面而结束；cancelAll 只取消已有 Call，不能阻止这里再发新请求。
         viewModelScope.ensureActive()
         val stepIdx = work[idx].steps.size
@@ -1520,29 +1520,35 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     loc != null -> strRes(R.string.network_test_trace_node, loc, colo)
                     else -> colo
                 }
-                val sni = info.sni.takeIf {
-                    resp.isSuccessful && request.url.host.equals(info.host, ignoreCase = true)
-                }
-                val sniDetail = when (sni) {
-                    "encrypted" -> strRes(R.string.network_test_trace_sni_encrypted)
-                    "plaintext" -> {
-                        val attempt = if (tryEchAtRequestStart) {
-                            strRes(R.string.network_test_env_ech_on)
-                        } else {
-                            strRes(R.string.network_test_env_ech_off)
-                        }
-                        "${strRes(R.string.network_test_trace_sni_plaintext)}\n$attempt"
+                val stepDetail = if (direct) {
+                    val sni = info.sni.takeIf {
+                        resp.isSuccessful && request.url.host.equals(info.host, ignoreCase = true)
                     }
-                    else -> noSniEvidence
+                    val sniDetail = when (sni) {
+                        "encrypted" -> strRes(R.string.network_test_trace_sni_encrypted)
+                        "plaintext" -> {
+                            val attempt = if (tryEchAtRequestStart) {
+                                strRes(R.string.network_test_env_ech_on)
+                            } else {
+                                strRes(R.string.network_test_env_ech_off)
+                            }
+                            "${strRes(R.string.network_test_trace_sni_plaintext)}\n$attempt"
+                        }
+                        else -> noSniEvidence
+                    }
+                    "$detail\n$sniDetail"
+                } else {
+                    detail
                 }
                 val status = if (resp.isSuccessful && colo != null) StepStatus.OK else StepStatus.INFO
-                updateStep(idx, stepIdx, "$detail\n$sniDetail", status)
+                updateStep(idx, stepIdx, stepDetail, status)
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             val msg = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
             val detail = strRes(R.string.network_test_trace_fail)
-            updateStep(idx, stepIdx, "$detail\n$noSniEvidence", StepStatus.INFO)
+            val stepDetail = if (direct) "$detail\n$noSniEvidence" else detail
+            updateStep(idx, stepIdx, stepDetail, StepStatus.INFO)
             log("CDN trace 失败: $msg")
         }
     }

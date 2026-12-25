@@ -163,6 +163,24 @@ class NetworkCdnTraceProbeTest {
     }
 
     @Test
+    fun `non-direct trace omits SNI status`() {
+        Shaft.sSettings.isTryEch = false
+        probe(responseClient("h=app-api.pixiv.net\nsni=plaintext\ncolo=NRT\nloc=JP"), direct = false)
+
+        assertInformational(StepStatus.OK)
+        assertEquals("JP → NRT", vm.targets.value!!.single().steps.single().detail)
+    }
+
+    @Test
+    fun `non-direct trace failure omits SNI unknown status`() {
+        probe(responseClient("") { throw IOException("trace unavailable") }, direct = false)
+
+        val expected = RuntimeEnvironment.getApplication().getString(R.string.network_test_trace_fail)
+        assertInformational(StepStatus.INFO)
+        assertEquals(expected, vm.targets.value!!.single().steps.single().detail)
+    }
+
+    @Test
     fun `transport failure remains informational`() {
         probe(responseClient("") { throw IOException("trace unavailable") })
 
@@ -196,15 +214,16 @@ class NetworkCdnTraceProbeTest {
                 .build()
         }.build().also { clients += it }
 
-    private fun probe(client: OkHttpClient) {
+    private fun probe(client: OkHttpClient, direct: Boolean = true) {
         val method = NetworkTestViewModel::class.java.getDeclaredMethod(
             "probeCdnTrace",
             Int::class.javaPrimitiveType,
             cfg.javaClass,
             OkHttpClient::class.java,
+            Boolean::class.javaPrimitiveType,
         ).apply { isAccessible = true }
         try {
-            method.invoke(vm, 0, cfg, client)
+            method.invoke(vm, 0, cfg, client, direct)
         } catch (e: InvocationTargetException) {
             throw e.targetException
         }
