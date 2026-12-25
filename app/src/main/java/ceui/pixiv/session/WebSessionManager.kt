@@ -1,8 +1,8 @@
 package ceui.pixiv.session
 
-import ceui.pixiv.ui.discovery.WebDiscoverySession
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.PixivWebApi
+import ceui.pixiv.ui.discovery.WebDiscoverySession
 import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.CancellationException
 import okio.ByteString.Companion.encodeUtf8
@@ -77,7 +77,10 @@ object WebSessionManager {
         val status = getStatus(uid)
         if (status != STATUS_SUCCESS) return false
         if (!hasMatchingWebCookie(uid) ||
-            prefStore.decodeString(successCookieKey(uid), "") != cookieFingerprint(getCookie())) return false
+            prefStore.decodeString(successCookieKey(uid), "") != cookieFingerprint(getCookie())
+        ) {
+            return false
+        }
         val lastSuccess = getLastSuccessTime(uid)
         return (now - lastSuccess) in 0 until 3600_000L
     }
@@ -104,10 +107,13 @@ object WebSessionManager {
 
     enum class CheckResult { SUCCESS, EXPIRED, UNAVAILABLE, STALE }
 
-    /** 传输失败不等于登录失效；只有官网明确的鉴权错误才清理凭证。 */
-    suspend fun check(uid: Long, cookie: String, api: PixivWebApi = Client.webApi): CheckResult {
-        if (!isCurrentSession(uid, cookie)) return CheckResult.STALE
-        val result = try {
+    /**
+     * 仅向官网校验给定 [cookie] 对 [uid] 是否有效，不读写 MMKV，也不要求与当前已落库会话一致。
+     * 传输失败返回 [CheckResult.UNAVAILABLE]；只有官网明确的鉴权错误才返回 [CheckResult.EXPIRED]。
+     */
+    suspend fun verify(uid: Long, cookie: String, api: PixivWebApi = Client.webApi): CheckResult {
+        if (uid <= 0L || cookie.isBlank()) return CheckResult.EXPIRED
+        return try {
             val response = api.getWebUserDetail(uid, cookie = cookie)
             when {
                 SessionManager.isUnauthenticatedWebResponse(response) -> CheckResult.EXPIRED
@@ -120,6 +126,12 @@ object WebSessionManager {
             Timber.w(e, "Web session check failed")
             if (SessionManager.isUnauthenticatedWebSession(e)) CheckResult.EXPIRED else CheckResult.UNAVAILABLE
         }
+    }
+
+    /** 传输失败不等于登录失效；只有官网明确的鉴权错误才清理凭证。 */
+    suspend fun check(uid: Long, cookie: String, api: PixivWebApi = Client.webApi): CheckResult {
+        if (!isCurrentSession(uid, cookie)) return CheckResult.STALE
+        val result = verify(uid, cookie, api)
         if (!isCurrentSession(uid, cookie)) return CheckResult.STALE
         return when (result) {
             CheckResult.SUCCESS -> if (recordSuccess(uid, cookie)) result else CheckResult.STALE
@@ -137,6 +149,20 @@ object WebSessionManager {
         prefStore.removeValueForKey(lastSuccessKey(uid))
         prefStore.removeValueForKey(statusKey(uid))
         prefStore.removeValueForKey(lastFailKey(uid))
+        prefStore.removeValueForKey(successCookieKey(uid))
+    }
+
+    /**
+     * Debug 测试专用：制造「Web 登录态伪失效」状态。
+     * 只清 MMKV 里的 Web Cookie / CSRF Token 并把状态标为 [STATUS_FAILED]，
+     * 刻意不动 WebView `CookieManager` 里的真实 Cookie，用于验证重登流程是否会提前清干净并规避无限重定向。
+     */
+    @JvmStatic
+    fun markFailedForTesting(uid: Long) {
+        SessionManager.clearWebCookie()
+        if (uid <= 0L) return
+        prefStore.encode(lastFailKey(uid), System.currentTimeMillis())
+        prefStore.encode(statusKey(uid), STATUS_FAILED)
         prefStore.removeValueForKey(successCookieKey(uid))
     }
 

@@ -167,14 +167,8 @@ object SessionManager {
     @JvmStatic
     fun createWebLoginIntent(context: Context): Intent =
         Intent(context, TemplateActivity::class.java).apply {
-            if (hasWebCookie) {
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_PAGE.key)
-                putExtra(Params.URL, "https://accounts.pixiv.net/login")
-                putExtra("saveCookies", true)
-            } else {
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_HOME.key)
-                putExtra(Params.AUTO_WEB_LOGIN, true)
-            }
+            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_HOME.key)
+            putExtra(Params.AUTO_WEB_LOGIN, true)
         }
 
     /**

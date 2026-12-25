@@ -1,15 +1,27 @@
 package ceui.lisa.fragments
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -21,8 +33,8 @@ import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
+import ceui.lisa.databinding.BarWebLoginReadyBinding
 import ceui.lisa.databinding.FragmentBaseListBinding
-import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.lisa.databinding.ItemStreetContentBinding
 import ceui.lisa.databinding.ItemStreetRailBinding
 import ceui.lisa.databinding.ItemStreetRailTagBinding
@@ -40,20 +52,36 @@ import ceui.pixiv.api.model.StreetPickup
 import ceui.pixiv.api.model.StreetThumbnail
 import ceui.pixiv.api.model.StreetTrendTag
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.discovery.WebDiscoverySession
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.ui.web.PIXIV_LOGIN_URL
+import ceui.pixiv.ui.web.PIXIV_WEB_HOME_URL
+import ceui.pixiv.ui.web.PIXIV_WEB_ORIGIN
+import ceui.pixiv.ui.web.WebLoginRedirectGuard
+import ceui.pixiv.ui.web.clearPixivWebViewCookiesAndSiteData
+import ceui.pixiv.ui.web.clearWebViewCookiesAndSiteData
 import ceui.pixiv.ui.web.disableMediaIntegrityApi
+import ceui.pixiv.ui.web.isPixivWebUrl
+import ceui.pixiv.ui.web.showWebLoginAccountMismatchDialog
+import ceui.pixiv.ui.web.showWebLoginRedirectLoopDialog
+import ceui.pixiv.ui.web.showWebLoginVerifyUnavailableDialog
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.widgets.LoadMoreScrollListener
 import ceui.pixiv.widgets.applyV3RefreshTheme
 import ceui.pixiv.widgets.scrollUpFrom
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import com.tencent.mmkv.MMKV
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
-import ceui.pixiv.ui.navigation.TemplateRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 从页面里抠 CSRF token。
@@ -130,6 +158,9 @@ private const val RAIL_CELL_SIZE_DP = 120
 
 /** pixiv 对「评论本体是表情/贴纸」的 pickup 回的占位串，没有可读文本。 */
 private const val PICKUP_STAMP_PLACEHOLDER = "(normal)"
+private const val MENU_ID_SHOW_LOGIN_READY = 0x574C52
+
+private const val STATE_LOGIN_SITE_DATA_CLEARED = "login_site_data_cleared"
 
 class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
@@ -142,8 +173,28 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun bindView(root: View): FragmentBaseListBinding = FragmentBaseListBinding.bind(root)
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loginSiteDataCleared = savedInstanceState?.getBoolean(STATE_LOGIN_SITE_DATA_CLEARED) == true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOGIN_SITE_DATA_CLEARED, loginSiteDataCleared)
+    }
+
     override fun initView() {
+        // API 29 及以下顶栏消费掉 inset 后兄弟节点就收不到了，登录浮条会被导航栏盖住。
+        ViewGroupCompat.installCompatInsetsDispatch(baseBind.root)
         baseBind.toolbar.setNavigationOnClickListener { activity?.finish() }
+        baseBind.toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == MENU_ID_SHOW_LOGIN_READY) {
+                showLoginReadyBar()
+                true
+            } else {
+                false
+            }
+        }
         baseBind.toolbarTitle.text = getString(R.string.street_title)
         // 列数随列表宽度自适应（平板 / 横屏多排几列，#1087），手机竖屏仍是 STREET_SPAN_COUNT
         baseBind.recyclerView.layoutManager =
@@ -206,6 +257,17 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     private var loginWebView: WebView? = null
+    private val loginRedirectGuard = WebLoginRedirectGuard()
+    private var redirectLoopDialog: WitDialog? = null
+
+    /**
+     * 本轮登录是否已清过残留 Cookie。旋转 / 深色切换会重建本页并再次走到 [startWebLogin]，
+     * 此时 WebView 里的 Cookie 是这一轮刚登录出来的，不能再当残留清掉。
+     */
+    private var loginSiteDataCleared = false
+
+    /** 当前页是不是已经加载完的 www 首页；没加载完就抠 CSRF 会把重试次数白白耗光。 */
+    private var homePageLoaded = false
 
     /**
      * 在 [view] 上取 CSRF token；取不到就隔 [CSRF_RETRY_DELAY_MS] 再试，最多 [CSRF_MAX_ATTEMPTS] 次，
@@ -259,13 +321,12 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
 
     override fun lazyData() {
         val cookies = MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, "")
-        if (!SessionManager.isLoggedInWebCookie(cookies)) {
+        if (autoStartWebLogin()) {
+            // 显式重登入口（如切换账号 / 会话失效）始终进入带 Toolbar 的登录页，不被旧存量 Cookie 挡住。
+            startWebLogin(keepSiteData = loginSiteDataCleared)
+        } else if (!SessionManager.isLoggedInWebCookie(cookies)) {
             // 含匿名 PHPSESSID 的旧存量也走这里重新登录,不然会卡在「拿不到 CSRF token」。
-            if (autoStartWebLogin()) {
-                startWebLogin()
-            } else {
-                showWebLoginDialog()
-            }
+            showWebLoginDialog()
         } else if (CsrfTokenProvider.get() == null) {
             // 有 cookie 但没 CSRF token，用 WebView 静默提取
             fetchCsrfViaWebView()
@@ -302,7 +363,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, true)
         for (c in cookies.split(";")) {
-            cm.setCookie("https://www.pixiv.net", c.trim())
+            cm.setCookie(PIXIV_WEB_ORIGIN, c.trim())
         }
         cm.flush()
 
@@ -320,7 +381,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                 val webView = view ?: return
                 extractCsrfToken(webView) { token ->
                     // 顺便更新 cookie（WebView 可能刷新了 cf_clearance 等）
-                    CookieManager.getInstance().getCookie("https://www.pixiv.net")?.let { freshCookie ->
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN)?.let { freshCookie ->
                         // 只在仍是登录态时回写:会话过期后 WebView 拿到的是匿名 PHPSESSID,
                         // 覆盖上去等于把已登录的那份悄悄降级成匿名。
                         if (SessionManager.isLoggedInWebCookie(freshCookie)) {
@@ -336,7 +397,7 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             }
         }
         baseBind.listContainer.addView(webView)
-        webView.loadUrl("https://www.pixiv.net/")
+        webView.loadUrl(PIXIV_WEB_HOME_URL)
     }
 
     private fun showWebLoginDialog() {
@@ -355,10 +416,16 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             .show()
     }
 
-    private fun startWebLogin() {
+    private fun startWebLogin(keepSiteData: Boolean = false) {
         // 复位:登录可能被重来一次(取不到 token 后又走了一遍引导)。不清掉的话第二轮的
         // onPageFinished 会直接跳过 checkAndSaveCookie,新 cookie 永远存不下来。
+        cancelActiveVerify()
+        removeLoginReadyBar()
         cookieSaved = false
+        extractingCsrf = false
+        homePageLoaded = false
+        lastRejectedCookie = null
+        loginRedirectGuard.reset()
         baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
         baseBind.recyclerView.visibility = View.GONE
         // 登录 WebView 盖满 listContainer 期间必须关掉下拉刷新:此时 scrollUpFrom 的唯一候选
@@ -386,30 +453,41 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                homePageLoaded = false
+                if (!cookieSaved && view != null) {
+                    if (loginRedirectGuard.recordNavigation(url)) {
+                        handleLoginRedirectLoop(view)
+                    } else {
+                        // 不必等整页资源加载完，跳转开始时就尝试核对 Cookie 并给出实时校验浮条。
+                        checkAndSaveCookie(view)
+                    }
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (!cookieSaved && view != null &&
+                    request?.isForMainFrame == true &&
+                    error?.errorCode == ERROR_REDIRECT_LOOP
+                ) {
+                    handleLoginRedirectLoop(view)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                homePageLoaded = isPixivWebUrl(url)
                 if (!cookieSaved) {
-                    checkAndSaveCookie()
-                } else if (url?.contains("www.pixiv.net") == true) {
-                    // 登录完成后 WebView 加载了首页，用 JS 提取 CSRF token
+                    view?.let { checkAndSaveCookie(it) }
+                } else if (homePageLoaded) {
                     val webView = view ?: return
-                    extractCsrfToken(webView) { token ->
-                        cleanupWebView()
-                        if (token != null) {
-                            Toaster.showShort(getString(R.string.street_web_login_success))
-                            if (autoStartWebLogin()) {
-                                // 从标签筛选空态进入：登录完成直接返回来源页，来源页在 onResume 里自动刷新
-                                activity?.finish()
-                            } else {
-                                viewModel.refresh()
-                            }
-                        } else {
-                            // 这里曾经无条件报「登录成功」，紧接着 refresh() 再弹一条
-                            // 「CSRF token 未就绪」——两条自相矛盾的 toast 一起糊在用户脸上，
-                            // 而 WebView 已销毁，除了退出重进没有任何重试手段。
-                            onCsrfUnavailable()
-                        }
-                    }
+                    completeLoginOnHomePage(webView)
                 }
             }
 
@@ -421,31 +499,408 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         }
 
         baseBind.listContainer.addView(webView)
-        webView.loadUrl("https://accounts.pixiv.net/login")
+        if (keepSiteData) {
+            webView.loadUrl(PIXIV_LOGIN_URL)
+            return
+        }
+        // 登录前先按域清空 Pixiv 残留的旧 Cookie 与站点数据（避免误伤 FANBOX），
+        // 避免 checkAndSaveCookie() 在首帧把已失效的旧 PHPSESSID 误判为登录成功导致重定向循环。
+        clearPixivWebViewCookiesAndSiteData(webView) {
+            if (!isAdded || view == null || loginWebView !== webView) return@clearPixivWebViewCookiesAndSiteData
+            loginSiteDataCleared = true
+            loginRedirectGuard.reset()
+            webView.loadUrl(PIXIV_LOGIN_URL)
+        }
     }
 
     private var cookieSaved = false
+    private var verifyingCookie: String? = null
+    private var lastRejectedCookie: String? = null
+    private var verifyJob: Job? = null
+    private var verifyGeneration: Long = 0L
 
-    private fun checkAndSaveCookie() {
-        if (cookieSaved) return
-        val cookie = CookieManager.getInstance().getCookie("https://www.pixiv.net") ?: return
+    private fun checkAndSaveCookie(webView: WebView) {
+        // 弹窗等用户表态期间不能重新核验：代次一变，弹窗上的按钮就全部失效。
+        if (cookieSaved || redirectLoopDialog?.isShowing == true) return
+        val rawCookie = CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN) ?: return
         // 必须是「已登录」的 PHPSESSID(<uid>_<hash>)。这里曾经只判 contains("PHPSESSID"),
         // 而登录页一加载 pixiv 就先发匿名 PHPSESSID —— 于是 onPageFinished 第一帧就判成功、
         // 跳走首页、cleanupWebView 把登录框拆掉,用户压根没机会输账号密码;存下的匿名 cookie
         // 还让 hasWebCookie 恒真,连「去登录」的引导都被关掉。见 SessionManager.isLoggedInWebCookie。
-        if (!SessionManager.isLoggedInWebCookie(cookie)) return
+        if (!SessionManager.isLoggedInWebCookie(rawCookie)) return
 
+        val normalized = SessionManager.normalizeWebCookie(rawCookie)
+        if (WebDiscoverySession.isSameSession(normalized, verifyingCookie) ||
+            WebDiscoverySession.isSameSession(normalized, lastRejectedCookie)
+        ) {
+            return
+        }
+
+        val appUid = SessionManager.loggedInUid
+        if (appUid > 0L && !WebDiscoverySession.matchesAccount(normalized, appUid)) {
+            lastRejectedCookie = normalized
+            handleAccountMismatch(webView)
+            return
+        }
+
+        if (appUid <= 0L) {
+            commitLoggedInCookie(normalized, verifiedSuccess = false, appUid = appUid)
+            return
+        }
+
+        verifyJob?.cancel()
+        val generation = ++verifyGeneration
+        verifyingCookie = normalized
+        showLoginReadyBar(LoginReadyBarState.VERIFYING)
+        verifyJob = viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                WebSessionManager.verify(appUid, normalized)
+            }
+            if (generation != verifyGeneration) return@launch
+            if (verifyingCookie == normalized) verifyingCookie = null
+            if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                SessionManager.loggedInUid != appUid
+            ) {
+                return@launch
+            }
+            val currentCookie = SessionManager.normalizeWebCookie(
+                CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
+            )
+            if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
+                removeLoginReadyBar()
+                checkAndSaveCookie(webView)
+                return@launch
+            }
+            when (result) {
+                WebSessionManager.CheckResult.SUCCESS ->
+                    commitLoggedInCookie(currentCookie, verifiedSuccess = true, appUid = appUid)
+                WebSessionManager.CheckResult.EXPIRED -> {
+                    lastRejectedCookie = normalized
+                    removeLoginReadyBar()
+                    clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
+                }
+                WebSessionManager.CheckResult.UNAVAILABLE,
+                WebSessionManager.CheckResult.STALE -> {
+                    removeLoginReadyBar()
+                    handleVerifyUnavailable(webView, normalized, appUid, generation)
+                }
+            }
+        }
+    }
+
+    private fun cancelActiveVerify() {
+        verifyGeneration++
+        verifyJob?.cancel()
+        verifyJob = null
+        verifyingCookie = null
+    }
+
+    private fun clearStoredCookieIfMatches(rejectedCookie: String?) {
+        val current = SessionManager.normalizeWebCookie(MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, ""))
+        if (rejectedCookie == null || current == rejectedCookie) {
+            MMKV.defaultMMKV().removeValueForKey(SessionManager.COOKIE_KEY)
+            CsrfTokenProvider.clear()
+        }
+    }
+
+    private fun commitLoggedInCookie(
+        normalized: String,
+        verifiedSuccess: Boolean,
+        appUid: Long,
+    ) {
         cookieSaved = true
-        MMKV.defaultMMKV().putString(SessionManager.COOKIE_KEY, SessionManager.normalizeWebCookie(cookie))
+        MMKV.defaultMMKV().putString(SessionManager.COOKIE_KEY, normalized)
         CsrfTokenProvider.clear()
+        if (verifiedSuccess && appUid > 0L) {
+            WebSessionManager.recordSuccess(appUid, normalized)
+        }
 
-        // Cookie 拿到了，接下来用 WebView 加载 pixiv.net 首页来提取 CSRF token
-        // （OkHttp 拿不到 token 因为 Cloudflare/SSR 限制，但 WebView 可以执行 JS）
-        baseBind.toolbarTitle.text = getString(R.string.street_title)
-        loginWebView?.loadUrl("https://www.pixiv.net/")
+        // 若已到首页（直接跳过安全设置页），自动提取 CSRF 收尾，首页还在加载则等它加载完；
+        // 否则停留在「确认安全设置」等中间页，浮出「登录似乎已成功，但有些流程没有走完 / 收起 / 下一步」。
+        val currentWebView = loginWebView
+        if (currentWebView != null && isPixivWebUrl(currentWebView.url)) {
+            completeLoginOnHomePage(currentWebView)
+        } else {
+            showLoginReadyBar(LoginReadyBarState.READY)
+        }
+    }
+
+    private var extractingCsrf = false
+
+    private fun completeLoginOnHomePage(webView: WebView) {
+        if (extractingCsrf || !isAdded || view == null || loginWebView !== webView) return
+        showLoginReadyBar(LoginReadyBarState.FINISHING)
+        // 还没加载完就先挂着「正在完成」，onPageFinished 会再进来一次。
+        if (!homePageLoaded) return
+        extractingCsrf = true
+        extractCsrfToken(webView) { token ->
+            if (!isAdded || view == null || loginWebView !== webView) return@extractCsrfToken
+            cleanupWebView()
+            if (token != null) {
+                Toaster.showShort(getString(R.string.street_web_login_success))
+                if (autoStartWebLogin()) {
+                    // 从标签筛选空态进入：登录完成直接返回来源页，来源页在 onResume 里自动刷新
+                    activity?.finish()
+                } else {
+                    viewModel.refresh()
+                }
+            } else {
+                // 这里曾经无条件报「登录成功」，紧接着 refresh() 再弹一条
+                // 「CSRF token 未就绪」——两条自相矛盾的 toast 一起糊在用户脸上，
+                // 而 WebView 已销毁，除了退出重进没有任何重试手段。
+                onCsrfUnavailable()
+            }
+        }
+    }
+
+    private enum class LoginReadyBarState { VERIFYING, READY, FINISHING }
+
+    private var loginReadyBar: BarWebLoginReadyBinding? = null
+    private var loginReadyMenuItem: MenuItem? = null
+    private var loginReadyBarState: LoginReadyBarState = LoginReadyBarState.READY
+
+    private fun ensureLoginReadyMenuItem(): MenuItem {
+        loginReadyMenuItem?.let { return it }
+        val icon = AppCompatResources.getDrawable(mContext, R.drawable.ic_check_circle_black_24dp)
+            ?.mutate()
+            ?.also { it.setTint(ToolbarThemeColors.foreground(mContext)) }
+        return baseBind.toolbar.menu.add(
+            Menu.NONE,
+            MENU_ID_SHOW_LOGIN_READY,
+            Menu.NONE,
+            R.string.web_login_ready_expand,
+        ).apply {
+            this.icon = icon
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            isVisible = false
+            loginReadyMenuItem = this
+        }
+    }
+
+    private fun showLoginReadyBar(state: LoginReadyBarState = loginReadyBarState) {
+        if (!isAdded || view == null || loginWebView == null) return
+        loginReadyBarState = state
+        val barBinding = loginReadyBar ?: BarWebLoginReadyBinding.inflate(
+            layoutInflater,
+            baseBind.listContainer,
+            false,
+        ).also { b ->
+            val palette = V3Palette.from(mContext)
+            val cornerPx = 22.ppppx.toFloat()
+            val strokePx = 1.ppppx.coerceAtLeast(1)
+            b.root.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerPx
+                setColor(palette.cardFill)
+                setStroke(strokePx, palette.cardHairline)
+            }
+            b.webLoginReadyIcon.setColorFilter(palette.textAccent)
+            b.webLoginReadyProgress.indeterminateTintList = android.content.res.ColorStateList.valueOf(palette.textAccent)
+            b.webLoginReadyReturn.background = palette.pillPrimary(999f * resources.displayMetrics.density)
+            val onPrimary = if (ColorUtils.calculateLuminance(palette.primary) > 0.5) {
+                Color.BLACK
+            } else {
+                Color.WHITE
+            }
+            b.webLoginReadyReturn.setTextColor(onPrimary)
+            b.webLoginReadyCollapse.setOnClickListener { hideLoginReadyBar() }
+            b.webLoginReadyReturn.setOnClickListener {
+                val webView = loginWebView ?: return@setOnClickListener
+                if (isPixivWebUrl(webView.url)) {
+                    completeLoginOnHomePage(webView)
+                } else {
+                    // 从「确认安全设置」页主动进入下一步：加载首页提取 CSRF Token 后自动收尾返回。
+                    showLoginReadyBar(LoginReadyBarState.FINISHING)
+                    webView.loadUrl(PIXIV_WEB_HOME_URL)
+                }
+            }
+            ViewCompat.setOnApplyWindowInsetsListener(b.root) { v, insets ->
+                val bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+                v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = 12.ppppx + bottomInset
+                }
+                insets
+            }
+            baseBind.listContainer.addView(b.root)
+            ViewCompat.requestApplyInsets(b.root)
+            loginReadyBar = b
+        }
+
+        val isBusy = state != LoginReadyBarState.READY
+        barBinding.webLoginReadyProgress.isVisible = isBusy
+        barBinding.webLoginReadyIcon.isVisible = !isBusy
+        barBinding.webLoginReadyMessage.setText(
+            when (state) {
+                LoginReadyBarState.VERIFYING -> R.string.web_login_ready_verifying
+                LoginReadyBarState.FINISHING -> R.string.web_login_ready_finishing
+                LoginReadyBarState.READY -> R.string.web_login_ready_message
+            },
+        )
+        barBinding.webLoginReadyReturn.isVisible = !isBusy
+
+        ensureLoginReadyMenuItem().isVisible = false
+        barBinding.root.animate().cancel()
+        if (!barBinding.root.isVisible) {
+            barBinding.root.visibility = View.VISIBLE
+            barBinding.root.alpha = 0f
+            barBinding.root.translationY = 16.ppppx.toFloat()
+        }
+        barBinding.root.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .start()
+    }
+
+    private fun hideLoginReadyBar() {
+        val bar = loginReadyBar?.root ?: return
+        ensureLoginReadyMenuItem().isVisible = true
+        bar.animate().cancel()
+        bar.animate()
+            .alpha(0f)
+            .translationY(16.ppppx.toFloat())
+            .setDuration(150L)
+            .withEndAction {
+                bar.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun removeLoginReadyBar() {
+        loginReadyBar?.root?.let { root ->
+            root.animate().cancel()
+            baseBind.listContainer.removeView(root)
+        }
+        loginReadyBar = null
+        baseBind.toolbar.menu.removeItem(MENU_ID_SHOW_LOGIN_READY)
+        loginReadyMenuItem = null
+    }
+
+    private fun clearCookieAndReloadLogin(
+        webView: WebView,
+        rejectedCookie: String? = null,
+        clearAllSiteData: Boolean = false,
+    ) {
+        cancelActiveVerify()
+        webView.stopLoading()
+        clearStoredCookieIfMatches(rejectedCookie)
+        val onCleared = {
+            if (isAdded && view != null && loginWebView === webView) {
+                removeLoginReadyBar()
+                cookieSaved = false
+                extractingCsrf = false
+                verifyingCookie = null
+                lastRejectedCookie = null
+                loginRedirectGuard.reset()
+                baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+                webView.loadUrl(PIXIV_LOGIN_URL)
+            }
+        }
+        if (clearAllSiteData) {
+            clearWebViewCookiesAndSiteData(webView, onCleared)
+        } else {
+            clearPixivWebViewCookiesAndSiteData(webView, onCleared)
+        }
+    }
+
+    private fun handleAccountMismatch(webView: WebView) {
+        cancelActiveVerify()
+        webView.stopLoading()
+        // 串号 Cookie 从未写入 MMKV，只按域清 Pixiv Cookie 与站点数据，避免误删原本正确的会话与 FANBOX。
+        var cleared = false
+        var pendingAction: (() -> Unit)? = null
+        clearPixivWebViewCookiesAndSiteData(webView) {
+            cleared = true
+            val action = pendingAction
+            pendingAction = null
+            action?.invoke()
+        }
+
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginAccountMismatchDialog(
+            context = requireContext(),
+            onCancelLogin = {
+                val finishAction: () -> Unit = {
+                    if (isAdded) activity?.finish()
+                }
+                if (cleared) finishAction() else pendingAction = finishAction
+            },
+            onRelogin = {
+                val reloginAction: () -> Unit = {
+                    if (isAdded && view != null && loginWebView === webView) {
+                        cookieSaved = false
+                        verifyingCookie = null
+                        lastRejectedCookie = null
+                        loginRedirectGuard.reset()
+                        baseBind.toolbarTitle.text = getString(R.string.street_web_login_toolbar)
+                        webView.loadUrl(PIXIV_LOGIN_URL)
+                    }
+                }
+                if (cleared) reloginAction() else pendingAction = reloginAction
+            },
+        )
+    }
+
+    private fun handleVerifyUnavailable(
+        webView: WebView,
+        normalized: String,
+        appUid: Long,
+        generation: Long,
+    ) {
+        // 不 stopLoading：用户选「强制继续」后还要靠这张首页取 CSRF token。
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginVerifyUnavailableDialog(
+            context = requireContext(),
+            onRejectClear = {
+                if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                    generation != verifyGeneration || SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
+                )
+                if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
+                    checkAndSaveCookie(webView)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                lastRejectedCookie = normalized
+                clearCookieAndReloadLogin(webView, rejectedCookie = normalized)
+            },
+            onForceSave = {
+                if (!isAdded || view == null || loginWebView !== webView || cookieSaved ||
+                    generation != verifyGeneration || SessionManager.loggedInUid != appUid
+                ) {
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                val currentCookie = SessionManager.normalizeWebCookie(
+                    CookieManager.getInstance().getCookie(PIXIV_WEB_ORIGIN),
+                )
+                if (!WebDiscoverySession.isSameSession(currentCookie, normalized)) {
+                    checkAndSaveCookie(webView)
+                    return@showWebLoginVerifyUnavailableDialog
+                }
+                commitLoggedInCookie(currentCookie, verifiedSuccess = false, appUid = appUid)
+            },
+        )
+    }
+
+    private fun handleLoginRedirectLoop(webView: WebView) {
+        webView.stopLoading()
+        if (!isAdded || view == null || loginWebView !== webView || redirectLoopDialog?.isShowing == true) return
+        redirectLoopDialog = showWebLoginRedirectLoopDialog(requireContext()) {
+            if (!isAdded || view == null || loginWebView !== webView) return@showWebLoginRedirectLoopDialog
+            clearCookieAndReloadLogin(webView, clearAllSiteData = true)
+        }
     }
 
     private fun cleanupWebView() {
+        cancelActiveVerify()
+        removeLoginReadyBar()
+        extractingCsrf = false
+        redirectLoopDialog?.dismiss()
+        redirectLoopDialog = null
+        lastRejectedCookie = null
         loginWebView?.let {
             baseBind.listContainer.removeView(it)
             it.destroy()
@@ -457,6 +912,11 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
     }
 
     override fun onDestroyView() {
+        cancelActiveVerify()
+        removeLoginReadyBar()
+        extractingCsrf = false
+        redirectLoopDialog?.dismiss()
+        redirectLoopDialog = null
         loginWebView?.destroy()
         loginWebView = null
         super.onDestroyView()
@@ -686,10 +1146,12 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
             // 同 RailWorkViewHolder：图那一层 clickable，点击落不到 root，两层都要挂
             val open = View.OnClickListener {
                 if (name.isEmpty()) return@OnClickListener
-                startActivity(Intent(mContext, SearchActivity::class.java).apply {
-                    putExtra(Params.KEY_WORD, name)
-                    putExtra(Params.INDEX, 0)
-                })
+                startActivity(
+                    Intent(mContext, SearchActivity::class.java).apply {
+                        putExtra(Params.KEY_WORD, name)
+                        putExtra(Params.INDEX, 0)
+                    }
+                )
             }
             binding.tagBox.setOnClickListener(open)
             binding.root.setOnClickListener(open)
@@ -717,11 +1179,13 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
         val url = path?.takeIf { it.isNotBlank() }?.let {
             if (it.startsWith("http")) it else "https://www.pixiv.net$it"
         } ?: return
-        startActivity(Intent(mContext, TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
-            putExtra(Params.URL, url)
-            putExtra(Params.TITLE, title ?: getString(R.string.street_title))
-        })
+        startActivity(
+            Intent(mContext, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
+                putExtra(Params.URL, url)
+                putExtra(Params.TITLE, title ?: getString(R.string.street_title))
+            }
+        )
     }
 
     // ---- 单卡细节 ---------------------------------------------------------------
@@ -842,20 +1306,24 @@ class StreetMainFragment : BaseLazyFragment<FragmentBaseListBinding>() {
                         } ?: return@launch
                         val uuid = UUID.randomUUID().toString()
                         Container.get().addPageToMap(PageData(uuid, null, listOf(illust)))
-                        startActivity(Intent(mContext, VActivity::class.java).apply {
-                            putExtra(Params.POSITION, 0)
-                            putExtra(Params.PAGE_UUID, uuid)
-                        })
+                        startActivity(
+                            Intent(mContext, VActivity::class.java).apply {
+                                putExtra(Params.POSITION, 0)
+                                putExtra(Params.PAGE_UUID, uuid)
+                            }
+                        )
                     } catch (_: Exception) {
                         Toaster.showShort("加载失败")
                     }
                 }
             }
             "novel" -> {
-                startActivity(Intent(mContext, TemplateActivity::class.java).apply {
-                    putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
-                    putExtra(Params.NOVEL_ID, id)
-                })
+                startActivity(
+                    Intent(mContext, TemplateActivity::class.java).apply {
+                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.NOVEL_READER.key)
+                        putExtra(Params.NOVEL_ID, id)
+                    }
+                )
             }
         }
     }
