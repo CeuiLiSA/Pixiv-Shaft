@@ -26,6 +26,8 @@ fun GlideZoomImageView.loadZoomImage(
     requestManager: RequestManager = Glide.with(this),
     skipMemoryCache: Boolean = false,
     thumbnailModel: Any? = null,
+    overrideSize: Pair<Int, Int>? = null,
+    onDrawableReady: ((Drawable) -> Unit)? = null,
     onSuccess: ((DataSource) -> Unit)? = null,
     onError: ((GlideException?) -> Unit)? = null,
 ) {
@@ -34,6 +36,10 @@ fun GlideZoomImageView.loadZoomImage(
         .diskCacheStrategy(DiskCacheStrategy.NONE)
         .fitCenter()
         .skipMemoryCache(skipMemoryCache)
+
+    if (overrideSize != null && overrideSize.first > 0 && overrideSize.second > 0) {
+        request = request.override(overrideSize.first, overrideSize.second)
+    }
 
     if (thumbnailModel != null) {
         request = request.thumbnail(
@@ -44,7 +50,7 @@ fun GlideZoomImageView.loadZoomImage(
         )
     }
 
-    if (onSuccess != null || onError != null) {
+    if (onDrawableReady != null || onSuccess != null || onError != null) {
         request = request.listener(
             object : RequestListener<Drawable> {
                 override fun onLoadFailed(
@@ -64,6 +70,7 @@ fun GlideZoomImageView.loadZoomImage(
                     dataSource: DataSource,
                     isFirstResource: Boolean,
                 ): Boolean {
+                    onDrawableReady?.invoke(resource)
                     onSuccess?.invoke(dataSource)
                     return false
                 }
