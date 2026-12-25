@@ -176,6 +176,7 @@ class DownloadConcurrencyDialogTest {
         var changedCount = 0
         val picker = DownloadConcurrencyDialog.show(
             context = activity(),
+            settingsProvider = { Shaft.sSettings },
             currentTier = MembershipTier.FREE,
             isLite = false,
             onChanged = { changedCount++ },
@@ -220,6 +221,7 @@ class DownloadConcurrencyDialogTest {
         var changedCount = 0
         val picker = DownloadConcurrencyDialog.show(
             context = activity(),
+            settingsProvider = { Shaft.sSettings },
             currentTier = MembershipTier.PRO,
             isLite = false,
             onChanged = { changedCount++ },
@@ -233,6 +235,7 @@ class DownloadConcurrencyDialogTest {
 
         val secondPicker = DownloadConcurrencyDialog.show(
             context = activity(),
+            settingsProvider = { Shaft.sSettings },
             currentTier = MembershipTier.PRO,
             isLite = false,
             onChanged = { changedCount++ },
@@ -257,6 +260,7 @@ class DownloadConcurrencyDialogTest {
         var changedCount = 0
         val maxPicker = DownloadConcurrencyDialog.show(
             context = activity(),
+            settingsProvider = { Shaft.sSettings },
             currentTier = MembershipTier.MAX,
             isLite = false,
             onChanged = { changedCount++ },
@@ -268,6 +272,7 @@ class DownloadConcurrencyDialogTest {
 
         val litePicker = DownloadConcurrencyDialog.show(
             context = activity(),
+            settingsProvider = { Shaft.sSettings },
             currentTier = MembershipTier.FREE,
             isLite = true,
             onChanged = { changedCount++ },

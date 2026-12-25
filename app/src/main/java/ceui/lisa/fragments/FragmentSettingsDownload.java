@@ -26,6 +26,7 @@ import ceui.pixiv.download.DownloadsRegistry;
 import ceui.pixiv.download.config.OverwritePolicy;
 import ceui.pixiv.download.toast.DownloadToasts;
 import ceui.pixiv.ui.navigation.TemplateRoute;
+import ceui.pixiv.services.SettingsProvider;
 import ceui.pixiv.ui.settings.DownloadConcurrencyDialog;
 import ceui.pixiv.ui.settings.DownloadToastDialog;
 import ceui.pixiv.ui.settings.RenameDownloadedFilesFlow;
@@ -38,6 +39,7 @@ import javax.inject.Inject;
 public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSettingsDownloadBinding> {
 
     @Inject PlanEntitlements entitlements;
+    @Inject SettingsProvider settingsProvider;
 
     private RenameDownloadedFilesFlow renameFlow;
 
@@ -407,7 +409,8 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
             return kotlin.Unit.INSTANCE;
         });
         baseBind.maxConcurrentDownloads.setOnClickListener(v ->
-                DownloadConcurrencyDialog.show(mActivity, entitlements, this::refreshConcurrencyLabel));
+                DownloadConcurrencyDialog.show(
+                        mActivity, settingsProvider, entitlements, this::refreshConcurrencyLabel));
     }
 
     private void refreshConcurrencyLabel() {
