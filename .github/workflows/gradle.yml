@@ -353,6 +353,24 @@ jobs:
         with:
           java-version: '17'
           distribution: 'adopt'
+      # 托管 runner 上直调 ktlint-cli fat jar（现场从多个 Maven 镜像 / GitHub Releases 拉取），
+      # 完全不碰 Gradle cache，格式问题可以在拉取大缓存前秒级 fail fast。
+      - name: Check Kotlin formatting (ktlint)
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git rev-parse --verify -q HEAD^2 >/dev/null; then
+              python3 scripts/ktlint_changed.py --download-ktlint --base HEAD^1 --head HEAD
+            else
+              python3 scripts/ktlint_changed.py --download-ktlint --base "$PR_BASE_SHA" --head HEAD --triple-dot
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ]; then
+            python3 scripts/ktlint_changed.py --download-ktlint --base "$PUSH_BEFORE_SHA" --head HEAD
+          else
+            python3 scripts/ktlint_changed.py --download-ktlint --base HEAD~1 --head HEAD
+          fi
       - *grant_gradlew
       - &restore_hosted_cache
         name: Restore classic Linux Gradle cache
@@ -380,7 +398,6 @@ jobs:
           find . -maxdepth 1 -regextype posix-extended -type f -regex '\./[0-9a-f]{32}' -printf '%f\n' \
             | LC_ALL=C sort > "$RUNNER_TEMP/initial-gradle-cache-entries"
 
-      - *check_ktlint
       # 该任务图先编译 App 的库依赖与 GitHub Debug，单测和 lint 留给后续 runner。
       - name: Warm library compilation and GitHub Debug
         shell: bash

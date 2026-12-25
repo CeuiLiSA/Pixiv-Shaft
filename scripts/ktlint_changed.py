@@ -26,14 +26,21 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ZERO_SHA = "0" * 40
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 KOTLIN_SUFFIXES = (".kt", ".kts")
+LIBS_VERSIONS_TOML = ROOT / "gradle" / "libs.versions.toml"
+KTLINT_VERSION_RE = re.compile(r'^\s*ktlint\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
+KTLINT_BATCH_SIZE = 200
 
 
 def is_checked_kotlin_path(rel_path: str) -> bool:
@@ -274,6 +281,94 @@ def filter_ktlint_report(
     return blocking, ignored
 
 
+def read_ktlint_version(libs_toml: Path = LIBS_VERSIONS_TOML) -> str:
+    content = libs_toml.read_text(encoding="utf-8")
+    match = KTLINT_VERSION_RE.search(content)
+    if not match:
+        raise RuntimeError(f"Could not find ktlint version in {libs_toml}")
+    return match.group(1)
+
+
+def ktlint_download_urls(version: str) -> list[str]:
+    jar_path = f"com/pinterest/ktlint/ktlint-cli/{version}/ktlint-cli-{version}-all.jar"
+    return [
+        f"https://maven-central.storage-download.googleapis.com/maven2/{jar_path}",
+        f"https://repo.maven.apache.org/maven2/{jar_path}",
+        f"https://maven.aliyun.com/repository/public/{jar_path}",
+        f"https://github.com/pinterest/ktlint/releases/download/{version}/ktlint",
+    ]
+
+
+def download_ktlint_jar(
+    version: str,
+    dest: Path,
+    urls: list[str] | None = None,
+    timeout: int = 30,
+) -> Path:
+    candidates = urls if urls is not None else ktlint_download_urls(version)
+    if not candidates:
+        raise RuntimeError("No ktlint download URLs configured.")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    errors: list[str] = []
+    for url in candidates:
+        tmp_path = dest.with_suffix(dest.suffix + ".part")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Pixiv-Shaft-ktlint-ci/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out:
+                shutil.copyfileobj(resp, out)
+            if tmp_path.stat().st_size == 0 or not zipfile.is_zipfile(tmp_path):
+                raise ValueError("downloaded file is empty or not a valid JAR/ZIP archive")
+            tmp_path.replace(dest)
+            print(f"ktlint: downloaded {version} from {url}")
+            return dest
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            tmp_path.unlink(missing_ok=True)
+            errors.append(f"  - {url}: {exc}")
+
+    raise RuntimeError(
+        f"Failed to download ktlint {version} from all configured mirrors:\n" + "\n".join(errors)
+    )
+
+
+def run_standalone_ktlint(
+    files: list[str],
+    jar_path: Path,
+    cwd: Path = ROOT,
+    java_bin: str = "java",
+    batch_size: int = KTLINT_BATCH_SIZE,
+) -> list[dict]:
+    if not jar_path.is_file():
+        raise RuntimeError(f"ktlint jar not found: {jar_path}")
+
+    merged: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="ktlint_changed_") as tmp:
+        tmp_dir = Path(tmp)
+        for idx in range(0, len(files), batch_size):
+            batch = files[idx : idx + batch_size]
+            report_file = tmp_dir / f"report_{idx}.json"
+            cmd = [
+                java_bin,
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "-jar",
+                str(jar_path),
+                "--relative",
+                f"--reporter=json,output={report_file}",
+                *batch,
+            ]
+            res = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            # Standalone ktlint exits 0 when clean and 1 when style violations are reported.
+            if res.returncode not in (0, 1) or not report_file.is_file():
+                detail = (res.stderr or res.stdout or "").strip()
+                raise RuntimeError(
+                    f"ktlint execution failed (exit={res.returncode}, report_exists={report_file.is_file()}):\n{detail}"
+                )
+            content = report_file.read_text(encoding="utf-8").strip()
+            if content:
+                merged.extend(json.loads(content))
+    return merged
+
+
 def run_gradle_ktlint(
     files: list[str],
     gradlew: Path,
@@ -333,6 +428,22 @@ def main(argv: list[str] | None = None) -> int:
         help="Emit GitHub Actions ::error annotations.",
     )
     parser.add_argument(
+        "--ktlint-jar",
+        type=Path,
+        default=None,
+        help="Run standalone ktlint-cli fat jar directly via java -jar (skips Gradle).",
+    )
+    parser.add_argument(
+        "--download-ktlint",
+        action="store_true",
+        help="Download ktlint-cli fat jar on the fly from Maven mirrors / GitHub Releases and run it via java -jar (skips Gradle).",
+    )
+    parser.add_argument(
+        "--ktlint-version",
+        default=None,
+        help="Override ktlint version for --download-ktlint (defaults to gradle/libs.versions.toml).",
+    )
+    parser.add_argument(
         "--gradlew",
         type=Path,
         default=ROOT / "gradlew",
@@ -352,7 +463,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     files = sorted(targets.keys())
-    report = run_gradle_ktlint(files=files, gradlew=args.gradlew, cwd=ROOT)
+    if args.ktlint_jar is not None:
+        report = run_standalone_ktlint(files=files, jar_path=args.ktlint_jar, cwd=ROOT)
+    elif args.download_ktlint:
+        version = args.ktlint_version or read_ktlint_version()
+        with tempfile.TemporaryDirectory(prefix="ktlint_jar_") as jar_tmp:
+            jar_path = download_ktlint_jar(version=version, dest=Path(jar_tmp) / f"ktlint-cli-{version}-all.jar")
+            report = run_standalone_ktlint(files=files, jar_path=jar_path, cwd=ROOT)
+    else:
+        report = run_gradle_ktlint(files=files, gradlew=args.gradlew, cwd=ROOT)
     blocking, ignored = filter_ktlint_report(report, targets, cwd=ROOT)
 
     if ignored:
