@@ -11,6 +11,7 @@ import ceui.lisa.activities.BaseActivity
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.download.IllustDownload
+import ceui.lisa.transformer.DetailTransitionPickerDialog
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Dev
 import ceui.lisa.utils.Params
@@ -72,6 +73,7 @@ internal class ArtworkV3Actions(
         get() = fragment.requireContext()
 
     private var activeMoreMenu: WitLiquidGlassMenu? = null
+    private var activeTransitionPickerDialog: WitDialog? = null
 
     private fun currentIllust(): Illust? = ObjectPool.get<Illust>(illustId).value
 
@@ -82,6 +84,27 @@ internal class ArtworkV3Actions(
     fun dismissMoreMenu(animated: Boolean = false) {
         activeMoreMenu?.dismiss(animated)
         activeMoreMenu = null
+    }
+
+    fun dismissTransitionPicker() {
+        activeTransitionPickerDialog?.let { dialog ->
+            if (dialog.isShowing) {
+                dialog.dismiss()
+            }
+        }
+        activeTransitionPickerDialog = null
+    }
+
+    private fun showDetailTransitionPicker() {
+        val activity = fragment.activity ?: return
+        dismissTransitionPicker()
+        val created = DetailTransitionPickerDialog.showForDetailActivity(activity) ?: return
+        activeTransitionPickerDialog = created
+        created.setOnDismissListener {
+            if (activeTransitionPickerDialog === created) {
+                activeTransitionPickerDialog = null
+            }
+        }
     }
 
     /** 下载 / 收藏按钮的单击与长按,以及下载完成广播。 */
@@ -244,14 +267,19 @@ internal class ArtworkV3Actions(
                         }
                     },
                 )
-                divider()
             }
             if (!illust.isGif() && illust.page_count == 1) {
                 item(context.getString(R.string.comic_reader_enter_illust), R.drawable.ic_baseline_menu_book_24) {
                     onOpenComicReader()
                 }
-                divider()
             }
+            item(
+                DetailTransitionPickerDialog.menuItemLabel(context),
+                R.drawable.baseline_auto_awesome_24,
+            ) {
+                showDetailTransitionPicker()
+            }
+            divider()
             submenu("${context.getString(R.string.share)}…", R.drawable.ic_share_black_24dp) { subItem ->
                 subItem(context.getString(R.string.webview_handler_share), R.drawable.ic_share_black_24dp) {
                     object : ShareIllust(context, illust) {

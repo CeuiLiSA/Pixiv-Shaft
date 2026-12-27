@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.viewpager.widget.ViewPager
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.lisa.fragments.SettingsCatalog
 import ceui.lisa.utils.Settings
 import org.junit.Assert.assertEquals
@@ -484,12 +485,33 @@ class IllustDetailPageTransformerTest {
     @Test
     fun `settings catalog indexes detail page transition row under viewing category`() {
         val context = RuntimeEnvironment.getApplication()
-        for (query in listOf("一级详情", "棱镜", "卷页", "shader")) {
+        for (query in listOf("一级详情", "棱镜", "卷页", "shader", "胶片光融", "液态溶变", "棱镜折光", "水波涟漪", "默认平移", "转场动画")) {
             val hits = SettingsCatalog.search(context, query)
             assertTrue(
                 "Expected SettingsCatalog.search(\"$query\") to hit detail_transform_type",
                 hits.any { it.rowId == R.id.detail_transform_type && it.category === SettingsCatalog.VIEWING },
             )
+        }
+    }
+
+    @Test
+    fun `menuItemLabel reflects currently configured detail transition style`() {
+        val context = RuntimeEnvironment.getApplication()
+        val prev = Shaft.sSettings
+        try {
+            val settings = Settings()
+            Shaft.sSettings = settings
+            for (style in IllustDetailTransitionStyle.entries) {
+                settings.detailPageTransformerType = style.id
+                val label = DetailTransitionPickerDialog.menuItemLabel(context)
+                val expectedStyleTitle = context.getString(style.titleRes)
+                assertTrue(
+                    "Expected menuItemLabel \"$label\" to include \"$expectedStyleTitle\"",
+                    label.contains(expectedStyleTitle),
+                )
+            }
+        } finally {
+            Shaft.sSettings = prev
         }
     }
 

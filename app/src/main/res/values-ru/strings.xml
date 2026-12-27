@@ -4195,6 +4195,7 @@
     <string name="developer_badge_finish_metallic">Металл</string>
     <string name="developer_badge_finish_matte">Матовый</string>
     <string name="detail_page_transform_title">Анимация листания деталей работы</string>
+    <string name="detail_page_transform_menu">Анимация листания · %1$s</string>
     <string name="detail_page_transform_hint">На Android 13+ рендерится GPU AGSL-шейдерами в реальном времени без нагрузки в покое. На старых версиях и при уменьшении движения используется плавное затухание.</string>
     <string name="detail_page_transform_help_desc">О переходах страницы деталей</string>
     <string name="detail_page_transform_melt">Жидкое растворение</string>

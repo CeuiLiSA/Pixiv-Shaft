@@ -4120,6 +4120,7 @@
     <string name="developer_badge_finish_metallic">Logam</string>
     <string name="developer_badge_finish_matte">Doff</string>
     <string name="detail_page_transform_title">Animasi geser halaman detail karya</string>
+    <string name="detail_page_transform_menu">Animasi geser · %1$s</string>
     <string name="detail_page_transform_hint">Menggunakan shader GPU AGSL secara real-time pada Android 13+ tanpa beban saat diam. Versi lama dan mode Kurangi Gerakan otomatis beralih ke crossfade halus.</string>
     <string name="detail_page_transform_help_desc">Info animasi geser halaman detail</string>
     <string name="detail_page_transform_melt">Leleh Cair</string>

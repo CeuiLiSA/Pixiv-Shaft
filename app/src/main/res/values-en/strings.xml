@@ -4184,6 +4184,7 @@
     <string name="developer_badge_finish_metallic">Metal</string>
     <string name="developer_badge_finish_matte">Matte</string>
     <string name="detail_page_transform_title">Illust detail page transition</string>
+    <string name="detail_page_transform_menu">Page transition · %1$s</string>
     <string name="detail_page_transform_hint">Powered by real-time GPU AGSL shaders on Android 13+ with zero idle overhead. Older versions and Reduce Motion smoothly fall back to crossfade.</string>
     <string name="detail_page_transform_help_desc">About detail page transitions</string>
     <string name="detail_page_transform_melt">Liquid Melt</string>

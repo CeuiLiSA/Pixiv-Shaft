@@ -67,6 +67,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.FragmentIllustBinding
 import ceui.pixiv.ui.muted.MuteTagSheet
 import ceui.lisa.download.IllustDownload
+import ceui.lisa.transformer.DetailTransitionPickerDialog
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.models.ObjectSpec
 import ceui.lisa.utils.Common
@@ -123,6 +124,7 @@ import ceui.lisa.utils.Dev
 import com.bumptech.glide.Glide
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetBehavior.BottomSheetCallback
+import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialog.CheckableDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -235,6 +237,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
      */
     private var menuIllust: Illust? = null
     private var activeMoreMenu: WitLiquidGlassMenu? = null
+    private var activeTransitionPickerDialog: WitDialog? = null
 
     /** 菜单「形状」（快照 / 动图 / 页数）。没变就不重建 —— 11 项菜单的 inflate 不便宜。 */
     private var renderedMenuShape: String? = null
@@ -855,7 +858,6 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                         },
                     )
                 }
-                divider()
             }
             if (!isSnapshotMode && !illust.isGif() && illust.page_count == 1) {
                 item(getString(R.string.comic_reader_enter_illust), R.drawable.ic_baseline_menu_book_24) {
@@ -864,8 +866,16 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
                         putExtra(Params.ILLUST_ID, illust.id)
                     })
                 }
-                divider()
             }
+            if (!isSnapshotMode) {
+                item(
+                    DetailTransitionPickerDialog.menuItemLabel(requireContext()),
+                    R.drawable.baseline_auto_awesome_24,
+                ) {
+                    showDetailTransitionPicker()
+                }
+            }
+            divider()
             submenu("${getString(R.string.share)}…", R.drawable.ic_share_black_24dp) {
                 item(getString(R.string.menu_copy_link)) {
                     Common.copy(mContext, ShareIllust.URL_Head + illust.id)
@@ -979,6 +989,27 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
             }
         }
         if (created != null) activeMoreMenu = created
+    }
+
+    private fun dismissTransitionPicker() {
+        activeTransitionPickerDialog?.let { dialog ->
+            if (dialog.isShowing) {
+                dialog.dismiss()
+            }
+        }
+        activeTransitionPickerDialog = null
+    }
+
+    private fun showDetailTransitionPicker() {
+        val hostActivity = activity ?: return
+        dismissTransitionPicker()
+        val created = DetailTransitionPickerDialog.showForDetailActivity(hostActivity) ?: return
+        activeTransitionPickerDialog = created
+        created.setOnDismissListener {
+            if (activeTransitionPickerDialog === created) {
+                activeTransitionPickerDialog = null
+            }
+        }
     }
 
     private fun setupLikeButton(illust: Illust) {
@@ -1686,6 +1717,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         // 仅在 ViewPager 横滑降级时收起菜单；跳模型下载页等宿主 paused 场景保留菜单，回来由 onResume 同步开关态。
         if (hostStillResumed) {
             activeMoreMenu?.dismiss(animated = false)
+            dismissTransitionPicker()
         }
         if (!isSnapshotMode) autoSnapshot.onPause(hostStillResumed)
         super.onPause()
@@ -1764,6 +1796,7 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         bottomSheetPeekApplied = false
         activeMoreMenu?.dismiss(animated = false)
         activeMoreMenu = null
+        dismissTransitionPicker()
         menuIllust = null
         renderedMenuShape = null
         sheetDeltaY = 0
