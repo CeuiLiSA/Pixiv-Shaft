@@ -692,6 +692,13 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Local.setSettings(Shaft.sSettings);
         });
 
+        // 隐藏首页底栏文字，仅显示图标（#1491）。回首页 onResume 即生效，不用重启
+        baseBind.bottomBarHideLabels.setChecked(Shaft.sSettings.isBottomBarHideLabels());
+        baseBind.bottomBarHideLabels.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setBottomBarHideLabels(isChecked);
+            Local.setSettings(Shaft.sSettings);
+        });
+
         // 顶栏跟随列表滚动收起：只作用于「推荐」tab 的紫色 Toolbar，同样回首页即生效
         baseBind.topBarScrollHide.setChecked(Shaft.sSettings.isTopBarHideOnScroll());
         baseBind.topBarScrollHide.setOnCheckedChangeListener((buttonView, isChecked) -> {

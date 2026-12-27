@@ -138,6 +138,8 @@
     <string name="bottom_bar_style_classic">Закрепленная (классическая)</string>
     <string name="bottom_bar_scroll_hide">Скрывать нижнюю панель при прокрутке</string>
     <string name="bottom_bar_scroll_hide_desc">Панель сворачивается при прокрутке вниз и возвращается при прокрутке вверх. Если выключено, панель закреплена и всегда видна</string>
+    <string name="bottom_bar_hide_labels">Скрыть подписи на нижней панели</string>
+    <string name="bottom_bar_hide_labels_desc">Показывать на нижней панели главной страницы только значки без названий вкладок</string>
     <string name="top_bar_scroll_hide">Скрывать верхнюю панель при прокрутке</string>
     <string name="top_bar_scroll_hide_desc">Панель заголовка на странице рекомендаций сворачивается при прокрутке вниз и возвращается при прокрутке вверх. Если выключено, панель закреплена и всегда видна</string>
     <string name="use_account_avatar_as_drawer_icon">Аватар аккаунта вместо иконки боковой панели</string>

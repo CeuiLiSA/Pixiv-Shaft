@@ -161,6 +161,15 @@
                 app:m3Desc="@string/bottom_bar_scroll_hide_desc"
                 app:m3Accessory="toggle" />
 
+            <!-- 隐藏首页底栏文字，仅显示图标（#1491）：回首页 onResume 即生效，不用重启。 -->
+            <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/bottom_bar_hide_labels"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/bottom_bar_hide_labels"
+                app:m3Desc="@string/bottom_bar_hide_labels_desc"
+                app:m3Accessory="toggle" />
+
             <!-- 顶栏跟随列表滚动收起：关掉后 FragmentLeft 把推荐页 Toolbar 的 scrollFlags 清零，
                  并复位已收起的偏移（见 FragmentLeft#applyTopBarScrollSetting），不用重启。 -->
             <ceui.pixiv.widgets.M3SetRowView

@@ -138,6 +138,8 @@
     <string name="bottom_bar_style_classic">固定（クラシック）</string>
     <string name="bottom_bar_scroll_hide">スクロールでボトムバーを隠す</string>
     <string name="bottom_bar_scroll_hide_desc">下スクロールでボトムバーを隠し、上スクロールで戻します。オフにすると常に表示されます</string>
+    <string name="bottom_bar_hide_labels">ボトムバーの文字を非表示</string>
+    <string name="bottom_bar_hide_labels_desc">ホーム画面のボトムバーにタブ名を表示せず、アイコンのみを表示します</string>
     <string name="top_bar_scroll_hide">スクロールでトップバーを隠す</string>
     <string name="top_bar_scroll_hide_desc">おすすめページ上部のタイトルバーを下スクロールで隠し、上スクロールで戻します。オフにすると常に表示されます</string>
     <string name="use_account_avatar_as_drawer_icon">サイドバーアイコンにアカウントアバターを表示</string>

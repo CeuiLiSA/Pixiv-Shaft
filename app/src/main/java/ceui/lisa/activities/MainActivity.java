@@ -90,6 +90,7 @@ import ceui.pixiv.witstudio.widget.WitLiquidGlassView;
 import android.util.TypedValue;
 
 import com.bumptech.glide.Glide;
+import com.google.android.material.navigation.NavigationBarView;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
 
@@ -638,6 +639,14 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             return;
         }
         boolean isFloating = Shaft.sSettings.isBottomBarFloating();
+        boolean hideLabels = Shaft.sSettings.isBottomBarHideLabels();
+        int targetLabelMode =
+                hideLabels
+                        ? NavigationBarView.LABEL_VISIBILITY_UNLABELED
+                        : NavigationBarView.LABEL_VISIBILITY_AUTO;
+        if (baseBind.navigationView.getLabelVisibilityMode() != targetLabelMode) {
+            baseBind.navigationView.setLabelVisibilityMode(targetLabelMode);
+        }
         CoordinatorLayout.LayoutParams lp =
                 (CoordinatorLayout.LayoutParams) baseBind.bottomBarFrame.getLayoutParams();
         if (lp == null) {
@@ -685,6 +694,8 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
         V3Palette palette = V3Palette.from(this);
         String styleKey =
                 isFloating
+                        + "|"
+                        + hideLabels
                         + "|"
                         + targetQuality.ordinal()
                         + "|"

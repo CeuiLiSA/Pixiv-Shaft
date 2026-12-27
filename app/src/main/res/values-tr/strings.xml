@@ -138,6 +138,8 @@
     <string name="bottom_bar_style_classic">Sabit (Klasik)</string>
     <string name="bottom_bar_scroll_hide">Kaydırırken alt çubuğu gizle</string>
     <string name="bottom_bar_scroll_hide_desc">Aşağı kaydırınca alt çubuğu gizler, yukarı kaydırınca geri getirir. Kapalıyken çubuk sabit kalır ve her zaman görünür</string>
+    <string name="bottom_bar_hide_labels">Alt çubuk metinlerini gizle</string>
+    <string name="bottom_bar_hide_labels_desc">Ana sayfa alt gezinme çubuğunda sekme adları olmadan yalnızca simgeleri gösterir</string>
     <string name="top_bar_scroll_hide">Kaydırırken üst çubuğu gizle</string>
     <string name="top_bar_scroll_hide_desc">Öneriler sayfasının üstündeki başlık çubuğu aşağı kaydırınca gizlenir, yukarı kaydırınca geri gelir. Kapalıyken çubuk sabit kalır ve her zaman görünür</string>
     <string name="use_account_avatar_as_drawer_icon">Kenar çubuğu simgesi olarak hesap profilini göster</string>

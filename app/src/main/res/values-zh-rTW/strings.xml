@@ -138,6 +138,8 @@
     <string name="bottom_bar_style_classic">固定（舊版）</string>
     <string name="bottom_bar_scroll_hide">底欄跟隨捲動收合</string>
     <string name="bottom_bar_scroll_hide_desc">向下滑動時收合底欄、上滑恢復顯示；關閉後底欄固定在底部，始終可見</string>
+    <string name="bottom_bar_hide_labels">隱藏底欄文字</string>
+    <string name="bottom_bar_hide_labels_desc">首頁底部導覽列僅顯示圖示，不顯示頁籤名稱</string>
     <string name="top_bar_scroll_hide">頂欄跟隨捲動收合</string>
     <string name="top_bar_scroll_hide_desc">推薦頁頂部的標題列向下滑動時收合、上滑恢復顯示；關閉後固定在頂部，始終可見</string>
     <string name="use_account_avatar_as_drawer_icon">側邊欄圖示顯示為帳號頭像</string>

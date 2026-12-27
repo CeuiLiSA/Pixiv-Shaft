@@ -578,6 +578,9 @@ public class Settings {
     /** 首页底栏是否跟随列表滚动收起（false = 固定常显），见 BottomBarAutoHide.setEnabled。默认开启。 */
     private boolean bottomBarHideOnScroll = true;
 
+    /** 是否隐藏首页底栏页签文字，仅显示图标（#1491），见 MainActivity#applyBottomBarStyle。默认关闭。 */
+    private boolean bottomBarHideLabels = false;
+
     /** 推荐页顶栏是否跟随列表滚动收起（false = 固定常显），见 FragmentLeft#applyTopBarScrollSetting。默认开启。 */
     private boolean topBarHideOnScroll = true;
 
@@ -1829,6 +1832,14 @@ public class Settings {
 
     public void setBottomBarHideOnScroll(boolean hide) {
         this.bottomBarHideOnScroll = hide;
+    }
+
+    public boolean isBottomBarHideLabels() {
+        return bottomBarHideLabels;
+    }
+
+    public void setBottomBarHideLabels(boolean hide) {
+        this.bottomBarHideLabels = hide;
     }
 
     public boolean isTopBarHideOnScroll() {

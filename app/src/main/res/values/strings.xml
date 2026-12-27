@@ -147,6 +147,8 @@
     <string name="bottom_bar_style_classic">固定（旧版）</string>
     <string name="bottom_bar_scroll_hide">底栏跟随滚动收起</string>
     <string name="bottom_bar_scroll_hide_desc">向下滑动时收起底栏、上滑恢复显示；关闭后底栏固定在底部，始终可见</string>
+    <string name="bottom_bar_hide_labels">隐藏底栏文字</string>
+    <string name="bottom_bar_hide_labels_desc">首页底部导航栏仅显示图标，不显示页签名称</string>
     <string name="top_bar_scroll_hide">顶栏跟随滚动收起</string>
     <string name="top_bar_scroll_hide_desc">推荐页顶部的标题栏向下滑动时收起、上滑恢复显示；关闭后固定在顶部，始终可见</string>
     <string name="use_account_avatar_as_drawer_icon">侧边栏图标显示为账号头像</string>

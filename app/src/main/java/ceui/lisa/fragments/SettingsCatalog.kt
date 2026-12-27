@@ -125,6 +125,7 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, R.id.order_select, R.string.string_342, keywords = "底部导航 tab 顺序 排序 页签 bottom bar"))
         add(Entry(APPEARANCE, R.id.bottom_bar_style, R.string.bottom_bar_style, keywords = "底栏 底栏样式 液态玻璃 悬浮 液态玻璃悬浮 固定 旧版 bottom bar style floating liquid glass"))
         add(Entry(APPEARANCE, R.id.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide_desc, keywords = "底栏 底部导航 导航栏 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 bottom bar navigation hide on scroll"))
+        add(Entry(APPEARANCE, R.id.bottom_bar_hide_labels, R.string.bottom_bar_hide_labels, R.string.bottom_bar_hide_labels_desc, keywords = "底栏 底部导航 导航栏 文字 文本 标签 名称 标题 隐藏 隐藏文字 隐藏底栏文字 仅图标 纯图标 图标 bottom bar navigation label labels text name hide icon only"))
         add(Entry(APPEARANCE, R.id.top_bar_scroll_hide, R.string.top_bar_scroll_hide, R.string.top_bar_scroll_hide_desc, keywords = "顶栏 标题栏 工具栏 推荐页 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 top bar toolbar hide on scroll"))
         add(Entry(APPEARANCE, R.id.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon_desc, keywords = "头像 账号头像 侧边栏 抽屉 菜单 左上角 图标 avatar profile drawer menu icon sidebar"))
         add(Entry(APPEARANCE, R.id.drawer_customize, R.string.drawer_customize_title, R.string.drawer_customize_desc, keywords = "侧边栏 侧栏 抽屉 菜单 自定义 增减 隐藏 显示 排序 顺序 常用 固定 精简 入口 customize sidebar drawer menu hide reorder pin"))

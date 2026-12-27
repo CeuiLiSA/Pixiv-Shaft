@@ -138,6 +138,8 @@
     <string name="bottom_bar_style_classic">Pinned (Classic)</string>
     <string name="bottom_bar_scroll_hide">Hide bottom bar on scroll</string>
     <string name="bottom_bar_scroll_hide_desc">Collapse the bottom bar when you scroll down and bring it back when you scroll up. Turn off to keep it pinned and always visible</string>
+    <string name="bottom_bar_hide_labels">Hide bottom bar labels</string>
+    <string name="bottom_bar_hide_labels_desc">Show only icons in the home bottom navigation bar without tab names</string>
     <string name="top_bar_scroll_hide">Hide top bar on scroll</string>
     <string name="top_bar_scroll_hide_desc">The title bar at the top of the Recommend page collapses when you scroll down and comes back when you scroll up. Turn off to keep it pinned and always visible</string>
     <string name="use_account_avatar_as_drawer_icon">Show account avatar as sidebar icon</string>
