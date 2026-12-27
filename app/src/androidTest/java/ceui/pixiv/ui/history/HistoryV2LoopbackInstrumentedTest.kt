@@ -207,7 +207,7 @@ class HistoryV2LoopbackInstrumentedTest {
     }
 
     @Test
-    fun incompleteAcceptedReceiptBacksOffAndRetriesTheSameMutation(): Unit = runBlocking {
+    fun rejectedPayloadsAreIsolatedAndAnIncompleteReceiptRetriesTheSameMutation(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val db = Lazy { database }
@@ -230,15 +230,26 @@ class HistoryV2LoopbackInstrumentedTest {
                     val buffer = Buffer()
                     requireNotNull(request.body).writeTo(buffer)
                     val mutation = Shaft.sGson.fromJson(buffer.readUtf8(), HistoryV2Mutation::class.java)
-                    val receipt = JsonObject().apply {
-                        addProperty("operationId", mutation.operationId)
-                        addProperty("generation", "history-generation")
-                        addProperty("status", "accepted")
-                        addProperty("observedThrough", "2")
-                        if (attempts.incrementAndGet() > 1) addProperty("through", "base2")
+                    val rejection = when (mutation.operationId) {
+                        "bad-encoding" -> 400 to """{"error":"invalid_payload_encoding"}"""
+                        "bad-key" -> 400 to """{"error":"invalid_payload_key"}"""
+                        "oversize" -> 413 to """{"error":"payload_too_large","limit":1048576}"""
+                        else -> null
                     }
                     mutations.add(mutation)
-                    response.code(200).message("OK").body(receipt.toString().toResponseBody(jsonType)).build()
+                    if (rejection != null) {
+                        val (status, body) = rejection
+                        response.code(status).message("Rejected").body(body.toResponseBody(jsonType)).build()
+                    } else {
+                        val receipt = JsonObject().apply {
+                            addProperty("operationId", mutation.operationId)
+                            addProperty("generation", "history-generation")
+                            addProperty("status", "accepted")
+                            addProperty("observedThrough", "2")
+                            if (attempts.incrementAndGet() > 1) addProperty("through", "base2")
+                        }
+                        response.code(200).message("OK").body(receipt.toString().toResponseBody(jsonType)).build()
+                    }
                 } else {
                     response.code(204).message("No content").body("".toResponseBody()).build()
                 }
@@ -266,10 +277,40 @@ class HistoryV2LoopbackInstrumentedTest {
             assertTrue(credentials.accept(viewer, token, "device"))
             val cloud = database.cloudHistoryDao()
             assertTrue(cloud.applyChanges(viewer.uid, "history-generation", null, "change1", 1, "base1", true, emptyList()))
-            database.localHistoryDao().enqueue(HistoryOperation("pref-op", viewer.uid, viewer.generation, now, "sync_pref", enabled = true))
+            val local = database.localHistoryDao()
+            val rejectedIds = listOf("bad-encoding", "bad-key", "oversize")
+            rejectedIds.forEachIndexed { index, id ->
+                val targetId = index + 1L
+                val row = HistoryRecord(viewer.uid, "illust", targetId, now, "title", """{"title":"title"}""")
+                local.record(
+                    row,
+                    HistoryOperation(id, viewer.uid, viewer.generation, now, "upsert", "illust", targetId, now, row.payload),
+                )
+            }
+            local.enqueue(HistoryOperation("pref-op", viewer.uid, viewer.generation, now, "sync_pref", enabled = true))
             sync = HistorySync(db, history, settings, HistoryV2Transport(credentials, origin), Lazy { error("No enrollment expected") })
 
+            assertEquals(rejectedIds, List(3) { mutations.poll(5, TimeUnit.SECONDS)?.operationId })
             val first = requireNotNull(mutations.poll(5, TimeUnit.SECONDS))
+            assertEquals("pref-op", first.operationId)
+            assertEquals("base1", first.base)
+            assertEquals("base1", cloud.syncState(viewer.uid)?.mutationBase)
+            assertEquals(3, local.countByUid(viewer.uid))
+            database.openHelper.readableDatabase.query(
+                "SELECT viewer_uid, operation_id, stage, error FROM browse_history_dead_letter ORDER BY target_id",
+            ).use { cursor ->
+                for ((operationId, error) in listOf(
+                    "bad-encoding" to "invalid_payload_encoding",
+                    "bad-key" to "invalid_payload_key",
+                )) {
+                    assertTrue(cursor.moveToNext())
+                    assertEquals(viewer.uid, cursor.getLong(0))
+                    assertEquals(operationId, cursor.getString(1))
+                    assertEquals("upload", cursor.getString(2))
+                    assertEquals(error, cursor.getString(3))
+                }
+                assertFalse(cursor.moveToNext())
+            }
             assertNull("An incomplete receipt must not trigger immediate replay", mutations.poll(2, TimeUnit.SECONDS))
             sync.wakeQueue(viewer)
             assertEquals(first, mutations.poll(5, TimeUnit.SECONDS))
@@ -278,6 +319,136 @@ class HistoryV2LoopbackInstrumentedTest {
             }
         } finally {
             account.value = 0L
+            tokens.forAccount(viewer.uid).clear()
+            database.close()
+        }
+    }
+
+    @Test
+    fun workMetaChecksAndRetriesIndependentlyOfTheBrowseMutation(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val db = Lazy { database }
+        val tokens = TokenStore("pixshaft-history-work-meta-test").apply { clear() }
+        val account = MutableStateFlow(48_730_006L)
+        val preferences = Settings().apply {
+            isSaveViewHistory = true
+            isCloudHistorySync = true
+            isCloudHistoryConsentShown = true
+        }
+        val settings = SettingsProvider { preferences }
+        val calls = ConcurrentLinkedQueue<Pair<String, JsonObject>>()
+        val submits = AtomicInteger()
+        val firstSubmit = CountDownLatch(1)
+        val finalMutation = CountDownLatch(1)
+        val jsonType = "application/json".toMediaType()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.substringAfter("/v2/history/")
+            val body = Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
+            val json = JsonParser.parseString(body).asJsonObject
+            val targetId = json["targetId"].asInt
+            calls.add(path to json)
+            val (code, reply) = when (path) {
+                "mutations" -> 200 to JsonObject().apply {
+                    addProperty("operationId", json["operationId"].asString)
+                    addProperty("generation", "history-generation")
+                    addProperty("status", "accepted")
+                    addProperty("observedThrough", (targetId + 1).toString())
+                    addProperty("through", "base" + (targetId + 1))
+                    if (targetId == 4) finalMutation.countDown()
+                }.toString()
+                "work-meta/check" -> when (targetId) {
+                    1 -> 200 to """{"ok":true,"needMeta":false,"reason":"verified"}"""
+                    4 -> 404 to """{"error":"not_found"}"""
+                    else -> 200 to """{"ok":true,"needMeta":true,"reason":"check_unavailable"}"""
+                }
+                "work-meta/submit" -> when {
+                    targetId == 3 -> 400 to """{"error":"invalid_payload_key"}"""
+                    submits.incrementAndGet() == 1 -> {
+                        firstSubmit.countDown()
+                        check(finalMutation.await(5, TimeUnit.SECONDS))
+                        503 to """{"error":"work_pack_unavailable"}"""
+                    }
+                    else -> 200 to """{"ok":true,"queued":0,"skipped":1}"""
+                }
+                else -> error("Unexpected history call: $path")
+            }
+            HttpResponse.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("Fixture")
+                .apply { if (code == 503) header("Retry-After", "1") }
+                .body(reply.toResponseBody(jsonType)).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("http://127.0.0.1/").client(client)
+            .addConverterFactory(GsonConverterFactory.create(Shaft.sGson)).build().create(HistoryV2Api::class.java)
+        val origin = HistoryV2Origin({ api }, { true })
+        lateinit var sync: HistorySync
+        val history = BrowseHistory(db, settings, Lazy { sync }, { account.value }, account)
+        val credentials = HistoryV2Credentials(history, origin) { tokens }
+        val viewer = history.viewer.value
+        val now = System.currentTimeMillis()
+        try {
+            val token = HistoryV2Token(
+                scope = "history:sync",
+                uid = viewer.uid,
+                generation = 1,
+                tokenType = "Bearer",
+                sessionId = "session-work-meta",
+                accessToken = "ps_history_at_test",
+                refreshToken = "ps_history_rt_test",
+                accessExpiresAt = now + 60_000,
+                refreshExpiresAt = now + 120_000,
+            )
+            assertTrue(credentials.accept(viewer, token, "device"))
+            val cloud = database.cloudHistoryDao()
+            assertTrue(cloud.applyChanges(viewer.uid, "history-generation", null, "change1", 1, "base1", true, emptyList()))
+            fun recordVisit(targetId: Long) {
+                val payload = """{"id":$targetId,"title":"title","user":{"id":7,"is_followed":true},"is_bookmarked":false}"""
+                val row = HistoryRecord(viewer.uid, "illust", targetId, now, "title", payload)
+                database.localHistoryDao().record(
+                    row,
+                    HistoryOperation("visit-$targetId", viewer.uid, viewer.generation, now, "upsert", "illust", targetId, now, payload),
+                )
+            }
+            recordVisit(1)
+            recordVisit(2)
+            sync = HistorySync(db, history, settings, HistoryV2Transport(credentials, origin), Lazy { error("No enrollment expected") })
+            assertTrue(firstSubmit.await(5, TimeUnit.SECONDS))
+            recordVisit(3)
+            recordVisit(4)
+            sync.wakeQueue(viewer)
+
+            waitFor("Work metadata retries and the old-server fallback complete") {
+                calls.any { (path, json) -> path == "work-meta/check" && json["targetId"].asInt == 4 } &&
+                    cloud.nextWorkMeta(viewer.uid) == null
+            }
+            val mutations = calls.filter { it.first == "mutations" }.map { it.second }
+            assertEquals(listOf(1, 2, 3, 4), mutations.map { it["targetId"].asInt })
+            assertTrue(mutations.all { !it["payload"].asJsonObject["is_bookmarked"].asBoolean })
+            assertEquals("base5", cloud.syncState(viewer.uid)?.mutationBase)
+            val checked = calls.filter { it.first == "work-meta/check" }.map { it.second }
+            assertEquals(listOf(1, 2, 3, 4), checked.map { it["targetId"].asInt })
+            assertEquals("217645ae", checked.first()["hint"].asJsonObject["digest"].asString)
+            val submitted = calls.filter { it.first == "work-meta/submit" }.map { it.second }
+            assertEquals(listOf(2, 2, 3), submitted.map { it["targetId"].asInt })
+            assertEquals(submitted[0], submitted[1])
+            assertTrue(
+                submitted.all {
+                    val payload = it["payload"].asJsonObject
+                    !it.has("operationId") && !payload.has("is_bookmarked") && !payload["user"].asJsonObject.has("is_followed")
+                },
+            )
+            database.openHelper.readableDatabase.query(
+                "SELECT operation_id, stage, error FROM browse_history_dead_letter",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("visit-3", cursor.getString(0))
+                assertEquals("work_meta_submit", cursor.getString(1))
+                assertEquals("invalid_payload_key", cursor.getString(2))
+                assertFalse(cursor.moveToNext())
+            }
+        } finally {
+            account.value = 0
             tokens.forAccount(viewer.uid).clear()
             database.close()
         }

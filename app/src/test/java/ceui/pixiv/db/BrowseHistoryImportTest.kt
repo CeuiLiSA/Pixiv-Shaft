@@ -83,7 +83,7 @@ class BrowseHistoryImportTest {
     }
 
     @Test
-    fun collisionAfterCleaningKeysKeepsOnlyLocalHistory() {
+    fun collisionAfterCleaningKeysKeepsLocalHistoryAndIsolatesUpload() {
         val payload = """{"tags":[{"na\u0000me":"first","name\u0000":"second"}]}"""
         val owner = history.viewer.value
 
@@ -91,6 +91,102 @@ class BrowseHistoryImportTest {
 
         assertEquals(payload, accountRows(UID).single().payload)
         assertEquals(0, queuedVisits(UID))
+        reopen()
+        db.openHelper.readableDatabase.query(
+            "SELECT viewer_uid, target_id, stage, error FROM browse_history_dead_letter",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(UID, cursor.getLong(0))
+            assertEquals(1L, cursor.getLong(1))
+            assertEquals("enqueue", cursor.getString(2))
+            assertEquals("invalid_payload_key", cursor.getString(3))
+            assertFalse(cursor.moveToNext())
+        }
+    }
+
+    @Test
+    fun migrationFrom53CleansUnsentPayloadButPreservesAttemptedRequest() {
+        val cloud = db.cloudHistoryDao()
+        assertTrue(cloud.applyChanges(UID, "generation", null, "change", 4, "base", true, emptyList()))
+        val local = db.localHistoryDao()
+        local.enqueue(HistoryOperation("attempted", UID, "session", 10, "upsert", "illust", 1, 10, "{}"))
+        local.enqueue(HistoryOperation("legacy-collision", UID, "session", 20, "upsert", "illust", 2, 20, "{}"))
+        local.enqueue(HistoryOperation("unsent", UID, "session", 30, "upsert", "illust", 3, 30, "{}"))
+        val raw = """{"title":"a\u0000b","nested":["\uD800","\uD83D\uDE00","\\u0000"]}"""
+        val collision = """{"ti\u0000tle":"first","title":"second"}"""
+        val sqlite = db.openHelper.writableDatabase
+        db.runInTransaction {
+            sqlite.execSQL("UPDATE browse_history_operation SET payload = ?", arrayOf(raw))
+            sqlite.execSQL("UPDATE browse_history_operation SET payload = ? WHERE operation_id = 'legacy-collision'", arrayOf(collision))
+            sqlite.execSQL(
+                "UPDATE browse_history_cloud_attempt SET attempted = 1 WHERE order_id = " +
+                    "(SELECT order_id FROM browse_history_operation WHERE operation_id = 'attempted')",
+            )
+            sqlite.execSQL("DROP TABLE browse_history_dead_letter")
+            sqlite.execSQL("DROP TABLE browse_history_work_meta_queue")
+            sqlite.version = 53
+        }
+        reopen()
+
+        val migratedCloud = db.cloudHistoryDao()
+        val attempted = migratedCloud.prepareNextOperation(UID, 0) as HistoryOperationPreparation.Ready
+        assertEquals("attempted", attempted.operation.operationId)
+        assertEquals(raw, attempted.operation.payload)
+        assertEquals("base", attempted.base)
+        assertEquals(1, migratedCloud.discardOperation(UID, "attempted", attempted.operation.orderId))
+        assertEquals(HistoryOperationPreparation.Quarantined, migratedCloud.prepareNextOperation(UID, 0))
+
+        val unsent = migratedCloud.prepareNextOperation(UID, 0) as HistoryOperationPreparation.Ready
+        assertEquals("unsent", unsent.operation.operationId)
+        assertEquals("base", unsent.base)
+        val snapshot = JsonParser.parseString(unsent.operation.payload).asJsonObject
+        assertEquals("ab", snapshot["title"].asString)
+        val nested = snapshot.getAsJsonArray("nested")
+        assertEquals("\uFFFD", nested[0].asString)
+        assertEquals("\uD83D\uDE00", nested[1].asString)
+        assertEquals("\\u0000", nested[2].asString)
+        reopen()
+        assertEquals(unsent, db.cloudHistoryDao().prepareNextOperation(UID, 0))
+        db.openHelper.readableDatabase.query("SELECT operation_id, stage, error FROM browse_history_dead_letter").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("legacy-collision", cursor.getString(0))
+            assertEquals("prepare", cursor.getString(1))
+            assertEquals("invalid_payload_key", cursor.getString(2))
+            assertFalse(cursor.moveToNext())
+        }
+    }
+
+    @Test
+    fun workMetaQueueStartsAfterAcceptedVisitAndKeepsSubmitProgressAcrossReopen() {
+        val cloud = db.cloudHistoryDao()
+        assertTrue(cloud.applyChanges(UID, "generation", null, "change", 4, "base", true, emptyList()))
+        val payload = """{"id":42,"title":"work"}"""
+        val local = db.localHistoryDao()
+        val visit = HistoryRecord(UID, "illust", 42, 10, "work", payload)
+        local.record(visit, HistoryOperation("visit", UID, "session", 10, "upsert", "illust", 42, 10, payload))
+        val sqlite = db.openHelper.writableDatabase
+        db.runInTransaction {
+            sqlite.execSQL("DROP TABLE browse_history_dead_letter")
+            sqlite.execSQL("DROP TABLE browse_history_work_meta_queue")
+            sqlite.version = 53
+        }
+        reopen()
+
+        val migratedCloud = db.cloudHistoryDao()
+        assertNull(migratedCloud.nextWorkMeta(UID))
+        val ready = migratedCloud.prepareNextOperation(UID, 0) as HistoryOperationPreparation.Ready
+        assertTrue(migratedCloud.finishOperation(UID, "visit", ready.operation.orderId, "generation", 5, "base5", true, payload))
+        val task = requireNotNull(migratedCloud.nextWorkMeta(UID))
+        assertFalse(task.needsSubmit)
+        assertEquals(payload, task.payload)
+        assertNull(migratedCloud.prepareNextOperation(UID, 0))
+        assertEquals(0, migratedCloud.markWorkMetaNeeded(OTHER_UID, task.orderId))
+        assertEquals(1, migratedCloud.markWorkMetaNeeded(UID, task.orderId))
+        reopen()
+
+        assertEquals(task.copy(needsSubmit = true), db.cloudHistoryDao().nextWorkMeta(UID))
+        assertNull(db.cloudHistoryDao().nextWorkMeta(OTHER_UID))
+        assertEquals("base5", db.cloudHistoryDao().syncState(UID)?.mutationBase)
     }
 
     @Test

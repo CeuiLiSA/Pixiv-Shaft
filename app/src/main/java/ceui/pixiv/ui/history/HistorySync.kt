@@ -3,6 +3,8 @@ package ceui.pixiv.ui.history
 import android.os.SystemClock
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.BrowseHistory
+import ceui.pixiv.db.HISTORY_INVALID_PAYLOAD_KEY
+import ceui.pixiv.db.extractHistoryViewerState
 import ceui.pixiv.db.HistoryCloudChange
 import ceui.pixiv.db.HistoryCloudDetail
 import ceui.pixiv.db.HistoryCloudSummary
@@ -12,7 +14,9 @@ import ceui.pixiv.db.HistoryOperationPreparation
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
+import ceui.pixiv.db.HistoryWorkMetaTask
 import ceui.pixiv.services.SettingsProvider
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import dagger.Lazy
 import java.io.IOException
@@ -35,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
+import retrofit2.Response
 import timber.log.Timber
 
 enum class HistorySyncOutcome { Idle, Updated, Retry, PermissionRequired }
@@ -75,6 +80,7 @@ class HistorySync @Inject constructor(
     private var queueRetry: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wake = MutableSharedFlow<HistoryViewer>(replay = 1, extraBufferCapacity = 1)
+    private val workMetaWake = MutableSharedFlow<HistoryViewer>(replay = 1, extraBufferCapacity = 1)
     private val _changed = MutableSharedFlow<HistoryViewer>(extraBufferCapacity = 1)
 
     @Volatile private var firstDeviceOutcome: Pair<HistoryViewer, HistorySyncOutcome>? = null
@@ -100,7 +106,10 @@ class HistorySync @Inject constructor(
                             if (hasCredentials(viewer)) {
                                 permissionLostFor = null
                                 when (network { transport.capability(viewer) }) {
-                                    true -> drainQueue(viewer)
+                                    true -> {
+                                        workMetaWake.tryEmit(viewer)
+                                        drainQueue(viewer)
+                                    }
                                     null -> retryQueue(viewer)
                                     false -> Unit
                                 }
@@ -108,6 +117,18 @@ class HistorySync @Inject constructor(
                             }
                         }
                     }
+                }
+            }
+        }
+        startWorkMetaQueue()
+    }
+
+    private fun startWorkMetaQueue() {
+        scope.launch {
+            history.viewer.collectLatest { viewer ->
+                if (viewer.uid <= 0) return@collectLatest
+                workMetaWake.filter { it == viewer }.onStart { emit(viewer) }.collect {
+                    work { drainWorkMeta(viewer) }
                 }
             }
         }
@@ -551,11 +572,24 @@ class HistorySync @Inject constructor(
                 is HistoryOperationPreparation.Expired -> {
                     dao.discardOperation(viewer.uid, next.operation.operationId, next.operation.orderId)
                 }
+                HistoryOperationPreparation.Quarantined -> Unit
                 is HistoryOperationPreparation.Ready -> {
                     if (!current(viewer)) return
                     val op = next.operation
                     if (!history.syncRequested() && op.op !in setOf("sync_pref", "clear_cloud")) return
                     val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+                    val targetIdStr = op.targetId?.toString()
+                    val canSkipMeta = op.op == "upsert" && payload != null && op.targetType != null && targetIdStr != null && !next.attempted
+                    val precheckOk = if (canSkipMeta) {
+                        val hint = HistoryWorkMetadata.hint(op.targetType, payload)
+                        val checked = network { transport.checkWorkMeta(viewer, HistoryWorkMetaCheck(op.targetType, targetIdStr, hint)) }
+                        if (!current(viewer)) return
+                        checked != null && checked.isSuccessful && checked.body()?.ok == true && checked.body()?.needMeta == false
+                    } else {
+                        false
+                    }
+                    val outboundPayload = if (precheckOk) extractHistoryViewerState(payload) else payload
+                    val outboundMode = if (precheckOk) "viewer_state" else null
                     val sent = network {
                         transport.mutate(
                             viewer,
@@ -564,10 +598,11 @@ class HistorySync @Inject constructor(
                                 next.base,
                                 if (op.op == "clear_cloud") "clear_all" else op.op,
                                 op.targetType,
-                                op.targetId?.toString(),
+                                targetIdStr,
                                 op.viewedAt?.toString(),
-                                payload,
+                                outboundPayload,
                                 op.enabled,
+                                outboundMode,
                             )
                         )
                     } ?: return retryQueue(viewer)
@@ -577,8 +612,12 @@ class HistorySync @Inject constructor(
                         return retryQueue(viewer)
                     }
                     if (sent.code() == 400 || sent.code() == 413) {
-                        sent.errorBody()?.close()
-                        dao.discardOperation(viewer.uid, op.operationId, op.orderId)
+                        val error = sent.historyReceipt()?.error
+                        if (sent.code() == 400 && (error == "invalid_payload_encoding" || error == HISTORY_INVALID_PAYLOAD_KEY)) {
+                            dao.quarantineOperation(viewer.uid, op.operationId, op.orderId, "upload", error)
+                        } else {
+                            dao.discardOperation(viewer.uid, op.operationId, op.orderId)
+                        }
                         return@repeat
                     }
                     val receipt = sent.historyReceipt()
@@ -599,6 +638,11 @@ class HistorySync @Inject constructor(
                         val accepted = receipt.status == "accepted"
                         val base = receipt.through?.takeIf { it.isNotBlank() }
                         if (accepted && base == null) return retryIfAuthorized()
+                        val workMetaPayload = if (accepted && !precheckOk && op.op == "upsert" && history.syncRequested()) {
+                            HistoryWorkMetadata.snapshot(op.targetType, op.targetId, op.payload)
+                        } else {
+                            null
+                        }
                         val finished = dao.finishOperation(
                             viewer.uid,
                             op.operationId,
@@ -606,8 +650,10 @@ class HistorySync @Inject constructor(
                             next.generation,
                             through,
                             base,
-                            accepted
+                            accepted,
+                            workMetaPayload,
                         )
+                        if (finished && workMetaPayload != null) workMetaWake.tryEmit(viewer)
                         if (finished && accepted && op.op in setOf("delete_one", "clear_type", "clear_all", "clear_cloud") &&
                             current(viewer)
                         ) {
@@ -619,6 +665,88 @@ class HistorySync @Inject constructor(
         }
         retryQueue(viewer, 1_000)
     }
+
+    private suspend fun drainWorkMeta(viewer: HistoryViewer) {
+        while (canUploadWorkMeta(viewer)) {
+            dao.expireWorkMeta(viewer.uid, System.currentTimeMillis() - MAX_REPLAY_MS)
+            val task = dao.nextWorkMeta(viewer.uid) ?: return
+            when (network { transport.capability(viewer) }) {
+                false -> return
+                null -> {
+                    delay(WORK_META_RETRY_MS)
+                    continue
+                }
+                true -> Unit
+            }
+            val retryAfter = try {
+                uploadWorkMeta(viewer, task)
+            } catch (_: JsonParseException) {
+                WORK_META_RETRY_MS
+            }
+            if (retryAfter != null) delay(retryAfter)
+        }
+    }
+
+    private suspend fun uploadWorkMeta(viewer: HistoryViewer, task: HistoryWorkMetaTask): Long? {
+        val payload = runCatching { JsonParser.parseString(task.payload).asJsonObject }.getOrNull()
+        if (payload == null) {
+            dao.quarantineWorkMeta(task, "work_meta_prepare", "invalid_payload")
+            return null
+        }
+        val targetId = task.targetId.toString()
+        if (!task.needsSubmit) {
+            val request = HistoryWorkMetaCheck(task.targetType, targetId, HistoryWorkMetadata.hint(task.targetType, payload))
+            val checked = network { transport.checkWorkMeta(viewer, request) } ?: return WORK_META_RETRY_MS
+            if (!canUploadWorkMeta(viewer)) {
+                checked.errorBody()?.close()
+                return null
+            }
+            if (!checked.isSuccessful) return handleWorkMetaFailure(task, checked, "work_meta_check")
+            val result = checked.body()
+            if (result?.ok != true || result.needMeta == null) return WORK_META_RETRY_MS
+            if (!result.needMeta) {
+                dao.discardWorkMeta(task.viewerUid, task.orderId)
+                return null
+            }
+        }
+
+        if (!canUploadWorkMeta(viewer) || dao.markWorkMetaNeeded(task.viewerUid, task.orderId) == 0) return null
+        val request = HistoryWorkMetaSubmit(task.targetType, targetId, payload)
+        val submitted = network { transport.submitWorkMeta(viewer, request) } ?: return WORK_META_RETRY_MS
+        if (!canUploadWorkMeta(viewer)) {
+            submitted.errorBody()?.close()
+            return null
+        }
+        if (!submitted.isSuccessful) return handleWorkMetaFailure(task, submitted, "work_meta_submit")
+        if (submitted.body()?.ok != true) return WORK_META_RETRY_MS
+        dao.discardWorkMeta(task.viewerUid, task.orderId)
+        return null
+    }
+
+    private fun handleWorkMetaFailure(task: HistoryWorkMetaTask, response: Response<*>, stage: String): Long? {
+        if (response.code() == 400 || response.code() == 413) {
+            val error = response.errorBody()?.use { body ->
+                runCatching { JsonParser.parseReader(body.charStream()).asJsonObject["error"]?.asString }.getOrNull()
+            }
+            if (error != null && error in setOf("invalid_target", "invalid_payload", HISTORY_INVALID_PAYLOAD_KEY, "payload_too_large")) {
+                dao.quarantineWorkMeta(task, stage, error)
+            } else {
+                dao.discardWorkMeta(task.viewerUid, task.orderId)
+            }
+            return null
+        }
+
+        response.errorBody()?.close()
+        if (response.code() in setOf(404, 405, 410, 501)) {
+            // This server has already received the full mutation for every queued snapshot.
+            dao.clearWorkMeta(task.viewerUid)
+        }
+        val waitSeconds = response.headers()["Retry-After"]?.toLongOrNull()?.coerceIn(1, 86_400)
+        return waitSeconds?.times(1_000) ?: WORK_META_RETRY_MS
+    }
+
+    private fun canUploadWorkMeta(viewer: HistoryViewer): Boolean =
+        history.syncRequested() && hasCredentials(viewer) && transport.knownCapability(viewer) != false
 
     private suspend fun seedMutationBaseline(viewer: HistoryViewer): Boolean {
         val head = network { transport.changes(viewer, null).usableBody() } ?: return false
@@ -666,6 +794,7 @@ class HistorySync @Inject constructor(
 
     private companion object {
         const val MAX_REPLAY_MS = 14L * 86_400_000
+        const val WORK_META_RETRY_MS = 30_000L
         const val COVERAGE_TTL_MS = 15L * 60_000
         const val FIRST_DEVICE_RETRY_MS = 30_000L
         const val FIRST_DEVICE_MAX_RETRY_MS = 5L * 60_000L
