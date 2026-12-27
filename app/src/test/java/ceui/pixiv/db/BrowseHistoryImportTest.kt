@@ -16,6 +16,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.fragments.HistoryImportUi
 import ceui.lisa.utils.Settings
 import ceui.pixiv.session.SessionManager
+import com.google.gson.JsonParser
 import dagger.Lazy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -59,6 +60,37 @@ class BrowseHistoryImportTest {
     fun close() {
         db.close()
         app.deleteDatabase(DB_NAME)
+    }
+
+    @Test
+    fun importedSnapshotIsSanitizedOnlyForUpload() {
+        val payload = """{"title":"a\u0000b","tags":[{"na\u0000me":"\uD800tag\uDC00"}],"user":{"name":"\uD83D\uDE00\n\\u0000","is_followed":false},"null_value":null}"""
+        val owner = history.viewer.value
+
+        assertTrue(history.mergeImportedHistory(owner, HistoryRecord(0, "illust", 1, 100, null, payload), sync = true))
+
+        assertEquals(payload, accountRows(UID).single().payload)
+        db.openHelper.readableDatabase.query("SELECT payload FROM browse_history_operation").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val snapshot = JsonParser.parseString(cursor.getString(0)).asJsonObject
+            assertEquals("ab", snapshot["title"].asString)
+            assertEquals("\uFFFDtag\uFFFD", snapshot.getAsJsonArray("tags")[0].asJsonObject["name"].asString)
+            val user = snapshot.getAsJsonObject("user")
+            assertEquals("\uD83D\uDE00\n\\u0000", user["name"].asString)
+            assertFalse(user["is_followed"].asBoolean)
+            assertTrue(snapshot["null_value"].isJsonNull)
+        }
+    }
+
+    @Test
+    fun collisionAfterCleaningKeysKeepsOnlyLocalHistory() {
+        val payload = """{"tags":[{"na\u0000me":"first","name\u0000":"second"}]}"""
+        val owner = history.viewer.value
+
+        assertTrue(history.mergeImportedHistory(owner, HistoryRecord(0, "illust", 1, 100, null, payload), sync = true))
+
+        assertEquals(payload, accountRows(UID).single().payload)
+        assertEquals(0, queuedVisits(UID))
     }
 
     @Test
