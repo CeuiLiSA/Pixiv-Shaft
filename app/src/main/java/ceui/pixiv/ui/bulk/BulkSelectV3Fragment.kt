@@ -1,6 +1,8 @@
 package ceui.pixiv.ui.bulk
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -8,13 +10,16 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
@@ -22,23 +27,30 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
-import ceui.pixiv.api.model.Illust
 import ceui.pixiv.actions.PixivActions
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.chat.base.viewModels
+import ceui.pixiv.ui.common.DownloadBadgeState
+import ceui.pixiv.ui.common.DownloadedMarkerStore
+import ceui.pixiv.ui.common.downloadedMarkerStoreOrNull
 import ceui.pixiv.ui.common.tintMenuIconsWhite
 import ceui.pixiv.ui.detail.showV3Menu
 import ceui.pixiv.ui.download.DownloadExportLinks
 import ceui.pixiv.ui.download.originalUrlsOf
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
-import ceui.pixiv.utils.SystemBars
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ceui.pixiv.ui.navigation.TemplateRoute
+
+/** 本地「已下载 / 部分下载」索引预热或变更时的局部重绑标记：只刷新角标，不重发缩略图请求。 */
+private val PAYLOAD_DOWNLOAD_MARKER_CHANGED = Any()
 
 /** 批量选择页的交接数据缓存，跨旋转保留，避免重复 take 导致列表空态。 */
 private class BulkSelectRequestViewModel : ViewModel() {
@@ -75,10 +87,26 @@ class BulkSelectV3Fragment : Fragment() {
 
     private val bulkViewModel by viewModels { BulkSelectRequestViewModel() }
 
+    @VisibleForTesting
+    internal var downloadedMarkerStoreOverride: DownloadedMarkerStore? = null
+
+    private val downloadedMarkerStore: DownloadedMarkerStore? by lazy(LazyThreadSafetyMode.NONE) {
+        downloadedMarkerStoreOverride ?: requireContext().downloadedMarkerStoreOrNull()
+    }
+
+    private var lastDownloadMarkerRevision: Long = 0L
+
     private val items = mutableListOf<SelectableItem>()
     private val adapter: BulkSelectAdapter by lazy {
-        BulkSelectAdapter(items) { pos, itemView -> toggleAt(pos, itemView) }
+        BulkSelectAdapter(
+            items = items,
+            downloadStateOf = ::downloadBadgeStateOf,
+            onToggle = { pos, itemView -> toggleAt(pos, itemView) },
+        )
     }
+
+    private fun downloadBadgeStateOf(illust: Illust): DownloadBadgeState =
+        downloadedMarkerStore?.stateOf(illust) ?: DownloadBadgeState.NONE
 
     private fun toggleAt(pos: Int, itemView: View) {
         if (pos < 0 || pos >= items.size) return
@@ -164,6 +192,7 @@ class BulkSelectV3Fragment : Fragment() {
         hint.text = getString(R.string.bulk_select_loading)
         btnConfirm.isEnabled = false
         setBookmarkActionsEnabled(false)
+        observeDownloadMarkerRevision()
 
         val restored = bulkViewModel.items
         if (restored != null) {
@@ -433,6 +462,47 @@ class BulkSelectV3Fragment : Fragment() {
     }
 
     /**
+     * 订阅本地已下载角标中枢的版本号（对齐 [ceui.pixiv.ui.common.IllustFeedFragment]）：
+     * 后台索引预热完成或下载表变更时，仅对受影响卡片做局部 payload 重绑，不重发缩略图请求。
+     */
+    private fun observeDownloadMarkerRevision() {
+        val store = downloadedMarkerStore ?: return
+        lastDownloadMarkerRevision = store.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.observeRevision().collect { revision ->
+                    if (revision == lastDownloadMarkerRevision) return@collect
+                    val changedIds = store.changedIdsBetween(lastDownloadMarkerRevision, revision)
+                    lastDownloadMarkerRevision = revision
+                    if (changedIds?.isEmpty() != true) {
+                        rebindDownloadBadges(changedIds)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rebindDownloadBadges(changedIds: Set<Long>?) {
+        if (items.isEmpty()) return
+        if (changedIds == null) {
+            adapter.notifyItemRangeChanged(0, items.size, PAYLOAD_DOWNLOAD_MARKER_CHANGED)
+            return
+        }
+        var start = -1
+        items.forEachIndexed { index, item ->
+            if (item.illust.id in changedIds) {
+                if (start < 0) start = index
+            } else if (start >= 0) {
+                adapter.notifyItemRangeChanged(start, index - start, PAYLOAD_DOWNLOAD_MARKER_CHANGED)
+                start = -1
+            }
+        }
+        if (start >= 0) {
+            adapter.notifyItemRangeChanged(start, items.size - start, PAYLOAD_DOWNLOAD_MARKER_CHANGED)
+        }
+    }
+
+    /**
      * Master-checkbox 模式：根据"可选项有多少已选中"切 toolbar 单按钮的 icon + title。
      *  - 没全选（含部分选中 / 全没选） → ic_select_all_24，title="全选"
      *  - 已全选（可选项全选中）       → ic_deselect_24，title="取消全选"
@@ -456,12 +526,39 @@ private data class SelectableItem(
 
 private class BulkSelectAdapter(
     private val items: List<SelectableItem>,
+    private val downloadStateOf: (Illust) -> DownloadBadgeState,
     private val onToggle: (position: Int, itemView: View) -> Unit,
 ) : RecyclerView.Adapter<BulkSelectAdapter.VH>() {
 
+    private var cachedPalette: V3Palette? = null
+    private var cachedNightModeMask: Int = -1
+
+    private fun paletteFor(context: Context): V3Palette {
+        val nightModeMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val existing = cachedPalette
+        if (existing != null && cachedNightModeMask == nightModeMask) return existing
+        return V3Palette.from(context).also {
+            cachedPalette = it
+            cachedNightModeMask = nightModeMask
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.cell_bulk_select_v3, parent, false)
-        return VH(v)
+        val palette = paletteFor(parent.context)
+        val density = parent.resources.displayMetrics.density
+        return VH(v).apply {
+            downloadedBadge.background = palette.pillPrimary(999f * density)
+            downloadedBadge.setTextColor(palette.onPrimary)
+        }
+    }
+
+    override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === PAYLOAD_DOWNLOAD_MARKER_CHANGED }) {
+            bindDownloadBadge(h, items[pos].illust)
+            return
+        }
+        super.onBindViewHolder(h, pos, payloads)
     }
 
     override fun onBindViewHolder(h: VH, pos: Int) {
@@ -490,6 +587,9 @@ private class BulkSelectAdapter(
         // GIF 徽章（不可选项才显示，跟 checkBadge 互斥）
         h.gifBadge.visibility = if (illust.isGif()) View.VISIBLE else View.GONE
 
+        // 本地已下载 / 部分下载徽章
+        bindDownloadBadge(h, illust)
+
         // —— 选中态：边框 + 圆形勾标 + 微缩小 ——
         val isSelected = item.selected && item.selectable
         h.selectedBorder.visibility = if (isSelected) View.VISIBLE else View.GONE
@@ -505,12 +605,29 @@ private class BulkSelectAdapter(
         h.itemView.setOnClickListener { onToggle(h.bindingAdapterPosition, it) }
     }
 
+    private fun bindDownloadBadge(h: VH, illust: Illust) {
+        when (downloadStateOf(illust)) {
+            DownloadBadgeState.FULL -> {
+                h.downloadedBadge.visibility = View.VISIBLE
+                h.downloadedBadge.setText(R.string.illust_badge_downloaded)
+            }
+            DownloadBadgeState.PARTIAL -> {
+                h.downloadedBadge.visibility = View.VISIBLE
+                h.downloadedBadge.setText(R.string.illust_badge_partially_downloaded)
+            }
+            DownloadBadgeState.NONE -> {
+                h.downloadedBadge.visibility = View.GONE
+            }
+        }
+    }
+
     override fun getItemCount(): Int = items.size
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val thumb: ImageView = v.findViewById(R.id.thumb)
         val pBadge: TextView = v.findViewById(R.id.pBadge)
         val gifBadge: TextView = v.findViewById(R.id.gifBadge)
+        val downloadedBadge: TextView = v.findViewById(R.id.downloadedBadge)
         val selectedBorder: View = v.findViewById(R.id.selectedBorder)
         val checkBadge: ImageView = v.findViewById(R.id.checkBadge)
     }

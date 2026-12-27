@@ -9,7 +9,7 @@
    - thumb 图 + selectedBorder(半透 colorPrimary scrim,选中时显示)都是 thumbContainer
      的 child,被同一份 14dp outline 一起剪 —— scrim 跟 image 圆角 PIXEL 级一致,
      根本没有"两条圆角对不对齐"可比的东西
-   - 顶角 checkBadge / pBadge / gifBadge 同样 child(margin 6dp 离圆角足够远不会被剪)
+   - 顶角 checkBadge / pBadge 与底部 gifBadge / downloadedBadge 同样 child(margin 6dp 离圆角足够远不会被剪)
 
   历史:第一版用 CardView 包 + 单独一个 selectedBorder stroke View,stroke 跟 image
   outline 算法对不上几个像素,肉眼看"贴不上"。inset 障眼法又留了 2dp 沟,用户还是
@@ -62,15 +62,45 @@
             tools:text="3P"
             tools:visibility="visible" />
 
-        <!-- GIF 徽章(左下,避开右上 checkBadge 的位置;GIF 不可选所以也不会有 checkBadge) -->
-        <TextView
-            android:id="@+id/gifBadge"
-            style="@style/V3StatusBadge"
+        <!-- 底部左下徽章栈：GIF 在上、已下载/部分下载在下，避开右上 checkBadge 且窄列下互不遮挡 -->
+        <LinearLayout
+            android:id="@+id/bottomBadges"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
             android:layout_margin="6dp"
-            android:textColor="#FFB454"
-            android:visibility="gone"
-            tools:text="GIF" />
+            android:gravity="start"
+            android:orientation="vertical">
+
+            <!-- GIF 徽章 -->
+            <TextView
+                android:id="@+id/gifBadge"
+                style="@style/V3StatusBadge"
+                android:textColor="#FFB454"
+                android:visibility="gone"
+                tools:text="GIF" />
+
+            <!-- 已下载 / 部分下载徽章（主题强调色胶囊，运行期由 V3Palette 设底色与高对比度字色） -->
+            <TextView
+                android:id="@+id/downloadedBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="7dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="3dp"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:background="@drawable/v3_status_badge_bg"
+                tools:text="@string/illust_badge_downloaded"
+                tools:visibility="visible" />
+        </LinearLayout>
 
         <!-- 选中勾标:28dp colorPrimary 实心圆 + 白勾,右上角,只在选中时显示。
              elevation 想加但 clipToOutline 父会截阴影,留 0 -->
