@@ -1,6 +1,5 @@
 package ceui.pixiv.utils
 
-import ceui.lisa.activities.Shaft
 import ceui.lisa.models.ProfileBean
 import ceui.lisa.models.UserDetailResponse
 import ceui.lisa.models.WorkspaceBean
@@ -35,7 +34,7 @@ object CorpusArchiveFallback {
     private const val MAX_TRACKED_IDS = 256
 
     private val archiveGson: Gson by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        runCatching { Shaft.sGson }.getOrNull() ?: Gson()
+        Gson()
     }
 
     private val recoveredIllustIds: MutableMap<Long, Boolean> = Collections.synchronizedMap(
