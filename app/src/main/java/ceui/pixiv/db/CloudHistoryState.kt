@@ -129,6 +129,7 @@ data class HistoryCloudAttempt(
     val base: String,
     @ColumnInfo(name = "bound_through") val boundThrough: Long,
     val attempted: Boolean,
+    @ColumnInfo(name = "payload_mode") val payloadMode: String? = null,
 )
 
 @Entity(
@@ -149,12 +150,26 @@ data class HistoryWorkMetaTask(
 )
 
 sealed interface HistoryOperationPreparation {
-    data class Ready(val operation: HistoryOperation, val base: String, val generation: String, val attempted: Boolean = false) :
-        HistoryOperationPreparation
+    data class Ready(
+        val operation: HistoryOperation,
+        val base: String,
+        val generation: String,
+        val payloadMode: String? = null,
+    ) : HistoryOperationPreparation
 
     data class Expired(val operation: HistoryOperation) : HistoryOperationPreparation
 
     data object Quarantined : HistoryOperationPreparation
+}
+
+internal sealed interface HistoryQueueHead {
+    data class Ready(val prepared: HistoryOperationPreparation.Ready) : HistoryQueueHead
+
+    data class NeedsPrecheck(val operation: HistoryOperation) : HistoryQueueHead
+
+    data class Expired(val operation: HistoryOperation) : HistoryQueueHead
+
+    data object Quarantined : HistoryQueueHead
 }
 
 internal const val CLOUD_KEY_VISIBLE = """
@@ -572,24 +587,24 @@ abstract class HistoryCloudDao {
     }
 
     @Transaction
-    open fun prepareNextOperation(
+    internal open fun inspectNextOperation(
         uid: Long,
         notBefore: Long,
         allowVisits: Boolean = true,
-    ): HistoryOperationPreparation? {
+    ): HistoryQueueHead? {
         val operation = nextOperation(uid, allowVisits) ?: return null
         val baseline = attempt(operation.orderId)
         if (operation.createdAt < notBefore || (operation.op == "upsert" && baseline == null)) {
-            return HistoryOperationPreparation.Expired(operation)
+            return HistoryQueueHead.Expired(operation)
         }
         val state = syncState(uid) ?: return null
-        if (baseline != null && baseline.generation != state.generation) return HistoryOperationPreparation.Expired(operation)
+        if (baseline != null && baseline.generation != state.generation) return HistoryQueueHead.Expired(operation)
         // Also clean rows queued before this upgrade. A possibly committed request must replay unchanged.
         val readyOperation = if (operation.payload != null && baseline?.attempted != true) {
             when (val upload = cleanHistoryUploadPayload(operation.payload)) {
                 is HistoryUploadPayload.Rejected -> {
                     quarantineOperation(uid, operation.operationId, operation.orderId, "prepare", upload.error)
-                    return HistoryOperationPreparation.Quarantined
+                    return HistoryQueueHead.Quarantined
                 }
                 is HistoryUploadPayload.Cleaned -> {
                     if (upload.json != operation.payload) updateUnsentPayload(operation.orderId, upload.json)
@@ -599,17 +614,70 @@ abstract class HistoryCloudDao {
         } else {
             operation
         }
+        if (baseline != null && !baseline.attempted &&
+            readyOperation.op == "upsert" && readyOperation.payload != null &&
+            readyOperation.targetType != null && readyOperation.targetId != null
+        ) {
+            return HistoryQueueHead.NeedsPrecheck(readyOperation)
+        }
         // A visit's first attempt uses the sequence known when it was queued.
         // Persist the exact cursor so a lost receipt can be recovered with the same request.
         val ready = baseline ?: HistoryCloudAttempt(
-            operation.orderId,
+            readyOperation.orderId,
             state.generation,
             state.mutationBase,
             state.mutationThrough,
             attempted = true,
         )
         if (baseline == null || !baseline.attempted) putAttempt(ready.copy(attempted = true))
-        return HistoryOperationPreparation.Ready(readyOperation, ready.base, ready.generation, baseline?.attempted == true)
+        return HistoryQueueHead.Ready(
+            HistoryOperationPreparation.Ready(readyOperation, ready.base, ready.generation, ready.payloadMode),
+        )
+    }
+
+    @Transaction
+    internal open fun commitPrecheckedOperation(
+        uid: Long,
+        operationId: String,
+        orderId: Long,
+        viewerStatePayload: String?,
+        useViewerState: Boolean,
+    ): HistoryOperationPreparation.Ready? {
+        val operation = matchingOperation(uid, operationId, orderId) ?: return null
+        val baseline = attempt(orderId) ?: return null
+        val state = syncState(uid) ?: return null
+        if (baseline.generation != state.generation) return null
+        if (baseline.attempted) {
+            return HistoryOperationPreparation.Ready(operation, baseline.base, baseline.generation, baseline.payloadMode)
+        }
+        val finalOperation = if (useViewerState) {
+            if (viewerStatePayload != operation.payload) updateUnsentPayload(orderId, viewerStatePayload)
+            operation.copy(payload = viewerStatePayload)
+        } else {
+            operation
+        }
+        val mode = if (useViewerState) "viewer_state" else null
+        putAttempt(baseline.copy(attempted = true, payloadMode = mode))
+        return HistoryOperationPreparation.Ready(finalOperation, baseline.base, baseline.generation, mode)
+    }
+
+    @Transaction
+    open fun prepareNextOperation(
+        uid: Long,
+        notBefore: Long,
+        allowVisits: Boolean = true,
+    ): HistoryOperationPreparation? = when (val head = inspectNextOperation(uid, notBefore, allowVisits)) {
+        null -> null
+        is HistoryQueueHead.Ready -> head.prepared
+        is HistoryQueueHead.Expired -> HistoryOperationPreparation.Expired(head.operation)
+        HistoryQueueHead.Quarantined -> HistoryOperationPreparation.Quarantined
+        is HistoryQueueHead.NeedsPrecheck -> commitPrecheckedOperation(
+            uid,
+            head.operation.operationId,
+            head.operation.orderId,
+            viewerStatePayload = null,
+            useViewerState = false,
+        )
     }
 
     @Transaction
@@ -622,6 +690,7 @@ abstract class HistoryCloudDao {
         base: String?,
         accepted: Boolean,
         workMetaPayload: String? = null,
+        workMetaNeedsSubmit: Boolean = false,
     ): Boolean {
         val operation = matchingOperation(uid, operationId, orderId) ?: return false
         if (attempt(orderId)?.takeIf { it.attempted }?.generation != generation) return false
@@ -653,6 +722,7 @@ abstract class HistoryCloudDao {
                                 createdAt = operation.createdAt,
                                 viewedAt = viewedAt,
                                 payload = workMetaPayload,
+                                needsSubmit = workMetaNeedsSubmit,
                             ),
                         )
                     }

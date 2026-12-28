@@ -157,6 +157,139 @@ class BrowseHistoryImportTest {
     }
 
     @Test
+    fun migrationFrom53AddsPayloadModeWithoutLosingQueuedState() {
+        val cloud = db.cloudHistoryDao()
+        assertTrue(cloud.applyChanges(UID, "generation", null, "change", 4, "base", true, emptyList()))
+        val payload = """{"id":42,"title":"work"}"""
+        val local = db.localHistoryDao()
+        local.record(
+            HistoryRecord(UID, "illust", 42, 10, "work", payload),
+            HistoryOperation("visit-42", UID, "session", 10, "upsert", "illust", 42, 10, payload),
+        )
+        val sqlite = db.openHelper.writableDatabase
+        // Simulate a real v53 schema (e.g. v4.9.16) where browse_history_cloud_attempt had no payload_mode column.
+        db.runInTransaction {
+            sqlite.execSQL(
+                "CREATE TABLE browse_history_cloud_attempt_v53 (" +
+                    "order_id INTEGER NOT NULL PRIMARY KEY, generation TEXT NOT NULL, base TEXT NOT NULL, " +
+                    "bound_through INTEGER NOT NULL, attempted INTEGER NOT NULL, " +
+                    "FOREIGN KEY (order_id) REFERENCES browse_history_operation(order_id) ON DELETE CASCADE)",
+            )
+            sqlite.execSQL(
+                "INSERT INTO browse_history_cloud_attempt_v53 (order_id, generation, base, bound_through, attempted) " +
+                    "SELECT order_id, generation, base, bound_through, attempted FROM browse_history_cloud_attempt",
+            )
+            sqlite.execSQL("DROP TABLE browse_history_cloud_attempt")
+            sqlite.execSQL("ALTER TABLE browse_history_cloud_attempt_v53 RENAME TO browse_history_cloud_attempt")
+            sqlite.execSQL("DROP TABLE browse_history_dead_letter")
+            sqlite.execSQL("DROP TABLE browse_history_work_meta_queue")
+            sqlite.version = 53
+        }
+        reopen()
+
+        assertEquals(1, accountRows(UID).size)
+        val head = db.cloudHistoryDao().inspectNextOperation(UID, 0) as HistoryQueueHead.NeedsPrecheck
+        assertEquals("visit-42", head.operation.operationId)
+        val ready = db.cloudHistoryDao().prepareNextOperation(UID, 0) as HistoryOperationPreparation.Ready
+        assertEquals("visit-42", ready.operation.operationId)
+        assertNull(ready.payloadMode)
+        assertEquals(ready, db.cloudHistoryDao().prepareNextOperation(UID, 0))
+    }
+
+    @Test
+    fun viewerStatePrecheckPersistsPayloadModeAcrossReopenAndMarksWorkMetaNeedsSubmit() {
+        val cloud = db.cloudHistoryDao()
+        assertTrue(cloud.applyChanges(UID, "generation", null, "change", 4, "base", true, emptyList()))
+        val fullPayload = """{"id":42,"title":"work","is_bookmarked":true,"user":{"id":7,"is_followed":false}}"""
+        val local = db.localHistoryDao()
+        local.record(
+            HistoryRecord(UID, "illust", 42, 10, "work", fullPayload),
+            HistoryOperation("visit-viewer-state", UID, "session", 10, "upsert", "illust", 42, 10, fullPayload),
+        )
+        local.record(
+            HistoryRecord(UID, "illust", 43, 20, "work2", """{"id":43,"title":"work2"}"""),
+            HistoryOperation("visit-needs-submit", UID, "session", 20, "upsert", "illust", 43, 20, """{"id":43,"title":"work2"}"""),
+        )
+
+        val firstHead = cloud.inspectNextOperation(UID, 0) as HistoryQueueHead.NeedsPrecheck
+        assertEquals("visit-viewer-state", firstHead.operation.operationId)
+        val viewerState = extractHistoryViewerState(JsonParser.parseString(firstHead.operation.payload).asJsonObject)
+        val committed = requireNotNull(
+            cloud.commitPrecheckedOperation(
+                UID,
+                firstHead.operation.operationId,
+                firstHead.operation.orderId,
+                viewerState?.toString(),
+                useViewerState = true,
+            ),
+        )
+        assertEquals("viewer_state", committed.payloadMode)
+        assertEquals(viewerState.toString(), committed.operation.payload)
+
+        reopen()
+        val replayedHead = db.cloudHistoryDao().inspectNextOperation(UID, 0) as HistoryQueueHead.Ready
+        assertEquals(committed, replayedHead.prepared)
+        assertEquals(committed, db.cloudHistoryDao().prepareNextOperation(UID, 0))
+        assertTrue(
+            db.cloudHistoryDao().finishOperation(
+                UID,
+                committed.operation.operationId,
+                committed.operation.orderId,
+                "generation",
+                5,
+                "base5",
+                accepted = true,
+            ),
+        )
+        assertNull(db.cloudHistoryDao().nextWorkMeta(UID))
+
+        val secondHead = db.cloudHistoryDao().inspectNextOperation(UID, 0) as HistoryQueueHead.NeedsPrecheck
+        val secondReady = requireNotNull(
+            db.cloudHistoryDao().commitPrecheckedOperation(
+                UID,
+                secondHead.operation.operationId,
+                secondHead.operation.orderId,
+                viewerStatePayload = null,
+                useViewerState = false,
+            ),
+        )
+        assertNull(secondReady.payloadMode)
+        assertTrue(
+            db.cloudHistoryDao().finishOperation(
+                UID,
+                secondReady.operation.operationId,
+                secondReady.operation.orderId,
+                "generation",
+                6,
+                "base6",
+                accepted = true,
+                workMetaPayload = """{"id":43,"title":"work2"}""",
+                workMetaNeedsSubmit = true,
+            ),
+        )
+        reopen()
+        val task = requireNotNull(db.cloudHistoryDao().nextWorkMeta(UID))
+        assertTrue(task.needsSubmit)
+        assertEquals(43L, task.targetId)
+    }
+
+    @Test
+    fun extractHistoryViewerStateHandlesNullAndNonObjectUser() {
+        val nullUser = JsonParser.parseString("""{"id":1,"is_bookmarked":true,"user":null}""").asJsonObject
+        val extractedNullUser = requireNotNull(extractHistoryViewerState(nullUser))
+        assertTrue(extractedNullUser["is_bookmarked"].asBoolean)
+        assertFalse(extractedNullUser.has("user"))
+
+        val primitiveUser = JsonParser.parseString("""{"id":2,"is_muted":false,"user":"invalid"}""").asJsonObject
+        val extractedPrimitiveUser = requireNotNull(extractHistoryViewerState(primitiveUser))
+        assertFalse(extractedPrimitiveUser["is_muted"].asBoolean)
+        assertFalse(extractedPrimitiveUser.has("user"))
+
+        val onlyNullUser = JsonParser.parseString("""{"id":3,"user":null}""").asJsonObject
+        assertNull(extractHistoryViewerState(onlyNullUser))
+    }
+
+    @Test
     fun workMetaQueueStartsAfterAcceptedVisitAndKeepsSubmitProgressAcrossReopen() {
         val cloud = db.cloudHistoryDao()
         assertTrue(cloud.applyChanges(UID, "generation", null, "change", 4, "base", true, emptyList()))

@@ -22,7 +22,7 @@ internal fun extractHistoryViewerState(payload: JsonObject?): JsonObject? {
     for (key in historyViewerStateKeys) {
         payload.get(key)?.takeIf { it.isJsonPrimitive }?.let { out.add(key, it) }
     }
-    payload.getAsJsonObject("user")?.let { user ->
+    payload.get("user")?.takeIf { it.isJsonObject }?.asJsonObject?.let { user ->
         val userState = JsonObject()
         for (key in historyViewerStateKeys) {
             user.get(key)?.takeIf { it.isJsonPrimitive }?.let { userState.add(key, it) }

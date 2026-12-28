@@ -424,6 +424,8 @@ class HistoryV2LoopbackInstrumentedTest {
             }
             val mutations = calls.filter { it.first == "mutations" }.map { it.second }
             assertEquals(listOf(1, 2, 3, 4), mutations.map { it["targetId"].asInt })
+            assertEquals("viewer_state", mutations.first()["payloadMode"]?.asString)
+            assertFalse(mutations.first()["payload"].asJsonObject.has("title"))
             assertTrue(mutations.all { !it["payload"].asJsonObject["is_bookmarked"].asBoolean })
             assertEquals("base5", cloud.syncState(viewer.uid)?.mutationBase)
             val checked = calls.filter { it.first == "work-meta/check" }.map { it.second }
@@ -446,6 +448,117 @@ class HistoryV2LoopbackInstrumentedTest {
                 assertEquals("work_meta_submit", cursor.getString(1))
                 assertEquals("invalid_payload_key", cursor.getString(2))
                 assertFalse(cursor.moveToNext())
+            }
+        } finally {
+            account.value = 0
+            tokens.forAccount(viewer.uid).clear()
+            database.close()
+        }
+    }
+
+    @Test
+    fun viewerStateMutationReplaysIdenticallyAndWorkMetaAuthLossReportsPermissionRequired(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val db = Lazy { database }
+        val tokens = TokenStore("pixshaft-history-viewer-state-replay-test").apply { clear() }
+        val account = MutableStateFlow(48_730_008L)
+        val preferences = Settings().apply {
+            isSaveViewHistory = true
+            isCloudHistorySync = true
+            isCloudHistoryConsentShown = true
+        }
+        val settings = SettingsProvider { preferences }
+        val mutations = LinkedBlockingQueue<HistoryV2Mutation>()
+        val checks = AtomicInteger()
+        val mutationAttempts = AtomicInteger()
+        val jsonType = "application/json".toMediaType()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.substringAfter("/v2/history/")
+            val body = Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
+            val response = HttpResponse.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            when (path) {
+                "work-meta/check" -> {
+                    val json = JsonParser.parseString(body).asJsonObject
+                    checks.incrementAndGet()
+                    val needMeta = json["targetId"].asInt == 2
+                    response.code(200).message("OK")
+                        .body("""{"ok":true,"needMeta":$needMeta}""".toResponseBody(jsonType)).build()
+                }
+                "mutations" -> {
+                    val mutation = Shaft.sGson.fromJson(body, HistoryV2Mutation::class.java)
+                    mutations.add(mutation)
+                    val attempt = mutationAttempts.incrementAndGet()
+                    val receipt = JsonObject().apply {
+                        addProperty("operationId", mutation.operationId)
+                        addProperty("generation", "history-generation")
+                        addProperty("status", "accepted")
+                        addProperty("observedThrough", if (mutation.targetId == "1") "2" else "3")
+                        if (attempt != 1) addProperty("through", if (mutation.targetId == "1") "base2" else "base3")
+                    }
+                    response.code(200).message("OK").body(receipt.toString().toResponseBody(jsonType)).build()
+                }
+                "work-meta/submit" -> response.code(401).message("Unauthorized")
+                    .header("X-Pixshaft-Auth-Error", "session_revoked")
+                    .body("""{"error":"session_revoked"}""".toResponseBody(jsonType)).build()
+                else -> response.code(204).message("No content").body("".toResponseBody()).build()
+            }
+        }.build()
+        val api = Retrofit.Builder().baseUrl("http://127.0.0.1/").client(client)
+            .addConverterFactory(GsonConverterFactory.create(Shaft.sGson)).build().create(HistoryV2Api::class.java)
+        val origin = HistoryV2Origin({ api }, { true })
+        lateinit var sync: HistorySync
+        val history = BrowseHistory(db, settings, Lazy { sync }, { account.value }, account)
+        val credentials = HistoryV2Credentials(history, origin) { tokens }
+        val viewer = history.viewer.value
+        val now = System.currentTimeMillis()
+        try {
+            val token = HistoryV2Token(
+                scope = "history:sync",
+                uid = viewer.uid,
+                generation = 1,
+                tokenType = "Bearer",
+                sessionId = "session-viewer-state",
+                accessToken = "ps_history_at_test",
+                refreshToken = "ps_history_rt_test",
+                accessExpiresAt = now + 60_000,
+                refreshExpiresAt = now + 120_000,
+            )
+            assertTrue(credentials.accept(viewer, token, "device"))
+            val cloud = database.cloudHistoryDao()
+            assertTrue(cloud.applyChanges(viewer.uid, "history-generation", null, "change1", 1, "base1", true, emptyList()))
+            val local = database.localHistoryDao()
+            val payload1 = """{"id":1,"title":"title","is_bookmarked":true,"user":null}"""
+            local.record(
+                HistoryRecord(viewer.uid, "illust", 1, now, "title", payload1),
+                HistoryOperation("visit-1", viewer.uid, viewer.generation, now, "upsert", "illust", 1, now, payload1),
+            )
+            sync = HistorySync(db, history, settings, HistoryV2Transport(credentials, origin), Lazy { error("No enrollment expected") })
+
+            val first = requireNotNull(mutations.poll(5, TimeUnit.SECONDS))
+            assertEquals("viewer_state", first.payloadMode)
+            assertEquals(true, first.payload?.get("is_bookmarked")?.asBoolean)
+            assertFalse(first.payload?.has("title") == true)
+            assertNull("Incomplete receipt must wait before replay", mutations.poll(1, TimeUnit.SECONDS))
+
+            sync.wakeQueue(viewer)
+            val replayed = requireNotNull(mutations.poll(5, TimeUnit.SECONDS))
+            assertEquals(first, replayed)
+            assertEquals(1, checks.get())
+            waitFor("Replayed viewer_state mutation finished") {
+                cloud.syncState(viewer.uid)?.mutationBase == "base2"
+            }
+
+            val payload2 = """{"id":2,"title":"title2","is_bookmarked":false}"""
+            local.record(
+                HistoryRecord(viewer.uid, "illust", 2, now + 1, "title2", payload2),
+                HistoryOperation("visit-2", viewer.uid, viewer.generation, now + 1, "upsert", "illust", 2, now + 1, payload2),
+            )
+            sync.wakeQueue(viewer)
+            waitFor("Work-meta 401 session_revoked cleared credentials and recorded permission loss") {
+                !credentials.hasCredentials(viewer) &&
+                    sync.reconcile(viewer, listOf("illust"), null, emptyList()) == HistorySyncOutcome.PermissionRequired
             }
         } finally {
             account.value = 0

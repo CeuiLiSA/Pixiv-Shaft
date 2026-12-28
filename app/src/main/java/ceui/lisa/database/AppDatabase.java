@@ -1014,9 +1014,24 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static boolean hasColumn(SupportSQLiteDatabase db, String table, String column) {
+        try (Cursor columns = db.query("PRAGMA table_info(`" + table + "`)")) {
+            int name = columns.getColumnIndexOrThrow("name");
+            while (columns.moveToNext()) {
+                if (column.equalsIgnoreCase(columns.getString(name))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private static final Migration MIGRATION_53_54 = new Migration(53, 54) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase db) {
+            if (!hasColumn(db, "browse_history_cloud_attempt", "payload_mode")) {
+                db.execSQL("ALTER TABLE browse_history_cloud_attempt ADD COLUMN payload_mode TEXT");
+            }
             db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_dead_letter (" +
                     "viewer_uid INTEGER NOT NULL, operation_id TEXT NOT NULL, op TEXT NOT NULL, " +
                     "target_type TEXT, target_id INTEGER, viewed_at INTEGER, stage TEXT NOT NULL, " +

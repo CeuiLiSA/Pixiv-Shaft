@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 54,
-    "identityHash": "313668f08d65109634ecc322b75483ce",
+    "identityHash": "b28e4af2ea46e3b6913cecb60383fef8",
     "entities": [
       {
         "tableName": "illust_table",
@@ -2857,7 +2857,7 @@
       },
       {
         "tableName": "browse_history_cloud_attempt",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`order_id` INTEGER NOT NULL, `generation` TEXT NOT NULL, `base` TEXT NOT NULL, `bound_through` INTEGER NOT NULL, `attempted` INTEGER NOT NULL, PRIMARY KEY(`order_id`), FOREIGN KEY(`order_id`) REFERENCES `browse_history_operation`(`order_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`order_id` INTEGER NOT NULL, `generation` TEXT NOT NULL, `base` TEXT NOT NULL, `bound_through` INTEGER NOT NULL, `attempted` INTEGER NOT NULL, `payload_mode` TEXT, PRIMARY KEY(`order_id`), FOREIGN KEY(`order_id`) REFERENCES `browse_history_operation`(`order_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "orderId",
@@ -2888,6 +2888,11 @@
             "columnName": "attempted",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "payloadMode",
+            "columnName": "payload_mode",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3206,7 +3211,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '313668f08d65109634ecc322b75483ce')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b28e4af2ea46e3b6913cecb60383fef8')"
     ]
   }
 }
