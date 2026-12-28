@@ -28,6 +28,12 @@ object RankTicketRoutes {
 
     private const val PIXSHAFT_HOST = "pixshaft.com"
 
+    private val PIXSHAFT_PRO_PATHS = setOf(
+        "/v1/corpus/work",
+        "/v1/tags/suggest",
+        "/v1/tags/translate",
+    )
+
     private val PIXSHAFT_MAX_PATHS = setOf(
         "/v1/discover/tag-rank",
         "/v1/discover/consistent-artists",
@@ -40,11 +46,16 @@ object RankTicketRoutes {
         "/v1/discover/novel-works",
         "/v1/corpus/tags",
         "/v1/corpus/works",
+        "/v1/corpus/works/batch",
         "/v1/corpus/topic-authors",
         "/v1/corpus/topic-updates",
+        "/v1/tags/related",
         "/v1/artists/directory",
         "/v1/artists/search",
     )
+
+    /** 精确匹配单画师冷热档案 `/v1/artists/{uid}`（纯正整数 UID，不拦截 `/v1/artists/stats`）。 */
+    private val PIXSHAFT_ARTIST_DETAIL_REGEX = Regex("^/v1/artists/[1-9][0-9]{0,14}$")
 
     /** 相对 v2 BASE_URL 路径前缀，整条路由都属于 PRO 付费榜单（无需看 query）。 */
     private val V2_PRO_PATHS = setOf(
@@ -78,7 +89,11 @@ object RankTicketRoutes {
                 "/v1/discover/rising-works" -> TemplateRoute.RISING_WORKS
                 "/v1/discover/series-works" -> TemplateRoute.SERIES_WORKS
                 "/v1/discover/novel-works" -> TemplateRoute.NOVEL_WORKS
-                "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
+                "/v1/corpus/work",
+                "/v1/tags/suggest",
+                "/v1/tags/translate" -> TemplateRoute.CORPUS_SEARCH
+                "/v1/corpus/tags",
+                "/v1/corpus/works/batch" -> TemplateRoute.CORPUS_LIBRARY
                 "/v1/corpus/works" -> when {
                     !url.queryParameter("artist").isNullOrBlank() -> TemplateRoute.CORPUS_ARTIST_WORKS
                     !url.queryParameter("tag").isNullOrBlank() -> TemplateRoute.CORPUS_TAG_DETAIL
@@ -87,9 +102,14 @@ object RankTicketRoutes {
                 }
                 "/v1/corpus/topic-authors" -> TemplateRoute.CORPUS_TOPIC_AUTHORS
                 "/v1/corpus/topic-updates" -> TemplateRoute.CORPUS_TOPIC_UPDATES
+                "/v1/tags/related" -> TemplateRoute.CORPUS_TAG_DETAIL
                 "/v1/artists/directory",
                 "/v1/artists/search" -> TemplateRoute.ARTIST_HUB
-                else -> null
+                else -> if (PIXSHAFT_ARTIST_DETAIL_REGEX.matches(url.encodedPath)) {
+                    TemplateRoute.ARTIST_HUB
+                } else {
+                    null
+                }
             }
         }
         if (v2Base == null) return null
@@ -116,7 +136,12 @@ object RankTicketRoutes {
 
     internal fun requiredTier(url: HttpUrl, v2Base: HttpUrl?): MembershipTier? {
         if (url.isHttps && url.host == PIXSHAFT_HOST && url.port == 443) {
-            return if (url.encodedPath in PIXSHAFT_MAX_PATHS) MembershipTier.MAX else null
+            val path = url.encodedPath
+            return when {
+                path in PIXSHAFT_PRO_PATHS -> MembershipTier.PRO
+                path in PIXSHAFT_MAX_PATHS || PIXSHAFT_ARTIST_DETAIL_REGEX.matches(path) -> MembershipTier.MAX
+                else -> null
+            }
         }
         if (v2Base == null) return null
         if (url.scheme != v2Base.scheme || url.host != v2Base.host || url.port != v2Base.port) return null
