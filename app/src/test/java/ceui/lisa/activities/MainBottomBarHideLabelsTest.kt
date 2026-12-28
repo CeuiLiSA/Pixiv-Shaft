@@ -161,13 +161,15 @@ class MainBottomBarHideLabelsTest {
 
     private inline fun <reified T : View> collectViews(root: View): List<T> {
         val result = ArrayList<T>()
-        fun walk(view: View) {
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val view = queue.removeFirst()
             if (view is T) result += view
             if (view is ViewGroup) {
-                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+                for (i in 0 until view.childCount) queue.add(view.getChildAt(i))
             }
         }
-        walk(root)
         return result
     }
 
