@@ -140,6 +140,7 @@ suspend fun fetchWebCaptionBackfill(illustId: Long): WebCaptionBackfillResult {
 suspend fun fetchFullIllustDetail(
     illustId: Long,
     toUpdate: Boolean = true,
+    allowArchiveFallback: Boolean = true,
     onTransportError: ((Throwable) -> Unit)? = null,
 ): Illust? {
     val fresh = try {
@@ -148,6 +149,10 @@ suspend fun fetchFullIllustDetail(
         throw ce
     } catch (e: Exception) {
         Timber.e(e, "fetchFullIllustDetail failed illustId=%d", illustId)
+        if (allowArchiveFallback && CorpusArchiveFallback.isEligibleError(e)) {
+            val archived = CorpusArchiveFallback.fetchArchivedIllust(illustId, updatePool = toUpdate)
+            if (archived != null) return archived
+        }
         onTransportError?.invoke(e)
         return null
     }
@@ -156,8 +161,13 @@ suspend fun fetchFullIllustDetail(
     } else {
         // #592: app-api 应移动端商店政策把部分作品藏成 visible=false 的空壳(占位图
         // limit_unviewable),网页 ajax 不受此限 —— 兜底拉一份;真删除的作品 web 侧
-        // 同样 error,自然落回 null。
-        fetchIllustViaWebApi(illustId) ?: return null
+        // 同样 error,此时再串行尝试 PixShaft 归档兜底(绝不与 Pixiv 并发)。
+        fetchIllustViaWebApi(illustId) ?: run {
+            if (allowArchiveFallback) {
+                return CorpusArchiveFallback.fetchArchivedIllust(illustId, updatePool = toUpdate)
+            }
+            return null
+        }
     }
     if (!toUpdate) {
         return usable.withCachedRestrictedCaption(ObjectPool.current<Illust>(illustId))

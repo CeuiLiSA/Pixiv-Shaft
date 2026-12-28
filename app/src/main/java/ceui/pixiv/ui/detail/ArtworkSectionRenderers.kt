@@ -30,6 +30,7 @@ import ceui.lisa.adapters.LAdapter
 import ceui.lisa.core.Container
 import ceui.lisa.core.PageData
 import ceui.lisa.databinding.CellCommentPreviewBinding
+import ceui.lisa.databinding.SectionV3ArchiveNoticeBinding
 import ceui.lisa.databinding.SectionV3ArtistBinding
 import ceui.lisa.databinding.SectionV3AuthorWorksBinding
 import ceui.lisa.databinding.SectionV3CommentsBinding
@@ -74,6 +75,10 @@ import ceui.pixiv.utils.setOnClick
 import java.text.NumberFormat
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.ripple
 import androidx.core.view.isNotEmpty
 
 /**
@@ -93,6 +98,14 @@ import androidx.core.view.isNotEmpty
  */
 
 // ── 区块条目 ────────────────────────────────────────────────────────────────
+
+class ArtworkArchiveNoticeItem(
+    val illust: Illust,
+) : FeedItem {
+    override val feedKey: Any get() = "artwork_archive_notice"
+    override fun equals(other: Any?) = other is ArtworkArchiveNoticeItem && other.illust.id == illust.id
+    override fun hashCode() = illust.id.hashCode()
+}
 
 class ArtworkHeroItem(
     val illust: Illust,
@@ -343,6 +356,51 @@ internal val PAYLOAD_TRANSLATING_STATE = Any()
 
 private fun isTranslatingStateOnly(payloads: List<Any>) =
     payloads.isNotEmpty() && payloads.all { it === PAYLOAD_TRANSLATING_STATE }
+
+internal fun ArtworkV3Fragment.archiveNoticeRenderer() =
+    feedRenderer<ArtworkArchiveNoticeItem, SectionV3ArchiveNoticeBinding>(
+        inflate = SectionV3ArchiveNoticeBinding::inflate,
+        fullSpan = true,
+    ) { cell ->
+        val illust = cell.item.illust
+        val ctx = requireContext()
+        val palette = ceui.pixiv.witstudio.theme.V3Palette.from(ctx)
+        val b = cell.binding
+        b.archiveNoticeCard.background = ceui.pixiv.witstudio.theme.shape(
+            ctx.dpF(16f),
+            palette.alpha10,
+            palette.alpha20,
+            ctx.hairlinePx(),
+        )
+        b.archiveNoticeIcon.imageTintList = ColorStateList.valueOf(palette.primary)
+
+        val user = illust.user
+        val canOpenArtistWorks =
+            !ceui.lisa.BuildConfig.IS_LITE &&
+                user != null &&
+                user.id > 0L &&
+                ceui.pixiv.ui.prime.CorpusTopicSupport.isAvailable()
+        b.archiveNoticeAction.isVisible = canOpenArtistWorks
+        if (canOpenArtistWorks && user != null) {
+            b.archiveNoticeAction.setTextColor(Color.WHITE)
+            b.archiveNoticeAction.background = ctx.ripple(
+                ceui.pixiv.witstudio.theme.shape(ctx.dpF(999f), palette.primary),
+                ceui.pixiv.witstudio.theme.shape(ctx.dpF(999f), Color.WHITE),
+            )
+            b.archiveNoticeAction.pressScale(0.95f)
+            b.archiveNoticeAction.setOnClickListener { v ->
+                WitHaptics.tick(v)
+                ceui.pixiv.ui.prime.CorpusNavigation.openArtistWorks(
+                    context = ctx,
+                    artistId = user.id,
+                    artistName = user.name,
+                    artistAvatarUrl = user.profile_image_urls?.medium,
+                )
+            }
+        } else {
+            b.archiveNoticeAction.setOnClickListener(null)
+        }
+    }
 
 internal fun ArtworkV3Fragment.heroRenderer() =
     feedRenderer<ArtworkHeroItem, SectionV3HeroBinding>(

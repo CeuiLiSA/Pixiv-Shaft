@@ -350,6 +350,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             artworkPageRenderer(),
             artworkPinnedFirstPageRenderer(),
             artworkUgoiraRenderer(),
+            archiveNoticeRenderer(),
             heroRenderer(),
             seriesRenderer(),
             descRenderer(),
@@ -1199,6 +1200,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         for (i in 0 until listView.childCount) {
             when (items.getOrNull(lm.getPosition(listView.getChildAt(i)))) {
                 is ArtworkPageItem,
+                is ArtworkArchiveNoticeItem,
                 is ArtworkHeroItem,
                 is ArtworkSeriesItem,
                 is ArtworkArtistItem,

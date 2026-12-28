@@ -34,6 +34,10 @@ object RankTicketRoutes {
         "/v1/discover/conversion-works",
         "/v1/discover/single-works",
         "/v1/discover/gallery-works",
+        "/v1/discover/ugoira-works",
+        "/v1/discover/rising-works",
+        "/v1/discover/series-works",
+        "/v1/discover/novel-works",
         "/v1/corpus/tags",
         "/v1/corpus/works",
         "/v1/corpus/topic-authors",
@@ -70,6 +74,10 @@ object RankTicketRoutes {
                 "/v1/discover/conversion-works" -> TemplateRoute.CONVERSION_WORKS
                 "/v1/discover/single-works" -> TemplateRoute.SINGLE_WORKS
                 "/v1/discover/gallery-works" -> TemplateRoute.GALLERY_WORKS
+                "/v1/discover/ugoira-works" -> TemplateRoute.UGOIRA_WORKS
+                "/v1/discover/rising-works" -> TemplateRoute.RISING_WORKS
+                "/v1/discover/series-works" -> TemplateRoute.SERIES_WORKS
+                "/v1/discover/novel-works" -> TemplateRoute.NOVEL_WORKS
                 "/v1/corpus/tags" -> TemplateRoute.CORPUS_LIBRARY
                 "/v1/corpus/works" -> when {
                     !url.queryParameter("artist").isNullOrBlank() -> TemplateRoute.CORPUS_ARTIST_WORKS

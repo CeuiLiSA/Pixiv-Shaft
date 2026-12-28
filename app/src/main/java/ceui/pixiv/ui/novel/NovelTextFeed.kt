@@ -291,9 +291,24 @@ class NovelTextFeedSource(private val novelId: Long) : FeedSource<String> {
     private var hasLoadedOnce = false
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val novel = Client.appApi.getNovel(novelId).novel?.also {
-            ObjectPool.update(it)
-            it.user?.let { user -> ObjectPool.update(user) }
+        val novel = try {
+            Client.appApi.getNovel(novelId).novel
+                ?.takeIf { it.id != 0L && it.visible != false }
+                ?.also {
+                    ObjectPool.update(it)
+                    it.user?.let { user -> ObjectPool.update(user) }
+                }
+                ?: ceui.pixiv.utils.CorpusArchiveFallback.fetchArchivedNovel(novelId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            if (ceui.pixiv.utils.CorpusArchiveFallback.isEligibleError(e)) {
+                ceui.pixiv.utils.CorpusArchiveFallback.fetchArchivedNovel(novelId)
+                    ?: ObjectPool.get<Novel>(novelId).value
+                    ?: throw e
+            } else {
+                throw e
+            }
         } ?: ObjectPool.get<Novel>(novelId).value
         if (cursor == null && hasLoadedOnce) refreshNovelText()
         hasLoadedOnce = true

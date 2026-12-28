@@ -27,6 +27,7 @@ enum class QuickTileTone {
 /** Distinct miniature visual badge artwork style for each ranking card. */
 enum class RankArtStyle {
     EYE_SPARK,
+    RISING_SURGE,
     SINGLE_FRAME,
     GALLERY_STACK,
     CONSISTENT_STEPS,
@@ -121,6 +122,13 @@ object DiscoverRankingsCatalog {
                 artStyle = RankArtStyle.EYE_SPARK,
             ),
             RankCardEntry(
+                route = TemplateRoute.RISING_WORKS,
+                titleRes = R.string.rising_works_rank,
+                subtitleRes = R.string.discover_rank_desc_rising_works,
+                iconRes = R.drawable.outline_whatshot_24,
+                artStyle = RankArtStyle.RISING_SURGE,
+            ),
+            RankCardEntry(
                 route = TemplateRoute.SINGLE_WORKS,
                 titleRes = R.string.single_works_rank,
                 subtitleRes = R.string.discover_rank_desc_single,
@@ -133,6 +141,27 @@ object DiscoverRankingsCatalog {
                 subtitleRes = R.string.discover_rank_desc_gallery,
                 iconRes = R.drawable.ic_baseline_grid_view_24,
                 artStyle = RankArtStyle.GALLERY_STACK,
+            ),
+            RankCardEntry(
+                route = TemplateRoute.UGOIRA_WORKS,
+                titleRes = R.string.ugoira_works_rank,
+                subtitleRes = R.string.discover_rank_desc_ugoira_works,
+                iconRes = R.drawable.ic_baseline_play_arrow_24,
+                artStyle = RankArtStyle.UGOIRA_FRAMES,
+            ),
+            RankCardEntry(
+                route = TemplateRoute.SERIES_WORKS,
+                titleRes = R.string.series_works_rank,
+                subtitleRes = R.string.discover_rank_desc_series_works,
+                iconRes = R.drawable.ic_baseline_list_24,
+                artStyle = RankArtStyle.SERIES_SPINE,
+            ),
+            RankCardEntry(
+                route = TemplateRoute.NOVEL_WORKS,
+                titleRes = R.string.novel_works_rank,
+                subtitleRes = R.string.discover_rank_desc_novel_works,
+                iconRes = R.drawable.ic_baseline_menu_book_24,
+                artStyle = RankArtStyle.NOVEL_PAGES,
             ),
             RankCardEntry(
                 route = TemplateRoute.CONSISTENT_ARTISTS,
@@ -291,8 +320,12 @@ object DiscoverRankingsCatalog {
 
     private val coverKeyToRoute: Map<String, TemplateRoute> = mapOf(
         "conversion_works" to TemplateRoute.CONVERSION_WORKS,
+        "rising_works" to TemplateRoute.RISING_WORKS,
         "single_works" to TemplateRoute.SINGLE_WORKS,
         "gallery_works" to TemplateRoute.GALLERY_WORKS,
+        "ugoira_works" to TemplateRoute.UGOIRA_WORKS,
+        "series_works" to TemplateRoute.SERIES_WORKS,
+        "novel_works" to TemplateRoute.NOVEL_WORKS,
         "consistent_artists" to TemplateRoute.CONSISTENT_ARTISTS,
         "wallpaper_rank" to TemplateRoute.WALLPAPER_RANK,
         "ugoira_rank" to TemplateRoute.UGOIRA_RANK,

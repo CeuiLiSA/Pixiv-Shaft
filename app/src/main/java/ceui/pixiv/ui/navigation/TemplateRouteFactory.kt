@@ -112,12 +112,16 @@ import ceui.pixiv.ui.recommend.FragmentSiteRecommend
 import ceui.pixiv.ui.recommend.GalleryWorksRankFragment
 import ceui.pixiv.ui.recommend.MonthRankFragment
 import ceui.pixiv.ui.recommend.NovelLengthRankFragment
+import ceui.pixiv.ui.recommend.NovelWorksRankFragment
 import ceui.pixiv.ui.recommend.RESTRICT_SFW
+import ceui.pixiv.ui.recommend.RisingWorksRankFragment
 import ceui.pixiv.ui.recommend.SeriesRankFragment
+import ceui.pixiv.ui.recommend.SeriesWorksRankFragment
 import ceui.pixiv.ui.recommend.SingleWorksRankFragment
 import ceui.pixiv.ui.recommend.TagRankFragment
 import ceui.pixiv.ui.recommend.TrendingArtistsFragment
 import ceui.pixiv.ui.recommend.UgoiraRankFragment
+import ceui.pixiv.ui.recommend.UgoiraWorksRankFragment
 import ceui.pixiv.ui.recommend.ViewRankFragment
 import ceui.pixiv.ui.recommend.WallpaperRankFragment
 import ceui.pixiv.ui.recommend.YearRankFragment
@@ -582,6 +586,10 @@ object TemplateRouteFactory {
             TemplateRoute.CONVERSION_WORKS -> ConversionWorksRankFragment.newInstance()
             TemplateRoute.SINGLE_WORKS -> SingleWorksRankFragment.newInstance()
             TemplateRoute.GALLERY_WORKS -> GalleryWorksRankFragment.newInstance()
+            TemplateRoute.RISING_WORKS -> RisingWorksRankFragment.newInstance()
+            TemplateRoute.UGOIRA_WORKS -> UgoiraWorksRankFragment.newInstance()
+            TemplateRoute.SERIES_WORKS -> SeriesWorksRankFragment.newInstance()
+            TemplateRoute.NOVEL_WORKS -> NovelWorksRankFragment.newInstance()
             TemplateRoute.VIEW_RANK -> ViewRankFragment.newInstance()
             TemplateRoute.PIXIV_COMIC -> ComicTopFeedFragment()
             TemplateRoute.FANBOX_HOME -> FanboxHomeFragment()

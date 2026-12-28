@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">急上昇ランキング</string>
+    <string name="rising_works_rank_title">急上昇ランキング</string>
+    <string name="rising_works_tab_30d">直近30日</string>
+    <string name="rising_works_tab_90d">直近90日</string>
+    <string name="discover_rank_desc_rising_works">直近30・90日でブクマ増加ペースが速い注目作品</string>
+    <string name="rank_gate_benefit_rising_works">直近30日・90日の急上昇ランキングを無制限に閲覧できます。</string>
+
+    <string name="ugoira_works_rank">厳選うごイラ</string>
+    <string name="ugoira_works_rank_title">厳選うごイラ</string>
+    <string name="ugoira_works_tab_all">すべて</string>
+    <string name="ugoira_works_tab_recent">半年以内</string>
+    <string name="discover_rank_desc_ugoira_works">評価と新しさで厳選した高品質なうごイラ作品</string>
+    <string name="rank_gate_benefit_ugoira_works">全期間・直近半年の厳選うごイラランキングを無制限に閲覧できます。</string>
+
+    <string name="series_works_rank">厳選シリーズ</string>
+    <string name="series_works_rank_title">厳選シリーズ</string>
+    <string name="series_works_tab_manga">マンガ連載</string>
+    <string name="series_works_tab_novel">小説連載</string>
+    <string name="series_works_sort_popular">人気順</string>
+    <string name="series_works_sort_recent">更新順</string>
+    <string name="discover_rank_desc_series_works">累計ブックマーク上位のマンガ・小説シリーズ</string>
+    <string name="rank_gate_benefit_series_works">マンガ・小説の人気シリーズや最新更新を無制限に閲覧できます。</string>
+
+    <string name="novel_works_rank">厳選小説</string>
+    <string name="novel_works_rank_title">厳選小説</string>
+    <string name="novel_works_tab_all">すべて</string>
+    <string name="novel_works_tab_short">短編</string>
+    <string name="novel_works_tab_medium">中編</string>
+    <string name="novel_works_tab_long">長編</string>
+    <string name="discover_rank_desc_novel_works">文字数別に厳選した高評価の小説作品</string>
+    <string name="rank_gate_benefit_novel_works">短編・中編・長編の厳選小説ランキングを無制限に閲覧できます。</string>
+
+    <string name="corpus_tag_detail_related_heading">関連タグ</string>
+    <string name="corpus_archive_artist_recovered">PixShaftアーカイブから作者情報を読み込みました</string>
+    <string name="corpus_archive_work_title">PixShaft アーカイブ復元</string>
+    <string name="corpus_archive_work_subtitle">元の作品はPixivで削除・制限されたため、アーカイブを表示しています</string>
+    <string name="corpus_archive_artist_works_cta">作者アーカイブ</string>
+    <string name="harvest_rank_eyebrow_max">MAX · 厳選</string>
+    <string name="harvest_rank_total_count">全 %1$s 件</string>
+</resources>

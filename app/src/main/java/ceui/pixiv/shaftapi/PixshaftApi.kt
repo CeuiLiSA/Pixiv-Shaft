@@ -174,6 +174,92 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
     ): PageWorksPage
 
+    /** 精选动图榜（`GET /v1/discover/ugoira-works`，scope = `all` | `recent`）。 */
+    @GET("v1/discover/ugoira-works")
+    suspend fun ugoiraWorks(
+        @Query("scope") scope: String = "all",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): PageWorksPage
+
+    /** 新锐黑马榜（`GET /v1/discover/rising-works`，window = `30d` | `90d`）。 */
+    @GET("v1/discover/rising-works")
+    suspend fun risingWorks(
+        @Query("window") window: String = "30d",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): PageWorksPage
+
+    /** 精选连载榜（`GET /v1/discover/series-works`，kind = `manga` | `novel`，sort = `popular` | `recent`）。 */
+    @GET("v1/discover/series-works")
+    suspend fun seriesWorks(
+        @Query("kind") kind: String = "manga",
+        @Query("sort") sort: String = "popular",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): SeriesWorksPage
+
+    /** 精选小说榜（`GET /v1/discover/novel-works`，length = `all` | `short` | `medium` | `long`，sort = `popular` | `recent`）。 */
+    @GET("v1/discover/novel-works")
+    suspend fun novelWorks(
+        @Query("length") length: String = "all",
+        @Query("sort") sort: String = "popular",
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+        @Query("limit") limit: Int = 30,
+        @Query("cursor") cursor: String? = null,
+    ): NovelWorksPage
+
+    /**
+     * 单作品冷热点查（`GET /v1/corpus/work`）：仅作 Pixiv 官方返回 404 / 已删 / 不可见后的**串行归档兜底**，
+     * 严禁与 Pixiv 官方详情接口并发调用。
+     */
+    @GET("v1/corpus/work")
+    suspend fun corpusWork(
+        @Query("kind") kind: String,
+        @Query("id") id: Long,
+        @Query("r18") r18: Int = 0,
+    ): Response<CorpusWorkResponse>
+
+    /**
+     * 单个画师冷热 4 级档案点查（`GET /v1/artists/{uid}`）：返回含 `workspace` 作画环境的画师档案，
+     * 仅在画师主页官方接口 404/已注销时做串行归档兜底。
+     */
+    @GET("v1/artists/{uid}")
+    suspend fun artistDetail(
+        @Path("uid") uid: Long,
+        @Query("r18") r18: Int = 0,
+        @Query("ai") ai: String? = null,
+    ): Response<ArtistDetailArchiveResponse>
+
+    /** 离线双语标签词典联想（`GET /v1/tags/suggest`，零 Pixiv 请求，支持中/繁/英→日文官方标签）。 */
+    @GET("v1/tags/suggest")
+    suspend fun tagSuggest(
+        @Query("q") q: String,
+        @Query("r18") r18: Int = 0,
+        @Query("limit") limit: Int = 15,
+    ): TagSuggestResponse
+
+    /** 离线标签共现图谱推荐（`GET /v1/tags/related`，零 Pixiv 请求，R-18 严格隔离）。 */
+    @GET("v1/tags/related")
+    suspend fun tagRelated(
+        @Query("tag") tag: String,
+        @Query("r18") r18: Int = 0,
+        @Query("limit") limit: Int = 16,
+    ): TagRelatedResponse
+
+    /** 离线官方标签译名批量免费查询（`POST /v1/tags/translate`，上限 100 个）。 */
+    @POST("v1/tags/translate")
+    suspend fun tagTranslate(
+        @Body req: TagTranslateReq,
+    ): TagTranslateResponse
+
     /**
      * 发现页 Shaft 榜单卡片的公开 SFW `square_medium` 封面候选聚合（不走 paidRankGate，
      * 避免发现页首屏触发 6 次独立榜单请求或污染付费榜单漏斗指标）。
@@ -786,6 +872,7 @@ data class ConversionWorkItem(
 data class PageWorksPage(
     val scope: String? = null,
     val tier: String? = null,
+    val window: String? = null,
     val r18: Int = 0,
     val ai: String? = null,
     val total: Int = 0,
@@ -804,6 +891,129 @@ data class PageWorkItem(
     val work_type: String = "illust",
     val badge_text: String? = null,
     val bean: Illust? = null,
+)
+
+/** 精选连载榜分页（`GET /v1/discover/series-works`）。 */
+data class SeriesWorksPage(
+    val kind: String = "manga",
+    val sort: String = "popular",
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 0,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val items: List<SeriesWorkItem> = emptyList(),
+)
+
+data class SeriesWorkItem(
+    val series_id: Long = 0L,
+    val kind: String = "manga",
+    val position: Int = 0,
+    val title: String = "",
+    val user: User? = null,
+    val work_count: Int = 0,
+    val total_bookmarks: Int = 0,
+    val avg_bookmarks: Int = 0,
+    val max_bookmarks: Int = 0,
+    val latest_work_at: Long = 0L,
+    val cover_work_id: Long = 0L,
+    val badge_text: String? = null,
+    val bean: JsonElement? = null,
+)
+
+/** 精选小说榜分页（`GET /v1/discover/novel-works`）。 */
+data class NovelWorksPage(
+    val length: String = "all",
+    val sort: String = "popular",
+    val r18: Int = 0,
+    val ai: String? = null,
+    val total: Int = 0,
+    val limit: Int = 0,
+    val built_at: Long = 0L,
+    val next_cursor: String? = null,
+    val preview: Boolean? = null,
+    val items: List<NovelWorkItem> = emptyList(),
+)
+
+data class NovelWorkItem(
+    val target_id: Long = 0L,
+    val position: Int = 0,
+    val text_length: Int = 0,
+    val pixiv_bookmarks: Int = 0,
+    val series_id: Long? = null,
+    val badge_text: String? = null,
+    val bean: Novel? = null,
+)
+
+/** 单作品归档点查（`GET /v1/corpus/work`）。 */
+data class CorpusWorkResponse(
+    val ok: Boolean = false,
+    val source: String? = null,
+    val kind: String? = null,
+    val work: JsonElement? = null,
+)
+
+/** 单画师 4 级冷热归档点查（`GET /v1/artists/{uid}`）。 */
+data class ArtistDetailArchiveResponse(
+    val ok: Boolean = false,
+    val source: String? = null,
+    val artist: ArtistHubItem? = null,
+)
+
+/** 离线标签词典联想（`GET /v1/tags/suggest`）。 */
+data class TagSuggestResponse(
+    val ok: Boolean = false,
+    val q: String = "",
+    val r18: Int = 0,
+    val built_at: Long = 0L,
+    val items: List<TagGraphItem> = emptyList(),
+)
+
+data class TagGraphItem(
+    val name: String = "",
+    val translated_name: String? = null,
+    val aliases: List<String> = emptyList(),
+    val work_count: Int = 0,
+    val preview: List<String> = emptyList(),
+    val match_type: String? = null,
+)
+
+/** 离线标签共现图谱推荐（`GET /v1/tags/related`）。 */
+data class TagRelatedResponse(
+    val ok: Boolean = false,
+    val tag: String = "",
+    val resolved_tag: String? = null,
+    val translated_name: String? = null,
+    val work_count: Int = 0,
+    val r18: Int = 0,
+    val built_at: Long = 0L,
+    val related: List<TagGraphRelatedItem> = emptyList(),
+)
+
+data class TagGraphRelatedItem(
+    val name: String = "",
+    val translated_name: String? = null,
+    val aliases: List<String> = emptyList(),
+    val work_count: Int = 0,
+    val preview: List<String> = emptyList(),
+    val co_count: Int = 0,
+    val score: Double = 0.0,
+)
+
+/** 离线官方标签译名批量查询（`POST /v1/tags/translate`）。 */
+data class TagTranslateReq(
+    val tags: List<String>,
+    val r18: Int = 0,
+)
+
+data class TagTranslateResponse(
+    val ok: Boolean = false,
+    val r18: Int = 0,
+    val built_at: Long = 0L,
+    val matched: Int = 0,
+    val translations: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -886,6 +1096,7 @@ data class ArtistHubItem(
     val illusts: List<Illust> = emptyList(),
     val novels: List<Novel> = emptyList(),
     val profile: ArtistHubProfile? = null,
+    val workspace: Map<String, String>? = null,
     val stats: ArtistHubArtistStats? = null,
     val top_tags: List<String> = emptyList(),
     val badge_text: String? = null,

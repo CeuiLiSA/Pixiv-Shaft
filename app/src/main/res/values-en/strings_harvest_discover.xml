@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">Rising Works</string>
+    <string name="rising_works_rank_title">Rising Works</string>
+    <string name="rising_works_tab_30d">30-Day Surge</string>
+    <string name="rising_works_tab_90d">90-Day Surge</string>
+    <string name="discover_rank_desc_rising_works">Fastest-rising recent artworks ranked by bookmark velocity</string>
+    <string name="rank_gate_benefit_rising_works">Browse unlimited pages across 30-day and 90-day rising charts to spot breakout works early.</string>
+
+    <string name="ugoira_works_rank">Curated Ugoira</string>
+    <string name="ugoira_works_rank_title">Curated Ugoira</string>
+    <string name="ugoira_works_tab_all">All Curated</string>
+    <string name="ugoira_works_tab_recent">Past 6 Months</string>
+    <string name="discover_rank_desc_ugoira_works">High-craft animated ugoira ranked by engagement and freshness</string>
+    <string name="rank_gate_benefit_ugoira_works">Browse unlimited curated ugoira across all-time favorites and recent animations.</string>
+
+    <string name="series_works_rank">Curated Series</string>
+    <string name="series_works_rank_title">Curated Series</string>
+    <string name="series_works_tab_manga">Manga Series</string>
+    <string name="series_works_tab_novel">Novel Series</string>
+    <string name="series_works_sort_popular">Popular</string>
+    <string name="series_works_sort_recent">Recent</string>
+    <string name="discover_rank_desc_series_works">Top multi-chapter manga and novel series by cumulative bookmarks</string>
+    <string name="rank_gate_benefit_series_works">Browse unlimited manga and novel series sorted by popularity or latest updates.</string>
+
+    <string name="novel_works_rank">Curated Novels</string>
+    <string name="novel_works_rank_title">Curated Novels</string>
+    <string name="novel_works_tab_all">All</string>
+    <string name="novel_works_tab_short">Short</string>
+    <string name="novel_works_tab_medium">Medium</string>
+    <string name="novel_works_tab_long">Long</string>
+    <string name="discover_rank_desc_novel_works">Acclaimed novels organized by reading length</string>
+    <string name="rank_gate_benefit_novel_works">Browse unlimited curated novels filtered across short, medium, and long reads.</string>
+
+    <string name="corpus_tag_detail_related_heading">Related tags</string>
+    <string name="corpus_archive_artist_recovered">Loaded artist profile from PixShaft archive</string>
+    <string name="corpus_archive_work_title">Recovered via PixShaft Archive</string>
+    <string name="corpus_archive_work_subtitle">Original work was removed or restricted on Pixiv; showing archived snapshot</string>
+    <string name="corpus_archive_artist_works_cta">Artist Archive</string>
+    <string name="harvest_rank_eyebrow_max">MAX · CURATED</string>
+    <string name="harvest_rank_total_count">%1$s items</string>
+</resources>
