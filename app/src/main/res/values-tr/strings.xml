@@ -3115,6 +3115,7 @@
     <string name="cf_preferred_edge_dns_non_cf_ip">Çözümlendi ancak IP, Cloudflare IPv4 aralıklarında değil</string>
     <string name="cf_preferred_edge_dns_failed">Çözümleme başarısız (zaman aşımı veya IPv4 kaydı yok)</string>
     <string name="network_test_dns_cf_ip_skipped">Atlandı (sabitlenmiş CF IP: %1$s)</string>
+    <string name="network_test_dns_cf_image_edge">Atlandı (görseller için öncelikli Cloudflare uç noktası: %1$s)</string>
     <string name="network_test_dns_cf_domain_target">Tercih edilen CF alan adı denetleniyor: %1$s</string>
     <string name="comment_emoji_picker">Emoji</string>
     <string name="comment_emoji_tab_kaomoji">Emoji</string>

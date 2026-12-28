@@ -3150,6 +3150,7 @@
     <string name="cf_preferred_edge_dns_non_cf_ip">Resolved, but the IP is not in Cloudflare published IPv4 ranges</string>
     <string name="cf_preferred_edge_dns_failed">Resolution failed (timeout or no IPv4 records)</string>
     <string name="network_test_dns_cf_ip_skipped">Skipped (pinned CF IP: %1$s)</string>
+    <string name="network_test_dns_cf_image_edge">Skipped (preferred Cloudflare image edge: %1$s)</string>
     <string name="network_test_dns_cf_domain_target">Checking preferred CF domain: %1$s</string>
     <string name="comment_emoji_picker">Emoji</string>
     <string name="comment_emoji_tab_kaomoji">Emoji</string>

@@ -4174,4 +4174,5 @@
     <string name="detail_page_transform_luma_bloom_desc">ハイライト先行ディゾルブと光学フレア</string>
     <string name="detail_page_transform_none">標準スライド</string>
     <string name="detail_page_transform_none_desc">シェーダーなしの通常横スライド</string>
+    <string name="network_test_dns_cf_image_edge">スキップ（画像リクエストで優先する Cloudflare エッジ：%1$s）</string>
 </resources>

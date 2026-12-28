@@ -3127,6 +3127,7 @@
     <string name="cf_preferred_edge_dns_non_cf_ip">Разрешено, но IP не входит в опубликованные диапазоны IPv4 Cloudflare</string>
     <string name="cf_preferred_edge_dns_failed">Ошибка разрешения (тайм-аут или нет записей IPv4)</string>
     <string name="network_test_dns_cf_ip_skipped">Пропущено (зафиксирован CF IP: %1$s)</string>
+    <string name="network_test_dns_cf_image_edge">Пропущено (приоритетный узел Cloudflare для изображений: %1$s)</string>
     <string name="network_test_dns_cf_domain_target">Проверка приоритетного домена CF: %1$s</string>
     <string name="comment_emoji_picker">Эмодзи</string>
     <string name="comment_emoji_tab_kaomoji">Эмодзи</string>

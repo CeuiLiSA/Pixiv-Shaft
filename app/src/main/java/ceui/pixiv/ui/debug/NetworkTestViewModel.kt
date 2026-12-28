@@ -768,14 +768,20 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
         }
 
         if (cfg.kind == TargetKind.IMAGE && ImageHostManager.isCloudflareEdgeMode()) {
-            val edgeIp = activeCfIp ?: CronetInterceptor.getActiveImageEdgeIp()
-            val pinnedAddr = CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp) as? Inet4Address
-            if (pinnedAddr != null) {
+            val edgeAddress = if (direct) {
+                val edgeIp = activeCfIp ?: CronetInterceptor.getActiveImageEdgeIp()
+                CloudflareIpv4Ranges.toInetAddress(originalHost, edgeIp)
+            } else {
+                CfPreferredDns.cloudflareImageAddresses(originalHost).first()
+            }
+            if (edgeAddress is Inet4Address) {
+                val edgeIp = edgeAddress.hostAddress.orEmpty()
+                val detail = if (direct) R.string.network_test_dns_cf_ip_skipped else R.string.network_test_dns_cf_image_edge
                 addStep(
                     idx,
                     TestStep(
                         strRes(R.string.network_test_dns_step),
-                        strRes(R.string.network_test_dns_cf_ip_skipped, edgeIp),
+                        strRes(detail, edgeIp),
                         StepStatus.INFO,
                     ),
                 )
@@ -785,7 +791,7 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                     cfg = cfg,
                     connPort = connPort,
                     direct = direct,
-                    targetIp = pinnedAddr,
+                    targetIp = edgeAddress,
                     polluted = false,
                     hasExtraDirtyIpv4 = false,
                 )
@@ -1159,8 +1165,12 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
                 if (direct) addCronet(builder)
             }
             TargetKind.IMAGE -> {
-                if (direct && ImageHostManager.isCloudflareEdgeMode()) {
-                    addImageCronet(builder)
+                if (ImageHostManager.isCloudflareEdgeMode()) {
+                    if (direct) {
+                        addImageCronet(builder)
+                    } else {
+                        builder.dns(CfPreferredDns.cloudflareImageEdgeDns(Dns.SYSTEM))
+                    }
                 } else if (direct && !ImageHostManager.requiresStandardClient()) {
                     // 直连覆写（无 SNI / HttpDns 硬编码 IP）只对官方 i.pximg.net 有效；
                     // 反代模式（pixiv.cat / 自定义反代）必须走系统 DNS + 标准 TLS。

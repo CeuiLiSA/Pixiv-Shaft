@@ -3125,6 +3125,7 @@
     <string name="cf_preferred_edge_dns_non_cf_ip">解析成功，但 IP 不在 Cloudflare 公開的 IPv4 網段中</string>
     <string name="cf_preferred_edge_dns_failed">解析失敗（逾時 / 網域 IP 無記錄）</string>
     <string name="network_test_dns_cf_ip_skipped">已跳過（鎖定 CF 優選 IP：%1$s）</string>
+    <string name="network_test_dns_cf_image_edge">已跳過（圖片請求優先使用的 Cloudflare 節點：%1$s）</string>
     <string name="network_test_dns_cf_domain_target">已轉為檢查 CF 優選網域：%1$s</string>
     <string name="comment_emoji_picker">表情</string>
     <string name="comment_emoji_tab_kaomoji">繪文字</string>
