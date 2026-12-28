@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.media.ExifInterface
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
@@ -63,7 +64,7 @@ class ComicPagerAdapter(
 
     var fillHeight: Boolean = false
 
-    private val knownPageSizes = HashMap<Int, Pair<Int, Int>>()
+    private val knownPageSizes = HashMap<Pair<Int, String>, Pair<Int, Int>>()
     private var webtoonContainerWidth: Int = 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
@@ -92,6 +93,10 @@ class ComicPagerAdapter(
             onPageStatusChanged = onPageStatusChanged,
             indicatorColorProvider = indicatorColorProvider,
             initialPageSizeProvider = initialPageSizeProvider,
+            firstPageSizeProvider = {
+                currentList.firstOrNull()?.let { knownPageSizes[0 to urlResolver(it)] }
+                    ?: initialPageSizeProvider?.invoke(0)
+            },
             knownPageSizes = knownPageSizes,
             containerWidthProvider = {
                 val parentWidth = (binding.root.parent as? View)?.width ?: 0
@@ -126,7 +131,8 @@ class ComicPagerAdapter(
         private val onPageStatusChanged: ((Int, TaskStatus) -> Unit)?,
         private val indicatorColorProvider: () -> Int,
         private val initialPageSizeProvider: ((Int) -> Pair<Int, Int>?)?,
-        private val knownPageSizes: MutableMap<Int, Pair<Int, Int>>,
+        private val firstPageSizeProvider: () -> Pair<Int, Int>?,
+        private val knownPageSizes: MutableMap<Pair<Int, String>, Pair<Int, Int>>,
         private val containerWidthProvider: () -> Int,
     ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -174,8 +180,9 @@ class ComicPagerAdapter(
             if (previousPage != null && previousPage.index != page.index) {
                 Glide.with(binding.image).clear(binding.image)
             }
+            val url = urlResolver(page)
             if (!fillHeight) {
-                applyInitialWebtoonHeight(page, contentScale)
+                applyInitialWebtoonHeight(page, url, contentScale)
             }
             binding.reload.visibility = View.GONE
             // 进度环着色 + 归零(确定模式,复用时避免残留上一页的百分比)。
@@ -186,7 +193,6 @@ class ComicPagerAdapter(
             binding.progress.setProgressCompat(0, false)
             binding.progress.visibility = View.VISIBLE
 
-            val url = urlResolver(page)
             // 判定统一走 PageImageSourceResolver：本地已下载 / 本地 URL / 已缓存 → 直读，不再重新下载。
             // 判定是挂起的（要查下载库），回来时这一格可能已被复用或重绑 —— tag 不是本页就整个丢弃。
             bindJob = lifecycleOwner.lifecycleScope.launch {
@@ -195,12 +201,12 @@ class ComicPagerAdapter(
                 when (source) {
                     is PageImageSource.Local -> {
                         Timber.d("[ComicPager] page=${page.index} local hit origin=${source.origin}")
-                        renderImage(page, source.renderModel, contentScale)
+                        renderImage(page, url, source.renderModel, contentScale)
                         binding.progress.visibility = View.GONE
                         binding.reload.visibility = View.GONE
                         onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)
                     }
-                    is PageImageSource.Remote -> observeTask(page, source.task, contentScale)
+                    is PageImageSource.Remote -> observeTask(page, url, source.task, contentScale)
                     PageImageSource.Unavailable -> {
                         binding.progress.visibility = View.GONE
                         binding.reload.visibility = View.VISIBLE
@@ -215,13 +221,14 @@ class ComicPagerAdapter(
 
         private fun observeTask(
             page: ComicReaderV3ViewModel.ComicPage,
+            url: String,
             task: ImageLoadTask,
             contentScale: ContentScaleCompat,
         ) {
             // 上一次失败的任务在(重新)绑定时重来一次，对齐旧 TaskPool「取到 errored 即重下」。
             if (task.state.value is ImageLoadState.Error) task.retry()
             // 已下好则秒显(共享/缓存命中)。
-            task.currentFile?.let { renderImage(page, it, contentScale) }
+            task.currentFile?.let { renderImage(page, url, it, contentScale) }
 
             imageDisposable = task.observeState(lifecycleOwner) { state ->
                 when (state) {
@@ -237,7 +244,7 @@ class ComicPagerAdapter(
                     }
                     is ImageLoadState.Success -> {
                         Timber.d("[ComicPager] page=${page.index} file ready size=${state.file.length()}")
-                        renderImage(page, state.file, contentScale)
+                        renderImage(page, url, state.file, contentScale)
                         binding.progress.visibility = View.GONE
                         binding.reload.visibility = View.GONE
                         onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)
@@ -258,14 +265,15 @@ class ComicPagerAdapter(
 
         private fun applyInitialWebtoonHeight(
             page: ComicReaderV3ViewModel.ComicPage,
+            url: String,
             contentScale: ContentScaleCompat,
         ) {
             val width = containerWidthProvider()
-            val known = knownPageSizes[page.index] ?: initialPageSizeProvider?.invoke(page.index)
+            val known = knownPageSizes[page.index to url] ?: initialPageSizeProvider?.invoke(page.index)
             val targetHeight = if (known != null) {
                 computeWebtoonImageHeight(width, known.first, known.second, contentScale)
             } else {
-                val prior = knownPageSizes[0] ?: initialPageSizeProvider?.invoke(0)
+                val prior = firstPageSizeProvider()
                 val defaultHeight = defaultPlaceholderHeight(binding.root.context)
                 if (prior != null && width > 0) {
                     val maxPrior = (binding.root.resources.displayMetrics.heightPixels * 0.7f)
@@ -282,6 +290,7 @@ class ComicPagerAdapter(
 
         private fun renderImage(
             page: ComicReaderV3ViewModel.ComicPage,
+            url: String,
             model: Any,
             contentScale: ContentScaleCompat,
         ) {
@@ -289,11 +298,12 @@ class ComicPagerAdapter(
                 binding.image.loadZoomImage(model)
                 return
             }
+            val sizeKey = page.index to url
             renderJob?.cancel()
             renderJob = lifecycleOwner.lifecycleScope.launch {
-                val cached = knownPageSizes[page.index]
+                val cached = knownPageSizes[sizeKey]
                 val resolvedSize = cached ?: decodeModelBounds(binding.root.context, model)?.also {
-                    knownPageSizes[page.index] = it
+                    knownPageSizes[sizeKey] = it
                 }
                 if (binding.root.tag !== page) return@launch
                 val containerWidth = containerWidthProvider()
@@ -306,11 +316,12 @@ class ComicPagerAdapter(
                     updateImageHeightIfNeeded(targetHeight)
                 }
                 val overrideSize = computeWebtoonDecodeOverride(containerWidth, targetHeight)
+                binding.image.zoomable.setContentScale(resolveWebtoonContentScale(contentScale, overrideSize))
                 binding.image.loadZoomImage(
                     model = model,
                     overrideSize = overrideSize,
                     onDrawableReady = { drawable ->
-                        syncWebtoonHeightFromDrawable(page, drawable, contentScale)
+                        syncWebtoonHeightFromDrawable(page, sizeKey, drawable, contentScale)
                     },
                 )
             }
@@ -318,25 +329,17 @@ class ComicPagerAdapter(
 
         private fun syncWebtoonHeightFromDrawable(
             page: ComicReaderV3ViewModel.ComicPage,
+            sizeKey: Pair<Int, String>,
             drawable: Drawable,
             contentScale: ContentScaleCompat,
         ) {
             if (fillHeight || binding.root.tag !== page) return
-            val dw = drawable.intrinsicWidth
-            val dh = drawable.intrinsicHeight
-            if (dw <= 0 || dh <= 0) return
-            val cached = knownPageSizes[page.index]
-            val drawableRatio = dh.toFloat() / dw.toFloat()
-            val needsUpdate = cached == null ||
-                abs(drawableRatio - cached.second.toFloat() / cached.first.toFloat()) > RATIO_DRIFT_THRESHOLD
-            if (!needsUpdate) return
-            val updatedSize = if (cached != null && abs(drawableRatio - cached.first.toFloat() / cached.second.toFloat()) <= RATIO_DRIFT_THRESHOLD) {
-                // EXIF 90/270 度旋转：保留原像素规模，仅交换宽高。
-                cached.second to cached.first
-            } else {
-                dw to dh
-            }
-            knownPageSizes[page.index] = updatedSize
+            val updatedSize = resolveSyncedDrawableSize(
+                cachedSize = knownPageSizes[sizeKey],
+                drawableWidth = drawable.intrinsicWidth,
+                drawableHeight = drawable.intrinsicHeight,
+            ) ?: return
+            knownPageSizes[sizeKey] = updatedSize
             val targetHeight = computeWebtoonImageHeight(
                 containerWidthProvider(),
                 updatedSize.first,
@@ -408,6 +411,63 @@ class ComicPagerAdapter(
             return containerWidth to maxDecodeEdge
         }
 
+        /**
+         * 超长条漫被 [computeWebtoonDecodeOverride] 限制底图尺寸后，Drawable 小于容器目标盒；
+         * 若仍保留 [ContentScaleCompat.Inside]，ZoomImage 会以 1:1 原尺寸居中绘制降采样底图，
+         * 导致上下出现大片黑边且不触发分块解码。切为 [ContentScaleCompat.Fit] 即可按已算好的
+         * 目标高（含 Inside 小图原高）精确铺合容器并激活分块。
+         */
+        internal fun resolveWebtoonContentScale(
+            contentScale: ContentScaleCompat,
+            overrideSize: Pair<Int, Int>?,
+        ): ContentScaleCompat =
+            if (overrideSize != null && contentScale == ContentScaleCompat.Inside) {
+                ContentScaleCompat.Fit
+            } else {
+                contentScale
+            }
+
+        /**
+         * 用相对比例差判断 Drawable 比例是否与已记录尺寸漂移：
+         * 超长条漫（高宽比 ≥ 15）被 Glide 向下取整 1px 时绝对比例差易超过 0.05，
+         * 按相对比例差可避免误把降采样后的小尺寸写回缓存。
+         */
+        internal fun resolveSyncedDrawableSize(
+            cachedSize: Pair<Int, Int>?,
+            drawableWidth: Int,
+            drawableHeight: Int,
+        ): Pair<Int, Int>? {
+            if (drawableWidth <= 0 || drawableHeight <= 0) return null
+            if (cachedSize == null || cachedSize.first <= 0 || cachedSize.second <= 0) {
+                return drawableWidth to drawableHeight
+            }
+            val drawableRatio = drawableHeight.toFloat() / drawableWidth.toFloat()
+            val cachedRatio = cachedSize.second.toFloat() / cachedSize.first.toFloat()
+            if (abs(drawableRatio - cachedRatio) / cachedRatio <= RATIO_DRIFT_THRESHOLD) {
+                return null
+            }
+            val swappedRatio = cachedSize.first.toFloat() / cachedSize.second.toFloat()
+            return if (abs(drawableRatio - swappedRatio) / swappedRatio <= RATIO_DRIFT_THRESHOLD) {
+                // EXIF 90/270 度旋转：保留原像素规模，仅交换宽高。
+                cachedSize.second to cachedSize.first
+            } else {
+                drawableWidth to drawableHeight
+            }
+        }
+
+        internal fun applyExifOrientation(
+            width: Int,
+            height: Int,
+            orientation: Int,
+        ): Pair<Int, Int> =
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90,
+                ExifInterface.ORIENTATION_ROTATE_270,
+                ExifInterface.ORIENTATION_TRANSPOSE,
+                ExifInterface.ORIENTATION_TRANSVERSE -> height to width
+                else -> width to height
+            }
+
         private suspend fun decodeModelBounds(context: Context, model: Any): Pair<Int, Int>? =
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -415,8 +475,9 @@ class ComicPagerAdapter(
                     when (model) {
                         is File -> BitmapFactory.decodeFile(model.absolutePath, options)
                         is Uri -> {
-                            if (model.scheme == "file" && !model.path.isNullOrEmpty()) {
-                                BitmapFactory.decodeFile(model.path, options)
+                            val filePath = model.path
+                            if (model.scheme == "file" && !filePath.isNullOrEmpty()) {
+                                BitmapFactory.decodeFile(filePath, options)
                             } else {
                                 context.contentResolver.openInputStream(model)?.use { stream ->
                                     BitmapFactory.decodeStream(stream, null, options)
@@ -425,8 +486,31 @@ class ComicPagerAdapter(
                         }
                         else -> null
                     }
-                    (options.outWidth to options.outHeight).takeIf { it.first > 0 && it.second > 0 }
+                    if (options.outWidth <= 0 || options.outHeight <= 0) return@runCatching null
+                    val orientation = readExifOrientation(context, model)
+                    applyExifOrientation(options.outWidth, options.outHeight, orientation)
                 }.getOrNull()
             }
+
+        private fun readExifOrientation(context: Context, model: Any): Int =
+            runCatching {
+                when (model) {
+                    is File -> ExifInterface(model.absolutePath)
+                    is Uri -> {
+                        val filePath = model.path
+                        if (model.scheme == "file" && !filePath.isNullOrEmpty()) {
+                            ExifInterface(filePath)
+                        } else {
+                            context.contentResolver.openInputStream(model)?.use { stream ->
+                                ExifInterface(stream)
+                            }
+                        }
+                    }
+                    else -> null
+                }?.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                ) ?: ExifInterface.ORIENTATION_NORMAL
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
     }
 }
