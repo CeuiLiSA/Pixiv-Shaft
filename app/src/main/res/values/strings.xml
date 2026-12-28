@@ -4524,6 +4524,8 @@
     <string name="ech_import_success_echo" translatable="false">[导入成功] 已保存 %1$d B（%2$s）</string>
     <string name="ech_import_runtime_applied" translatable="false">运行态：已热同步到 Native Hook 与 CronetEngine</string>
     <string name="ech_import_runtime_pending" translatable="false">运行态：已持久化到 MMKV（待 tryEch=ON 后生效）</string>
+    <string name="ech_config_unchanged" translatable="false">配置与当前一致，无需保存</string>
+    <string name="ech_config_unchanged_fallback" translatable="false">QUIC ECH 仍处于回退状态</string>
     <string name="ech_test_card_title" translatable="false">路径测试与回显</string>
     <string name="ech_btn_test_quic_exchange" translatable="false">测试 QUIC ECH 握手</string>
     <string name="ech_btn_test_quic_force_retry" translatable="false">模拟过期强测 QUIC retry_configs</string>

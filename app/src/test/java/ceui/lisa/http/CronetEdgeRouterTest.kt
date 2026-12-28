@@ -1197,23 +1197,18 @@ class CronetEdgeRouterTest {
     }
 
     @Test
-    fun `interceptor probes QUIC ECH on connection reset and retries over h3 without edge failover`() {
-        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x44 }
+    fun `interceptor does not proactively probe ECH on first connection reset without pending retry_configs`() {
         val native = FakeEchNativeBridge()
+        val echProbeCalls = AtomicInteger(0)
         val coordinator = newEchCoordinator(
             native = native,
+            tcpExchange = { _, _, _ ->
+                echProbeCalls.incrementAndGet()
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_CONNECTION_RESET")
+            },
             quicExchange = { _, _, _ ->
-                native.quicRetryBytes = freshConfig
-                native.snapshot = native.snapshot.copy(
-                    obsSeq = native.snapshot.obsSeq + 1L,
-                    retrySeq = native.snapshot.retrySeq + 1L,
-                    lastIsQuic = true,
-                    lastRejected = true,
-                    quicRejectedCount = native.snapshot.quicRejectedCount + 1L,
-                    lastRetryIsQuic = true,
-                    quicRetrySeq = native.snapshot.quicRetrySeq + 1L,
-                )
-                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_ECH_REJECTED")
+                echProbeCalls.incrementAndGet()
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
             },
         )
 
@@ -1222,10 +1217,9 @@ class CronetEdgeRouterTest {
         val router = newTestRouter(
             candidates = listOf("104.18.42.239", "172.64.145.17"),
             engineCreator = { ip, _ ->
-                val first = engines.isEmpty()
                 FakeCronetEngine(
                     edgeIp = ip,
-                    failWith = if (first) fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET) else null,
+                    failWith = fakeNetworkException(NetworkException.ERROR_CONNECTION_RESET),
                     protocol = "h3",
                     responseBody = """{"ok":true,"edge":"$ip"}""",
                 ).also { engines += it }
@@ -1240,19 +1234,17 @@ class CronetEdgeRouterTest {
         val client = OkHttpClient.Builder()
             .addInterceptor(CronetInterceptor(router))
             .build()
-        client.newCall(
-            Request.Builder().url("https://app-api.pixiv.net/v1/walkthrough/illusts").get().build(),
-        ).execute().use { resp ->
-            assertEquals(200, resp.code)
-            assertEquals(Protocol.QUIC, resp.protocol)
-            assertTrue(resp.body!!.string().contains("104.18.42.239"))
-        }
+        val thrown = runCatching {
+            client.newCall(
+                Request.Builder().url("https://app-api.pixiv.net/v1/walkthrough/illusts").get().build(),
+            ).execute().close()
+        }.exceptionOrNull()
 
-        assertEquals(2, engines.size)
+        assertTrue(thrown is java.io.IOException)
+        assertEquals(1, engines.size)
+        assertEquals(0, echProbeCalls.get())
         assertEquals(0, probeCalls.get())
         assertEquals("104.18.42.239", router.getActiveEdgeIp())
-        assertTrue(freshConfig.contentEquals(native.configured))
-        assertEquals(CronetEchConfigStore.SOURCE_QUIC_RETRY, native.persistence.saved?.source)
     }
 
     @Test
@@ -1290,7 +1282,7 @@ class CronetEdgeRouterTest {
     }
 
     @Test
-    fun `concurrent stale QUIC rejection after refresh rotates engine without fusing to plain QUIC`() {
+    fun `stale rejection allows one cooldown rotation and a subsequent fuse bypasses it once`() {
         val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x45 }
         val native = FakeEchNativeBridge()
         val coordinator = newEchCoordinator(native)
@@ -1328,6 +1320,18 @@ class CronetEdgeRouterTest {
         assertEquals(2, engineCreates.get())
         assertTrue(native.lastQuicEnabled)
         assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 2L)
+        val firstFuse = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(firstFuse.shouldRetryIdempotent)
+        assertFalse(firstFuse.echRecovered)
+        assertEquals(3, engineCreates.get())
+        assertFalse(native.lastQuicEnabled)
+
+        val duplicate = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(duplicate.shouldRetryIdempotent)
+        assertFalse(duplicate.echRecovered)
+        assertEquals(3, engineCreates.get())
     }
 
     @Test
