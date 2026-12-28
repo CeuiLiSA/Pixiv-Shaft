@@ -11,7 +11,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,6 +36,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.splashscreen.SplashScreen;
+import androidx.core.splashscreen.SplashScreenViewProvider;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.ViewGroupCompat;
@@ -221,19 +224,44 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
                 && getIntent().getBooleanExtra(EXTRA_ACCOUNT_SWITCH_REVEAL, false);
         if (isAccountSwitchReveal) {
             // 立即移除一次性标志，防止旋屏或配置变更后重放切号转场；
-            // 同时跳过开屏预绘阻塞，让首帧直接铺上与离场段严丝合缝的跃迁幕布。
+            // 同时跳过开屏预绘阻塞与系统开屏退场淡出，让首帧直接铺上与离场段严丝合缝的跃迁幕布。
             getIntent().removeExtra(EXTRA_ACCOUNT_SWITCH_REVEAL);
+            splashScreen.setOnExitAnimationListener(SplashScreenViewProvider::remove);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
+            }
         } else {
             splashScreen.setKeepOnScreenCondition(() -> !splashResolved);
         }
         super.onCreate(savedInstanceState);
-        if (isAccountSwitchReveal && baseBind != null) {
-            accountSwitchRevealController =
-                    ceui.pixiv.ui.account.AccountSwitchRevealController.attachIfPending(
-                            this,
-                            baseBind.getRoot(),
-                            accountSwitchTransitionBridge,
-                            () -> accountSwitchRevealController = null);
+        if (isAccountSwitchReveal) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overridePendingTransition(0, 0);
+            }
+            if (baseBind != null) {
+                accountSwitchRevealController =
+                        ceui.pixiv.ui.account.AccountSwitchRevealController.attachIfPending(
+                                this,
+                                baseBind.getRoot(),
+                                accountSwitchTransitionBridge,
+                                this::finishPreviousActivitiesAfterAccountSwitch,
+                                () -> {
+                                    accountSwitchRevealController = null;
+                                    if (!isFinishing() && !isDestroyed()) {
+                                        getWindow().setBackgroundDrawableResource(R.color.v3_bg);
+                                        startFirstFramePump();
+                                    }
+                                });
+            }
+            if (accountSwitchRevealController != null) {
+                getWindow()
+                        .setBackgroundDrawable(
+                                new ColorDrawable(accountSwitchRevealController.getVeilColor()));
+            } else {
+                // 交接载荷过期 / 减少动态效果 / 绑定失败时，仍须立即清理旧栈，
+                // 避免旧 MainActivity 与盖着不透明 Hold 幕布的账号管理页残留于返回栈底。
+                finishPreviousActivitiesAfterAccountSwitch();
+            }
         }
         if (Shaft.sSettings.isRecommendHotTagsFirst()
                 || baseFragments == null
@@ -248,6 +276,12 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
             ceui.pixiv.feeds.cache.HomeFeedFirstPagePrefetch.INSTANCE.warm();
             new Handler(Looper.getMainLooper())
                     .postDelayed(this::markSplashResolved, SPLASH_SAFETY_TIMEOUT_MS);
+        }
+    }
+
+    private void finishPreviousActivitiesAfterAccountSwitch() {
+        if (!isFinishing() && !isDestroyed() && getApplication() instanceof Shaft) {
+            ((Shaft) getApplication()).finishActivitiesExcept(this);
         }
     }
 
@@ -1118,7 +1152,11 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
      * 放行之后还要等首页站稳（{@link #postSplashSettled}），否则会挤掉开屏淡出期间的列表 layout 与出图。
      */
     private void startFirstFramePump() {
-        if (!firstFrameReached || !splashResolved || !postSplashSettled || firstFramePumpRunning) {
+        if (!firstFrameReached
+                || !splashResolved
+                || !postSplashSettled
+                || firstFramePumpRunning
+                || accountSwitchRevealController != null) {
             return;
         }
         firstFramePumpRunning = true;

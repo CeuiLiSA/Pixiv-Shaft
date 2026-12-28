@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -27,21 +28,25 @@ import androidx.core.graphics.ColorUtils
 import ceui.lisa.R
 import ceui.pixiv.witstudio.R as WitR
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import timber.log.Timber
 
 /**
- * 账号切换跃迁前景覆盖视图，挂载于 `android.R.id.content` 顶层。
+ * 账号切换「琉璃光瞳跃迁（Luminous Aperture）」前景覆盖视图，挂载于 `android.R.id.content` 顶层。
  *
  * 承担三项职责：
- * 1. 绘制 [AccountSwitchShaders.PORTAL_AURA_AGSL] 驱动的棱镜旋转光环、宽银幕柔光束与同步焦散冲击波环
- *    （API 24–32 自动降级为 Canvas 径向 + 扫掠光环，保证低版本视觉结构一致）；
- * 2. 呈现目标账号圆形头像（离场段从点击行原位起飞并放大至屏幕中央，交接期居中呼吸，入场段随光波淡出）、
- *    主题色圆环描边、可选金色 Premium 星标、账号昵称、`@handle` 与切换提示胶囊；
- * 3. 在 API 24–32 或 Hold 交接帧提供严丝合缝的 [veilColor] 幕布绘制与径向裁切揭露，确保跨 Activity 零闪烁。
+ * 1. 绘制 [AccountSwitchShaders.PORTAL_AURA_AGSL] 驱动的工作室氛围底光、液态彩虹旋转星环与
+ *    与底层 [AccountSwitchShaders.CONTENT_WARP_AGSL] 共享同一精确像素半径的焦散光瞳环
+ *    （API 24–32 自动降级为 Canvas 径向 + 扫掠光环，保持一致的视觉结构）；
+ * 2. 呈现目标账号圆形头像（原行头像隐去后由本层以 `alpha = 1` 原地无重影起飞，沿优雅弧线滑至屏幕中央并带
+ *    极克制的物理回弹；交接期呼吸流光；入场段从当前呼吸尺度无缝过渡并随光瞳绽放消融）、
+ *    精致描边、悬浮微影、可选金色 Premium 星标、账号昵称、`@handle` 与带流光扫掠的提示胶囊；
+ * 3. 在 Hold 交接帧或 API 24–32 降级路径提供与幕布同色零缝隙的 [veilColor] 实底与径向揭露。
  */
 internal class AccountSwitchPortalView(
     context: Context,
@@ -57,13 +62,25 @@ internal class AccountSwitchPortalView(
     private val scaledDensity = resources.displayMetrics.scaledDensity
 
     private var phase: Phase = Phase.HOLDING
-    private var progress: Float = 0f
+
+    /** 线性归一化时间 [0, 1]（绝不二次叠加缓动，各子元素按各自独立单段曲线驱动）。 */
+    private var rawProgress: Float = 0f
+
+    /** 已缓动的光瞳波阵进度 [0, 1]（与底层 CONTENT_WARP_AGSL 共享）。 */
+    private var waveProgress: Float = 0f
+
+    /** 与底层 CONTENT_WARP_AGSL 逐像素锁定的光瞳半径（px）。 */
+    private var syncedWaveRadiusPx: Float = 0f
+
     private var shaderTimeSec: Float = 0f
+
+    /** 进入 REVEALING 当刻锁存的呼吸缩放，确保 HOLDING -> REVEALING 第 0 帧零半径跳变。 */
+    private var revealStartBreatheScale: Float = 1f
 
     private var startOriginX: Float = Float.NaN
     private var startOriginY: Float = Float.NaN
     private var startAvatarDiameterPx: Float = 46f * density
-    private val endAvatarDiameterPx: Float = 84f * density
+    private val endAvatarDiameterPx: Float = 88f * density
 
     private var displayName: String = ""
     private var handle: String = ""
@@ -85,7 +102,7 @@ internal class AccountSwitchPortalView(
 
     /**
      * 当 `true` 时，由本 View 在底层自行绘制 [veilColor] 幕布（Hold 交接帧、或 API < 33 / AGSL 不可用降级）。
-     * 当 `false` 时，由底层真实视图树的 `CONTENT_WARP_AGSL` RenderEffect 负责绘制幕布与扭曲画面。
+     * 当 `false` 时，由底层真实视图树的 `CONTENT_WARP_AGSL` RenderEffect 负责绘制幕布与光学弯月折射。
      */
     var drawVeilOnCanvas: Boolean = false
         set(value) {
@@ -106,6 +123,11 @@ internal class AccountSwitchPortalView(
     private val fallbackRingMatrix = Matrix()
     private var cachedFallbackHaloShader: RadialGradient? = null
     private var cachedFallbackRingShader: SweepGradient? = null
+
+    private val avatarShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val avatarShadowMatrix = Matrix()
+    private var cachedAvatarShadowShader: RadialGradient? = null
+
     private var cachedCaptionWidthPx: Float = -1f
     private var cachedEllipsizedName: String = ""
     private var cachedEllipsizedHandle: String = ""
@@ -124,7 +146,8 @@ internal class AccountSwitchPortalView(
 
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        textSize = 21f * scaledDensity
+        textSize = 22f * scaledDensity
+        letterSpacing = -0.015f
         typeface = loadFontOrFallback(WitR.font.montserrat_semi_bold, Typeface.DEFAULT_BOLD)
     }
     private val handlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -134,6 +157,9 @@ internal class AccountSwitchPortalView(
     }
     private val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val pillSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pillSheenMatrix = Matrix()
+    private var cachedPillSheenShader: LinearGradient? = null
     private val pillTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 12f * scaledDensity
@@ -142,6 +168,7 @@ internal class AccountSwitchPortalView(
 
     private val revealClipPath = Path()
     private val pillRect = RectF()
+    private val pillClipPath = Path()
 
     init {
         isClickable = true
@@ -180,21 +207,21 @@ internal class AccountSwitchPortalView(
         this.startAvatarDiameterPx = startAvatarDiameterPx.coerceAtLeast(24f * density)
 
         veilPaint.color = veilColor
-        avatarBgPaint.color = ColorUtils.blendARGB(veilColor, accentColor, if (isDark) 0.18f else 0.14f)
+        avatarBgPaint.color = ColorUtils.blendARGB(veilColor, accentColor, if (isDark) 0.16f else 0.12f)
         avatarStrokePaint.color = if (isDark) {
-            ColorUtils.blendARGB(accentColor, Color.WHITE, 0.25f)
+            ColorUtils.blendARGB(accentColor, Color.WHITE, 0.35f)
         } else {
-            accentColor
+            ColorUtils.blendARGB(accentColor, Color.WHITE, 0.18f)
         }
         premiumBgPaint.color = ContextCompat.getColor(context, R.color.v3_gold)
         namePaint.color = ContextCompat.getColor(context, R.color.v3_text_1)
         handlePaint.color = ContextCompat.getColor(context, R.color.v3_text_2)
-        pillBgPaint.color = ColorUtils.setAlphaComponent(accentColor, if (isDark) 46 else 32)
-        pillStrokePaint.color = ColorUtils.setAlphaComponent(accentColor, if (isDark) 84 else 58)
+        pillBgPaint.color = ColorUtils.setAlphaComponent(accentColor, if (isDark) 40 else 24)
+        pillStrokePaint.color = ColorUtils.setAlphaComponent(accentColor, if (isDark) 92 else 62)
         pillStrokePaint.strokeWidth = max(1f, density)
         pillTextPaint.color = textAccentColor
 
-        rebuildFallbackShaders()
+        rebuildCachedShaders()
         cachedCaptionWidthPx = -1f
         invalidate()
     }
@@ -208,19 +235,40 @@ internal class AccountSwitchPortalView(
         auraShaderPaint.shader = null
         cachedFallbackHaloShader = null
         cachedFallbackRingShader = null
+        cachedAvatarShadowShader = null
+        cachedPillSheenShader = null
         fallbackHaloPaint.shader = null
         fallbackRingPaint.shader = null
+        avatarShadowPaint.shader = null
+        pillSheenPaint.shader = null
     }
 
-    fun updateFrame(phase: Phase, progress: Float, shaderTimeSec: Float) {
+    fun updateFrame(
+        phase: Phase,
+        rawProgress: Float,
+        waveProgress: Float,
+        waveRadiusPx: Float,
+        shaderTimeSec: Float,
+    ) {
+        if (this.phase == Phase.HOLDING && phase == Phase.REVEALING) {
+            revealStartBreatheScale = AccountSwitchMotionMath.holdBreatheScale(shaderTimeSec)
+        } else if (phase != Phase.REVEALING) {
+            revealStartBreatheScale = 1f
+        }
         this.phase = phase
-        this.progress = progress.coerceIn(0f, 1f)
+        this.rawProgress = rawProgress.coerceIn(0f, 1f)
+        this.waveProgress = waveProgress.coerceIn(0f, 1f)
+        this.syncedWaveRadiusPx = waveRadiusPx.coerceAtLeast(0f)
         this.shaderTimeSec = shaderTimeSec
         invalidate()
     }
 
     /** 目标头像停驻在屏幕中央时的垂直中心坐标（略高于几何中点，给下方名字与胶囊留出黄金比例呼吸感）。 */
-    fun portalCenterY(heightPx: Float): Float = heightPx * 0.5f - 28f * density
+    fun portalCenterY(heightPx: Float): Float = heightPx * 0.5f - 30f * density
+
+    fun endAvatarRadiusPx(): Float = endAvatarDiameterPx * 0.5f
+
+    fun startAvatarRadiusPx(): Float = startAvatarDiameterPx * 0.5f
 
     override fun onTouchEvent(event: MotionEvent): Boolean = true
 
@@ -233,16 +281,18 @@ internal class AccountSwitchPortalView(
         val centerY = portalCenterY(h)
         val originX = if (startOriginX.isFinite()) startOriginX else centerX
         val originY = if (startOriginY.isFinite()) startOriginY else centerY
+        val endRadius = endAvatarDiameterPx * 0.5f
+        val startRadius = startAvatarDiameterPx * 0.5f
 
-        val maxCornerR = maxCornerDistance(w, h, originX, originY)
-        val centerMaxCornerR = maxCornerDistance(w, h, centerX, centerY)
+        val maxCornerR = AccountSwitchMotionMath.maxCornerDistance(w, h, originX, originY)
+        val centerMaxCornerR = AccountSwitchMotionMath.maxCornerDistance(w, h, centerX, centerY)
 
-        // 1. 可选底层幕布（Hold 帧全铺，或 API < 33 降级时用平滑径向覆盖 / 径向揭露）
+        // 1. 可选底层幕布（Hold 帧全铺，或 API < 33 降级时用与光瞳同半径的平滑径向覆盖 / 径向揭露）
         if (drawVeilOnCanvas) {
             drawFallbackVeil(canvas, w, h, originX, originY, maxCornerR, centerX, centerY, centerMaxCornerR)
         }
 
-        // 2. 计算当前帧头像位置、半径、光环与冲击波参数
+        // 2. 基于线性 rawProgress 计算头像弧线轨迹、尺寸、标题与同半径光学环参数（彻底消除二次缓动卡顿）
         val avatarX: Float
         val avatarY: Float
         val avatarRadius: Float
@@ -250,6 +300,7 @@ internal class AccountSwitchPortalView(
         val captionAlpha: Float
         val captionOffsetY: Float
         val haloAlpha: Float
+        val stageAlpha: Float
         val shockOriginX: Float
         val shockOriginY: Float
         val shockRadius: Float
@@ -257,57 +308,63 @@ internal class AccountSwitchPortalView(
 
         when (phase) {
             Phase.DEPARTING -> {
-                val flightT = AccountSwitchMotionMath.avatarFlightProgress(progress)
+                val flightT = AccountSwitchMotionMath.avatarFlightProgress(rawProgress)
+                val dx = centerX - originX
+                // 极轻盈的弧线上扬偏移，让头像从左侧列表行滑向居中舞台时富有物理灵动感
+                val arcLift = sin(flightT * PI).toFloat() * min(22f * density, abs(dx) * 0.16f) * 0.55f
                 avatarX = AccountSwitchMotionMath.lerp(originX, centerX, flightT)
-                avatarY = AccountSwitchMotionMath.lerp(originY, centerY, flightT)
-                avatarRadius = AccountSwitchMotionMath.lerp(
-                    startAvatarDiameterPx * 0.5f,
-                    endAvatarDiameterPx * 0.5f,
-                    flightT,
-                )
-                avatarAlpha = AccountSwitchMotionMath.smoothstep(
-                    AccountSwitchMotionMath.segmentProgress(progress, 0f, 0.14f),
-                )
-                captionAlpha = AccountSwitchMotionMath.departureCaptionAlpha(progress)
-                captionOffsetY = (1f - captionAlpha) * 16f * density
-                haloAlpha = AccountSwitchMotionMath.departureHaloAlpha(progress)
+                avatarY = AccountSwitchMotionMath.lerp(originY, centerY, flightT) - arcLift
+                val baseRadius = AccountSwitchMotionMath.lerp(startRadius, endRadius, flightT)
+                val settleOvershoot = AccountSwitchMotionMath.avatarSettleScale(rawProgress)
+                avatarRadius = baseRadius * settleOvershoot
+                // 原列表行头像已在起飞第 0 帧隐藏，这里直接 alpha = 1 零重影承接
+                avatarAlpha = 1f
+                captionAlpha = AccountSwitchMotionMath.departureCaptionAlpha(rawProgress)
+                captionOffsetY = (1f - captionAlpha) * 14f * density
+                haloAlpha = AccountSwitchMotionMath.departureHaloAlpha(rawProgress)
+                stageAlpha = AccountSwitchMotionMath.departureStageAlpha(rawProgress)
                 shockOriginX = originX
                 shockOriginY = originY
-                shockRadius = AccountSwitchMotionMath.lerp(startAvatarDiameterPx * 0.35f, maxCornerR * 1.12f, progress)
-                shockAlpha = sin(progress * PI).toFloat().coerceIn(0f, 1f)
+                shockRadius = syncedWaveRadiusPx
+                shockAlpha = AccountSwitchMotionMath.waveRingAlpha(waveProgress)
             }
             Phase.HOLDING -> {
                 avatarX = centerX
                 avatarY = centerY
-                val breathe = 1f + 0.015f * sin(shaderTimeSec * 4.0f)
-                avatarRadius = endAvatarDiameterPx * 0.5f * breathe
+                avatarRadius = endRadius * AccountSwitchMotionMath.holdBreatheScale(shaderTimeSec)
                 avatarAlpha = 1f
                 captionAlpha = 1f
                 captionOffsetY = 0f
                 haloAlpha = 1f
+                stageAlpha = 1f
                 shockOriginX = centerX
                 shockOriginY = centerY
                 shockRadius = 0f
                 shockAlpha = 0f
             }
             Phase.REVEALING -> {
-                val dissolve = AccountSwitchMotionMath.revealEmblemDissolve(progress)
+                val dissolve = AccountSwitchMotionMath.revealEmblemDissolve(rawProgress)
+                val captionDissolve = AccountSwitchMotionMath.revealCaptionDissolve(rawProgress)
                 avatarX = centerX
                 avatarY = centerY
-                avatarRadius = endAvatarDiameterPx * 0.5f * (1f + 0.14f * dissolve)
+                // 从 HOLDING 结束当刻的真实呼吸尺度平滑过渡至脉冲微放，第 0 帧零尺寸硬跳
+                val scale = AccountSwitchMotionMath.lerp(revealStartBreatheScale, 1.12f, dissolve)
+                avatarRadius = endRadius * scale
                 avatarAlpha = 1f - dissolve
-                captionAlpha = 1f - AccountSwitchMotionMath.revealCaptionDissolve(progress)
-                captionOffsetY = -12f * density * AccountSwitchMotionMath.revealCaptionDissolve(progress)
-                haloAlpha = (1f - dissolve) * 0.95f
+                captionAlpha = 1f - captionDissolve
+                captionOffsetY = -10f * density * captionDissolve
+                // haloAlpha 严格从 1.0 起步平滑消融，无 1.0 -> 0.95 闪降
+                haloAlpha = 1f - dissolve
+                stageAlpha = AccountSwitchMotionMath.revealStageAlpha(rawProgress)
                 shockOriginX = centerX
                 shockOriginY = centerY
-                shockRadius = AccountSwitchMotionMath.lerp(endAvatarDiameterPx * 0.38f, centerMaxCornerR * 1.14f, progress)
-                shockAlpha = sin(progress * PI).toFloat().coerceIn(0f, 1f)
+                shockRadius = syncedWaveRadiusPx
+                shockAlpha = AccountSwitchMotionMath.waveRingAlpha(waveProgress)
             }
         }
 
-        // 3. 棱镜光环 + 焦散冲击波环（API 33+ 走 PORTAL_AURA_AGSL，低版本走 Canvas 渐变光环）
-        if (haloAlpha > 0.002f || shockAlpha > 0.002f) {
+        // 3. 工作室流光氛围 + 液态彩虹星环 + 逐像素同半径琉璃光瞳环
+        if (haloAlpha > 0.002f || shockAlpha > 0.002f || stageAlpha > 0.002f) {
             drawAuraAndShockwave(
                 canvas = canvas,
                 width = w,
@@ -320,6 +377,7 @@ internal class AccountSwitchPortalView(
                 shockRadius = shockRadius,
                 haloAlpha = haloAlpha,
                 shockAlpha = shockAlpha,
+                stageAlpha = stageAlpha,
             )
         }
 
@@ -328,9 +386,16 @@ internal class AccountSwitchPortalView(
             drawAvatarEmblem(canvas, avatarX, avatarY, avatarRadius, avatarAlpha)
         }
 
-        // 5. 账号名称 + @handle + 切换提示胶囊
+        // 5. 账号名称 + @handle + 流光切换提示胶囊
         if (captionAlpha > 0.002f) {
-            drawIdentityCaption(canvas, w, centerX, centerY + endAvatarDiameterPx * 0.5f + 24f * density + captionOffsetY, captionAlpha)
+            drawIdentityCaption(
+                canvas = canvas,
+                widthPx = w,
+                centerX = centerX,
+                topY = centerY + endRadius + 24f * density + captionOffsetY,
+                alpha = captionAlpha,
+                showSheen = phase == Phase.HOLDING || (phase == Phase.DEPARTING && captionAlpha > 0.5f),
+            )
         }
     }
 
@@ -351,27 +416,38 @@ internal class AccountSwitchPortalView(
                 canvas.drawRect(0f, 0f, w, h, veilPaint)
             }
             Phase.DEPARTING -> {
-                val r = AccountSwitchMotionMath.lerp(0f, maxCornerR * 1.15f, progress)
+                val r = if (syncedWaveRadiusPx > 0f) {
+                    syncedWaveRadiusPx
+                } else {
+                    AccountSwitchMotionMath.lerp(startAvatarDiameterPx * 0.35f, maxCornerR * 1.15f, waveProgress)
+                }
                 val bgFade = AccountSwitchMotionMath.smoothstep(
-                    AccountSwitchMotionMath.segmentProgress(progress, 0.55f, 0.96f),
+                    AccountSwitchMotionMath.segmentProgress(waveProgress, 0.58f, 0.96f),
                 )
                 if (bgFade > 0.004f) {
                     veilPaint.alpha = (bgFade * 255f).roundToInt().coerceIn(0, 255)
                     canvas.drawRect(0f, 0f, w, h, veilPaint)
                 }
                 if (r > 1f) {
-                    veilPaint.alpha = 255
+                    val circleGate = AccountSwitchMotionMath.smoothstep(
+                        AccountSwitchMotionMath.segmentProgress(waveProgress, 0f, 0.10f),
+                    )
+                    veilPaint.alpha = (circleGate * 255f).roundToInt().coerceIn(0, 255)
                     canvas.drawCircle(originX, originY, r, veilPaint)
                 }
             }
             Phase.REVEALING -> {
-                val holeR = AccountSwitchMotionMath.lerp(0f, centerMaxCornerR * 1.15f, progress)
+                val holeR = if (syncedWaveRadiusPx > 0f) {
+                    syncedWaveRadiusPx
+                } else {
+                    AccountSwitchMotionMath.lerp(endAvatarDiameterPx * 0.44f, centerMaxCornerR * 1.15f, waveProgress)
+                }
                 val veilAlpha = 1f - AccountSwitchMotionMath.smoothstep(
-                    AccountSwitchMotionMath.segmentProgress(progress, 0.62f, 1.0f),
+                    AccountSwitchMotionMath.segmentProgress(waveProgress, 0.68f, 1.0f),
                 )
                 if (veilAlpha <= 0.004f) return
                 veilPaint.alpha = (veilAlpha * 255f).roundToInt().coerceIn(0, 255)
-                if (holeR <= 1f) {
+                if (waveProgress <= 0.02f || holeR <= 1f) {
                     canvas.drawRect(0f, 0f, w, h, veilPaint)
                 } else {
                     revealClipPath.rewind()
@@ -396,6 +472,7 @@ internal class AccountSwitchPortalView(
         shockRadius: Float,
         haloAlpha: Float,
         shockAlpha: Float,
+        stageAlpha: Float,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !auraShaderFailed) {
             if (drawAgslAura(
@@ -410,6 +487,7 @@ internal class AccountSwitchPortalView(
                     shockRadius = shockRadius,
                     haloAlpha = haloAlpha,
                     shockAlpha = shockAlpha,
+                    stageAlpha = stageAlpha,
                 )
             ) {
                 return
@@ -441,6 +519,7 @@ internal class AccountSwitchPortalView(
         shockRadius: Float,
         haloAlpha: Float,
         shockAlpha: Float,
+        stageAlpha: Float,
     ): Boolean = runCatching {
         val shader = (auraShader as? RuntimeShader)
             ?: RuntimeShader(AccountSwitchShaders.PORTAL_AURA_AGSL).also {
@@ -454,6 +533,7 @@ internal class AccountSwitchPortalView(
         shader.setFloatUniform("uShockRadius", shockRadius)
         shader.setFloatUniform("uHaloAlpha", haloAlpha)
         shader.setFloatUniform("uShockAlpha", shockAlpha)
+        shader.setFloatUniform("uStageAlpha", stageAlpha)
         shader.setFloatUniform("uTime", shaderTimeSec)
         shader.setFloatUniform("uDark", if (isDark) 1f else 0f)
         shader.setFloatUniform(
@@ -471,29 +551,53 @@ internal class AccountSwitchPortalView(
         Timber.w(error, "[accountSwitch] Portal aura AGSL shader unavailable; using canvas fallback")
     }.getOrDefault(false)
 
-    private fun rebuildFallbackShaders() {
+    private fun rebuildCachedShaders() {
         cachedFallbackHaloShader = RadialGradient(
             0f,
             0f,
             1f,
             intArrayOf(
-                ColorUtils.setAlphaComponent(accentColor, if (isDark) 110 else 72),
-                ColorUtils.setAlphaComponent(accentColor, if (isDark) 36 else 22),
+                ColorUtils.setAlphaComponent(accentColor, if (isDark) 104 else 64),
+                ColorUtils.setAlphaComponent(accentColor, if (isDark) 32 else 18),
                 Color.TRANSPARENT,
             ),
-            floatArrayOf(0.25f, 0.62f, 1f),
+            floatArrayOf(0.28f, 0.64f, 1f),
             Shader.TileMode.CLAMP,
         )
         cachedFallbackRingShader = SweepGradient(
             0f,
             0f,
             intArrayOf(
-                ColorUtils.setAlphaComponent(accentColor, 210),
-                ColorUtils.setAlphaComponent(Color.WHITE, if (isDark) 180 else 120),
-                ColorUtils.setAlphaComponent(accentColor, 90),
-                ColorUtils.setAlphaComponent(accentColor, 210),
+                ColorUtils.setAlphaComponent(accentColor, 220),
+                ColorUtils.setAlphaComponent(Color.WHITE, if (isDark) 210 else 155),
+                ColorUtils.setAlphaComponent(accentColor, 95),
+                ColorUtils.setAlphaComponent(accentColor, 220),
             ),
-            floatArrayOf(0f, 0.35f, 0.70f, 1f),
+            floatArrayOf(0f, 0.34f, 0.68f, 1f),
+        )
+        cachedAvatarShadowShader = RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(if (isDark) Color.BLACK else accentColor, if (isDark) 120 else 44),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        cachedPillSheenShader = LinearGradient(
+            -1f,
+            0f,
+            1f,
+            0f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                ColorUtils.setAlphaComponent(if (isDark) Color.WHITE else accentColor, if (isDark) 58 else 46),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
         )
     }
 
@@ -510,7 +614,7 @@ internal class AccountSwitchPortalView(
     ) {
         if (haloAlpha > 0.004f) {
             val haloAlphaInt = (haloAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val auraR = max(avatarRadius * 2.7f, 1f)
+            val auraR = max(avatarRadius * 2.5f, 1f)
             val haloShader = cachedFallbackHaloShader
             if (haloShader != null) {
                 fallbackHaloMatrix.setScale(auraR, auraR)
@@ -523,13 +627,13 @@ internal class AccountSwitchPortalView(
 
             val ringShader = cachedFallbackRingShader
             if (ringShader != null) {
-                fallbackRingMatrix.setRotate(shaderTimeSec * 90f)
+                fallbackRingMatrix.setRotate(shaderTimeSec * 105f)
                 fallbackRingMatrix.postTranslate(centerX, centerY)
                 ringShader.setLocalMatrix(fallbackRingMatrix)
                 fallbackRingPaint.shader = ringShader
                 fallbackRingPaint.alpha = haloAlphaInt
-                fallbackRingPaint.strokeWidth = 3f * density
-                canvas.drawCircle(centerX, centerY, avatarRadius * 1.16f, fallbackRingPaint)
+                fallbackRingPaint.strokeWidth = 2.8f * density
+                canvas.drawCircle(centerX, centerY, avatarRadius * 1.12f, fallbackRingPaint)
                 fallbackRingPaint.shader = null
             }
         }
@@ -538,9 +642,9 @@ internal class AccountSwitchPortalView(
             fallbackRingPaint.shader = null
             fallbackRingPaint.color = ColorUtils.setAlphaComponent(
                 accentColor,
-                (shockAlpha * if (isDark) 170f else 130f).roundToInt().coerceIn(0, 255),
+                (shockAlpha * if (isDark) 180f else 135f).roundToInt().coerceIn(0, 255),
             )
-            fallbackRingPaint.strokeWidth = 3.5f * density
+            fallbackRingPaint.strokeWidth = 3f * density
             canvas.drawCircle(shockOriginX, shockOriginY, shockRadius, fallbackRingPaint)
         }
     }
@@ -553,6 +657,19 @@ internal class AccountSwitchPortalView(
         alpha: Float,
     ) {
         val alphaInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+
+        // 轻柔悬浮影，让头像（尤其是占位图）在舞台中央自带立体层次
+        val shadowShader = cachedAvatarShadowShader
+        if (shadowShader != null) {
+            val shadowR = radius * 1.42f
+            avatarShadowMatrix.setScale(shadowR, shadowR)
+            avatarShadowMatrix.postTranslate(cx, cy + 5f * density)
+            shadowShader.setLocalMatrix(avatarShadowMatrix)
+            avatarShadowPaint.shader = shadowShader
+            avatarShadowPaint.alpha = alphaInt
+            canvas.drawCircle(cx, cy + 5f * density, shadowR, avatarShadowPaint)
+        }
+
         avatarBgPaint.alpha = alphaInt
         canvas.drawCircle(cx, cy, radius, avatarBgPaint)
 
@@ -570,12 +687,12 @@ internal class AccountSwitchPortalView(
             canvas.drawCircle(cx, cy, radius - 1.5f * density, avatarFillPaint)
         }
 
-        avatarStrokePaint.strokeWidth = 2.5f * density
+        avatarStrokePaint.strokeWidth = 2.25f * density
         avatarStrokePaint.alpha = alphaInt
         canvas.drawCircle(cx, cy, radius, avatarStrokePaint)
 
         if (isPremium) {
-            val badgeR = radius * 0.28f
+            val badgeR = radius * 0.27f
             val bx = cx + radius * 0.70f
             val by = cy + radius * 0.70f
             premiumBgPaint.alpha = alphaInt
@@ -603,14 +720,14 @@ internal class AccountSwitchPortalView(
             ""
         }
         if (switchingCaption.isNotBlank()) {
-            val pillMaxTextW = (maxTextW - 28f * density).coerceAtLeast(80f * density)
+            val pillMaxTextW = (maxTextW - 30f * density).coerceAtLeast(80f * density)
             cachedEllipsizedCaption = TextUtils.ellipsize(
                 switchingCaption,
                 pillTextPaint,
                 pillMaxTextW,
                 TextUtils.TruncateAt.END,
             ).toString()
-            cachedCaptionPillW = pillTextPaint.measureText(cachedEllipsizedCaption) + 28f * density
+            cachedCaptionPillW = pillTextPaint.measureText(cachedEllipsizedCaption) + 30f * density
         } else {
             cachedEllipsizedCaption = ""
             cachedCaptionPillW = 0f
@@ -623,6 +740,7 @@ internal class AccountSwitchPortalView(
         centerX: Float,
         topY: Float,
         alpha: Float,
+        showSheen: Boolean,
     ) {
         ensureCaptionCache(widthPx)
         val alphaInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
@@ -637,9 +755,9 @@ internal class AccountSwitchPortalView(
         }
 
         if (cachedEllipsizedHandle.isNotEmpty()) {
-            handlePaint.alpha = (alphaInt * 0.85f).roundToInt().coerceIn(0, 255)
+            handlePaint.alpha = (alphaInt * 0.82f).roundToInt().coerceIn(0, 255)
             val fm = handlePaint.fontMetrics
-            cursorY += 6f * density - fm.ascent
+            cursorY += 5f * density - fm.ascent
             canvas.drawText(cachedEllipsizedHandle, centerX, cursorY, handlePaint)
             cursorY += fm.descent
         }
@@ -647,20 +765,40 @@ internal class AccountSwitchPortalView(
         if (cachedEllipsizedCaption.isNotEmpty()) {
             val fm = pillTextPaint.fontMetrics
             val textH = fm.descent - fm.ascent
-            val padV = 6f * density
+            val padV = 6.5f * density
             val pillW = cachedCaptionPillW
             val pillH = textH + padV * 2f
-            val pillTop = cursorY + 14f * density
+            val pillTop = cursorY + 15f * density
             pillRect.set(centerX - pillW * 0.5f, pillTop, centerX + pillW * 0.5f, pillTop + pillH)
             val cornerR = pillH * 0.5f
 
-            val baseBgAlpha = if (isDark) 46 else 32
-            val baseStrokeAlpha = if (isDark) 84 else 58
+            val baseBgAlpha = if (isDark) 40 else 24
+            val baseStrokeAlpha = if (isDark) 92 else 62
             pillBgPaint.alpha = (baseBgAlpha * alpha).roundToInt().coerceIn(0, 255)
             pillStrokePaint.alpha = (baseStrokeAlpha * alpha).roundToInt().coerceIn(0, 255)
             pillTextPaint.alpha = alphaInt
 
             canvas.drawRoundRect(pillRect, cornerR, cornerR, pillBgPaint)
+
+            // 驻停期扫过胶囊的一束细腻流光
+            val sheenShader = cachedPillSheenShader
+            if (showSheen && sheenShader != null) {
+                val sweep = ((shaderTimeSec * 0.85f) % 1.6f) - 0.3f
+                val bandHalfW = max(pillW * 0.32f, 28f * density)
+                val sheenCx = pillRect.left + sweep * pillW
+                pillSheenMatrix.setScale(bandHalfW, 1f)
+                pillSheenMatrix.postTranslate(sheenCx, pillRect.centerY())
+                sheenShader.setLocalMatrix(pillSheenMatrix)
+                pillSheenPaint.shader = sheenShader
+                pillSheenPaint.alpha = alphaInt
+                val save = canvas.save()
+                pillClipPath.rewind()
+                pillClipPath.addRoundRect(pillRect, cornerR, cornerR, Path.Direction.CW)
+                canvas.clipPath(pillClipPath)
+                canvas.drawRect(pillRect, pillSheenPaint)
+                canvas.restoreToCount(save)
+            }
+
             canvas.drawRoundRect(pillRect, cornerR, cornerR, pillStrokePaint)
             val textBaseline = pillRect.centerY() - (fm.descent + fm.ascent) * 0.5f
             canvas.drawText(cachedEllipsizedCaption, centerX, textBaseline, pillTextPaint)
@@ -669,12 +807,4 @@ internal class AccountSwitchPortalView(
 
     private fun loadFontOrFallback(fontRes: Int, fallback: Typeface): Typeface =
         runCatching { ResourcesCompat.getFont(context, fontRes) }.getOrNull() ?: fallback
-
-    private fun maxCornerDistance(w: Float, h: Float, ox: Float, oy: Float): Float {
-        val d0 = hypot(ox, oy)
-        val d1 = hypot(w - ox, oy)
-        val d2 = hypot(ox, h - oy)
-        val d3 = hypot(w - ox, h - oy)
-        return max(max(d0, d1), max(d2, d3))
-    }
 }

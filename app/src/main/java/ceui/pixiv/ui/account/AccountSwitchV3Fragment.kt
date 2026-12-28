@@ -152,7 +152,9 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
      */
     private fun observeSession() {
         SessionManager.loggedInAccount.observe(viewLifecycleOwner) {
-            renderedCurrent?.let(::bindCurrent)
+            if (!isSwitchingAccount) {
+                renderedCurrent?.let(::bindCurrent)
+            }
         }
     }
 
@@ -312,6 +314,11 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
     override fun onResume() {
         super.onResume()
         renderedCurrent?.let { bindWebLoginBadge(it.user.id) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        departureController?.pauseHoldLoop()
     }
 
     override fun onDestroyView() {
@@ -539,11 +546,14 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
     // ── 行为 ────────────────────────────────────────────────────────
 
     /**
-     * 切号：播放「量子棱镜涟漪跃迁」AGSL Shader 离场段 → 写登录态 → 无缝重启至 MainActivity 展开入场段。
-     * 整个 app 的很多单例（token / cookie / 首页数据）都是按登录用户初始化的，不重启换不干净；
+     * 切号：播放「琉璃光瞳跃迁」AGSL Shader 离场段 → 同步写登录态 → 同栈无动画拉起新 `MainActivity`
+     * 展开入场段并由新主页首帧上屏后静默清理旧栈（彻底绕开 `CLEAR_TASK` 触发的 `SplashTheme` 蓝屏闪断）；
      * 若系统开启「减少动态效果」，则跳过 Shader 直接按原路径即时切号。
      */
-    private fun switchTo(account: LocalAccount, originAvatarView: View? = rowAvatarViewsByUid[account.user.id]) {
+    private fun switchTo(
+        account: LocalAccount,
+        originAvatarView: View? = rowAvatarViewsByUid[account.user.id],
+    ) {
         if (isSwitchingAccount) return
         val act = activity ?: return
         if (act.isFinishing || act.isDestroyed) return

@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import ceui.pixiv.witstudio.theme.V3Palette
 import java.time.Duration
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -98,7 +99,7 @@ class AccountSwitchShaderTransitionTest {
     }
 
     @Test
-    fun `motion math curves are bounded, monotonic, and continuous at endpoints`() {
+    fun `motion math curves are bounded, monotonic, C1-smooth without kinks, and waveRadius covers all corners`() {
         assertEquals(0f, AccountSwitchMotionMath.departureWaveCurve(0f), 0.0001f)
         assertEquals(1f, AccountSwitchMotionMath.departureWaveCurve(1f), 0.0001f)
         assertEquals(0f, AccountSwitchMotionMath.revealWaveCurve(0f), 0.0001f)
@@ -109,18 +110,41 @@ class AccountSwitchShaderTransitionTest {
         assertEquals(1f, AccountSwitchMotionMath.departureCaptionAlpha(1f), 0.0001f)
         assertEquals(0f, AccountSwitchMotionMath.revealEmblemDissolve(0f), 0.0001f)
         assertEquals(1f, AccountSwitchMotionMath.revealEmblemDissolve(1f), 0.0001f)
+        assertEquals(0f, AccountSwitchMotionMath.waveRingAlpha(0f), 0.0001f)
+        assertEquals(0f, AccountSwitchMotionMath.waveRingAlpha(1f), 0.0001f)
+        assertTrue(AccountSwitchMotionMath.waveRingAlpha(0.5f) > 0.9f)
 
-        var prevDep = -1f
-        var prevRev = -1f
-        for (step in 0..20) {
-            val t = step / 20f
+        // Verify monotonicity and C1 smoothness (no sudden velocity jump like piecewise kinks)
+        val steps = 100
+        var prevDep = AccountSwitchMotionMath.departureWaveCurve(0f)
+        var prevRev = AccountSwitchMotionMath.revealWaveCurve(0f)
+        var prevDepSlope = -1f
+        for (step in 1..steps) {
+            val t = step / steps.toFloat()
             val dep = AccountSwitchMotionMath.departureWaveCurve(t)
             val rev = AccountSwitchMotionMath.revealWaveCurve(t)
             assertTrue("departureWaveCurve must be non-decreasing at t=$t", dep >= prevDep - 1e-5f)
             assertTrue("revealWaveCurve must be non-decreasing at t=$t", rev >= prevRev - 1e-5f)
+            val depSlope = (dep - prevDep) * steps
+            if (prevDepSlope >= 0f) {
+                val slopeDelta = abs(depSlope - prevDepSlope)
+                assertTrue(
+                    "departureWaveCurve has abrupt slope discontinuity (delta=$slopeDelta) near t=$t",
+                    slopeDelta < 0.35f,
+                )
+            }
+            prevDepSlope = depSlope
             prevDep = dep
             prevRev = rev
         }
+
+        // Shared waveRadiusPx starts at avatar radius and exceeds furthest corner at p=1
+        val startR = 64f
+        val r0 = AccountSwitchMotionMath.waveRadiusPx(1080f, 2400f, 120f, 900f, startR, 0f)
+        val r1 = AccountSwitchMotionMath.waveRadiusPx(1080f, 2400f, 120f, 900f, startR, 1f)
+        val maxCorner = AccountSwitchMotionMath.maxCornerDistance(1080f, 2400f, 120f, 900f)
+        assertEquals(startR, r0, 0.01f)
+        assertTrue("Final waveRadius ($r1) must surpass furthest corner ($maxCorner)", r1 > maxCorner)
 
         // Near-white primary in light mode falls back to readable textAccent
         val lightWhitePalette = V3Palette(primary = Color.WHITE, isDark = false)
@@ -170,18 +194,20 @@ class AccountSwitchShaderTransitionTest {
     }
 
     @Test
-    fun `departure controller attaches overlay, blocks touches, and cleans up on cancel`() {
+    fun `departure controller hides origin avatar during flight, blocks touches, and restores cleanly on cancel`() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val activity = controller.get()
             val host = createMeasuredHost(activity, 1080, 2400)
             var underlyingTouched = false
-            val targetRoot = View(activity).apply {
+            val targetRoot = FrameLayout(activity).apply {
                 setOnTouchListener { _, _ ->
                     underlyingTouched = true
                     true
                 }
             }
+            val originAvatar = View(activity)
+            targetRoot.addView(originAvatar, FrameLayout.LayoutParams(96, 96))
             host.addView(targetRoot, FrameLayout.LayoutParams(1080, 2400))
             layoutHost(host, 1080, 2400)
 
@@ -199,11 +225,12 @@ class AccountSwitchShaderTransitionTest {
                 isPremium = true,
                 avatarBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888),
                 portalColors = samplePortalColors(),
-                originView = targetRoot,
+                originView = originAvatar,
             ) {
                 completed = true
             }
 
+            assertEquals("Origin avatar must hide on takeoff to prevent double-avatar ghosting", 0f, originAvatar.alpha, 0.001f)
             assertEquals("Overlay should be attached above targetRoot", 2, host.childCount)
             val overlay = host.getChildAt(1)
             assertTrue(overlay is AccountSwitchPortalView)
@@ -224,13 +251,14 @@ class AccountSwitchShaderTransitionTest {
             departure.cancel()
             assertFalse("Cancelled departure must not invoke onCompleted", completed)
             assertEquals("Cancel must remove portal overlay", 1, host.childCount)
+            assertEquals("Cancel must restore origin avatar alpha", 1f, originAvatar.alpha, 0.001f)
         } finally {
             controller.pause().stop().destroy()
         }
     }
 
     @Test
-    fun `reveal controller holds until ready and removes overlay cleanly after reveal finishes`() {
+    fun `reveal controller preserves continuous shader phase, notifies first frame, and cleans up after reveal`() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val activity = controller.get()
@@ -239,23 +267,28 @@ class AccountSwitchShaderTransitionTest {
             layoutHost(host, 1080, 2400)
 
             var clockMs = 10_000L
+            var firstFrameCount = 0
             var destroyedCallbackInvoked = false
             val reveal = AccountSwitchRevealController(
                 activity = activity,
                 targetRoot = targetRoot,
                 contentHost = host,
-                initialHandoff = sampleHandoff(createdAtUptimeMs = 9_500L),
+                initialHandoff = sampleHandoff(createdAtUptimeMs = 9_750L),
                 motionEnabledProvider = { true },
                 uptimeMillisProvider = { clockMs },
+                onFirstFrameDrawn = { firstFrameCount++ },
                 onDestroyed = { destroyedCallbackInvoked = true },
             )
             assertEquals("Holding portal overlay should be mounted immediately", 2, host.childCount)
+            assertEquals("Reveal controller must expose veil color for host window sync", 0xFF0A0D16.toInt(), reveal.veilColor)
+            // Phase must account for the 250ms Activity creation gap (0.46f + 0.25f = 0.71f)
+            assertEquals(0.71f, reveal.currentShaderTimeSec(), 0.001f)
 
             clockMs += AccountSwitchMotionMath.MIN_HOLD_MS + 10L
             reveal.notifyHostContentReady()
 
-            // Advance main looper past reveal duration so animator ends and cleans up
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AccountSwitchMotionMath.REVEAL_DURATION_MS + 200L))
+            assertEquals("First frame callback must fire exactly once", 1, firstFrameCount)
             assertEquals("Completed reveal must detach portal overlay", 1, host.childCount)
             assertTrue("Completed reveal must notify host to clear controller reference", destroyedCallbackInvoked)
         } finally {
@@ -298,7 +331,6 @@ class AccountSwitchShaderTransitionTest {
             val host = FrameLayout(activity)
             val targetRoot = View(activity)
             host.addView(targetRoot, FrameLayout.LayoutParams(1080, 2400))
-            activity.setContentView(host)
 
             var clockMs = 20_000L
             val reveal = AccountSwitchRevealController(
@@ -311,10 +343,11 @@ class AccountSwitchShaderTransitionTest {
             )
             assertEquals(2, host.childCount)
 
-            // Ready signal arrives while targetRoot is still 0x0; idling looper must not hang or spin
+            // Ready signal arrives while targetRoot is still genuinely 0x0; idling looper must not hang or spin
             clockMs += AccountSwitchMotionMath.MIN_HOLD_MS + 50L
             reveal.notifyHostContentReady()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100L))
+            assertEquals("Host should still be unlaid out before explicit layout", 0, targetRoot.width)
             assertEquals("Overlay stays mounted until host actually lays out", 2, host.childCount)
 
             // Real layout triggers reveal and cleans up once complete
@@ -380,7 +413,7 @@ class AccountSwitchShaderTransitionTest {
         textAccentColor = 0xFF60CFFF.toInt(),
         veilColor = 0xFF0A0D16.toInt(),
         isDark = true,
-        shaderTimeSeconds = 0.56f,
+        shaderTimeSeconds = 0.46f,
         createdAtUptimeMs = createdAtUptimeMs,
     )
 }

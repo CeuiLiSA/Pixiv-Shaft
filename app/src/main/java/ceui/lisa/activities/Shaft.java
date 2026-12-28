@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -206,6 +207,32 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
             }
         }
         return top;
+    }
+
+    /**
+     * 静默关闭除 [keep] 之外所有存活的 Activity（零退场动画）。
+     *
+     * <p>供账号切换无缝转场使用：新 {@link MainActivity} 同栈启动并在首帧画出不透明跃迁幕布后调用，
+     * 在不触发 {@code FLAG_ACTIVITY_CLEAR_TASK} 系统开屏启动窗（日间亮天蓝 {@code #10B7F5}）的前提下，
+     * 干净清掉上一账号残留的任务栈。
+     */
+    public void finishActivitiesExcept(@NonNull Activity keep) {
+        final java.util.List<Activity> snapshot;
+        synchronized (aliveActivities) {
+            snapshot = new java.util.ArrayList<>(aliveActivities);
+        }
+        for (Activity act : snapshot) {
+            if (act == keep || act.isFinishing() || act.isDestroyed()) {
+                continue;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                act.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0);
+            }
+            act.finish();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                act.overridePendingTransition(0, 0);
+            }
+        }
     }
 
     /**
