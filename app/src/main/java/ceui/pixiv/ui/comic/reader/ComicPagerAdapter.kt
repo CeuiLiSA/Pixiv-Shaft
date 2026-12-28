@@ -25,6 +25,7 @@ import com.github.panpf.zoomimage.zoom.ContentScaleCompat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.io.File
 
 /**
  * 漫画页面适配器：依赖倒置后只接 [LifecycleOwner] 与函数引用，不再引用 Fragment / Settings。
@@ -50,17 +51,50 @@ class ComicPagerAdapter(
     enum class TapZone { Left, Center, Right }
 
     var fillHeight: Boolean = false
+    private var translatedPaths: Map<Int, String> = emptyMap()
+
+    fun updateTranslatedPaths(paths: Map<Int, String>) {
+        val previous = translatedPaths
+        if (previous == paths) return
+        translatedPaths = paths
+        val changedPages = computeChangedTranslatedPages(previous, paths)
+        if (changedPages.isEmpty()) return
+        for (pos in 0 until itemCount) {
+            if (getItem(pos).index in changedPages) {
+                notifyItemChanged(pos, PAYLOAD_TRANSLATION)
+            }
+        }
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
         val binding = CellComicPageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         binding.image.layoutParams = binding.image.layoutParams.apply {
             height = if (fillHeight) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         }
-        return PageHolder(lifecycleOwner, binding, urlResolver, pageSourceResolver, contentScaleProvider, onSingleTap, onLongPressPage, onPageStatusChanged, indicatorColorProvider)
+        return PageHolder(
+            lifecycleOwner,
+            binding,
+            urlResolver,
+            pageSourceResolver,
+            translatedPathProvider = { pageIndex -> translatedPaths[pageIndex] },
+            contentScaleProvider,
+            onSingleTap,
+            onLongPressPage,
+            onPageStatusChanged,
+            indicatorColorProvider,
+        )
     }
 
     override fun onBindViewHolder(holder: PageHolder, position: Int) {
         holder.bind(getItem(position))
+    }
+
+    override fun onBindViewHolder(holder: PageHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_TRANSLATION)) {
+            holder.bind(getItem(position))
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onViewRecycled(holder: PageHolder) {
@@ -72,6 +106,7 @@ class ComicPagerAdapter(
         val binding: CellComicPageBinding,
         private val urlResolver: (ComicReaderV3ViewModel.ComicPage) -> String,
         private val pageSourceResolver: suspend (ComicReaderV3ViewModel.ComicPage, String) -> PageImageSource,
+        private val translatedPathProvider: (Int) -> String?,
         private val contentScaleProvider: () -> ContentScaleCompat,
         private val onSingleTap: (TapZone) -> Unit,
         private val onLongPressPage: ((Int) -> Unit)?,
@@ -83,6 +118,8 @@ class ComicPagerAdapter(
         private var bindJob: Job? = null
 
         init {
+            // 原图 ↔ 译图切换时同宽高比，保留当前缩放与平移位置，避免对比时弹回 fit。
+            binding.image.zoomable.setKeepTransformWhenSameAspectRatioContentSizeChanged(true)
             // OffsetCompat 是 Kotlin value class，SAM lambda 不能转换成 mangled 方法名，
             // 必须用 object expression 显式覆盖。
             binding.image.onViewTapListener = object : OnViewTapListener {
@@ -118,6 +155,19 @@ class ComicPagerAdapter(
 
             clearObservers()
             binding.reload.visibility = View.GONE
+
+            val translatedFile = translatedPathProvider(page.index)
+                ?.let(::File)
+                ?.takeIf { it.isFile }
+            if (translatedFile != null) {
+                Timber.d("[ComicPager] page=${page.index} translated hit file=${translatedFile.name}")
+                binding.image.loadZoomImage(translatedFile)
+                binding.progress.visibility = View.GONE
+                binding.reload.visibility = View.GONE
+                onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)
+                return
+            }
+
             // 进度环着色 + 归零(确定模式,复用时避免残留上一页的百分比)。
             val indicatorColor = indicatorColorProvider()
             binding.progress.setIndicatorColor(indicatorColor)
@@ -205,6 +255,22 @@ class ComicPagerAdapter(
         /** userTransform 是相对「适应屏幕」基准的倍率；留一点余量，别把回弹残差当成放大。 */
         private const val ZOOMED_EPSILON = 0.01f
 
+        private val PAYLOAD_TRANSLATION = Any()
+
         private val DIFF = keyedDiffCallback<ComicReaderV3ViewModel.ComicPage, Int> { it.index }
+
+        internal fun computeChangedTranslatedPages(
+            previous: Map<Int, String>,
+            current: Map<Int, String>,
+        ): Set<Int> {
+            val changed = HashSet<Int>()
+            for ((page, oldPath) in previous) {
+                if (current[page] != oldPath) changed += page
+            }
+            for ((page, newPath) in current) {
+                if (previous[page] != newPath) changed += page
+            }
+            return changed
+        }
     }
 }

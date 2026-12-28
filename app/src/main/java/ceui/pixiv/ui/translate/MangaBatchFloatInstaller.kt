@@ -11,11 +11,17 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import ceui.lisa.R
 import ceui.lisa.activities.ImageDetailActivity
+import ceui.lisa.activities.TemplateActivity
+import ceui.lisa.utils.Params
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.banner.BannerHostOwner
+import ceui.pixiv.ui.comic.reader.ComicReaderV3Fragment
+import ceui.pixiv.ui.navigation.TemplateRoute
 import timber.log.Timber
 import java.util.WeakHashMap
 
@@ -33,6 +39,13 @@ import java.util.WeakHashMap
 class MangaBatchFloatInstaller(
     private val center: MangaBatchTranslateCenter,
 ) : Application.ActivityLifecycleCallbacks {
+
+    internal enum class FloatTapAction {
+        NONE,
+        OPEN_LOCAL_MANGA,
+        OPEN_COMIC_READER,
+        OPEN_IMAGE_DETAIL,
+    }
 
     private class Slot(
         val activity: Activity,
@@ -137,20 +150,56 @@ class MangaBatchFloatInstaller(
         private var sharedTx = 0f
         private var sharedTy = 0f
 
-        /** 点卡片:跳到正在翻的那部作品的看图页;已经在它的看图页上就什么都不做。 */
+        internal fun resolveTapAction(
+            illust: Illust,
+            currentImageDetailIllustId: Long?,
+            currentComicReaderIllustId: Long?,
+            viewerTarget: MangaBatchTranslateCenter.ViewerTarget,
+        ): FloatTapAction {
+            if (currentImageDetailIllustId == illust.id || currentComicReaderIllustId == illust.id) {
+                return FloatTapAction.NONE
+            }
+            return when {
+                LocalMangaViewer.isLocalManga(illust) -> FloatTapAction.OPEN_LOCAL_MANGA
+                viewerTarget == MangaBatchTranslateCenter.ViewerTarget.COMIC_READER ->
+                    FloatTapAction.OPEN_COMIC_READER
+                else -> FloatTapAction.OPEN_IMAGE_DETAIL
+            }
+        }
+
+        private fun currentComicReaderIllustId(from: Activity): Long? {
+            val fragmentActivity = from as? FragmentActivity ?: return null
+            val reader = fragmentActivity.supportFragmentManager.findFragmentById(R.id.fragment_container)
+                as? ComicReaderV3Fragment ?: return null
+            return reader.currentReaderIllustId()
+        }
+
+        /** 点卡片:跳回正在翻的那部作品的看图页/漫画阅读器;已经在它上面就什么都不做。 */
         private fun openViewer(from: Activity, center: MangaBatchTranslateCenter) {
             val illust = center.currentIllust ?: return
-            if (from is ImageDetailActivity && from.mIllust?.id == illust.id) return
+            val action = resolveTapAction(
+                illust = illust,
+                currentImageDetailIllustId = (from as? ImageDetailActivity)?.mIllust?.id,
+                currentComicReaderIllustId = currentComicReaderIllustId(from),
+                viewerTarget = center.currentViewerTarget,
+            )
+            if (action == FloatTapAction.NONE) return
             val page = (center.status.value?.pageDone ?: 0)
                 .coerceIn(0, (illust.page_count - 1).coerceAtLeast(0))
-            val intent = if (LocalMangaViewer.isLocalManga(illust)) {
-                LocalMangaViewer.createIntent(from, illust, page)
-            } else {
-                Intent(from, ImageDetailActivity::class.java).apply {
-                    putExtra("illust", illust)
-                    putExtra("dataType", "二级详情")
-                    putExtra("index", page)
-                }
+            val intent = when (action) {
+                FloatTapAction.NONE -> return
+                FloatTapAction.OPEN_LOCAL_MANGA -> LocalMangaViewer.createIntent(from, illust, page)
+                FloatTapAction.OPEN_COMIC_READER ->
+                    Intent(from, TemplateActivity::class.java).apply {
+                        putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.COMIC_READER.key)
+                        putExtra(Params.ILLUST_ID, illust.id)
+                    }
+                FloatTapAction.OPEN_IMAGE_DETAIL ->
+                    Intent(from, ImageDetailActivity::class.java).apply {
+                        putExtra("illust", illust)
+                        putExtra("dataType", "二级详情")
+                        putExtra("index", page)
+                    }
             }
             from.startActivity(intent)
         }
