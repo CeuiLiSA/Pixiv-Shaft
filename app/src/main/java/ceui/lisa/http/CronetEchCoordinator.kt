@@ -85,6 +85,7 @@ internal class CronetEchCoordinator(
         val fallbackPlainQuic: Boolean,
         val source: String?,
         val needEngineRotate: Boolean,
+        val fallbackGeneration: Long? = null,
     )
 
     data class StatusSummary(
@@ -214,6 +215,7 @@ internal class CronetEchCoordinator(
     private var currentSource: String
     private var currentUpdatedAtMs: Long
     private var fallbackToPlainQuic = false
+    private var fallbackGeneration = 0L
     private var lastRefreshFailedAtMs = Long.MIN_VALUE
     private var lastProactiveProbeFailedAtMs = Long.MIN_VALUE
     private var lastProactiveConfirmedAtMs = Long.MIN_VALUE
@@ -300,22 +302,21 @@ internal class CronetEchCoordinator(
      * 才立即熔断回落到不带 ECH 的普通直连 QUIC，避免同一请求死循环。
      * 刷新前旧引擎/旧配置产生的残留拒绝（并发请求常会看到）不计入，不能因此误关 ECH。
      */
-    fun shouldSuppressAfterRecentRefresh(): Boolean = synchronized(lock) {
+    fun tryFuseAfterRecentRefresh(): Long? = synchronized(lock) {
         val now = clockMs()
-        if (lastRefreshedAtMs != Long.MIN_VALUE && now - lastRefreshedAtMs < RECENT_REFRESH_WINDOW_MS) {
-            val rejected = runCatching { nativeBridge.getObservationSnapshot().quicRejectedCount }
-                .getOrDefault(0L)
-            if (rejected > quicRejectedBaselineAfterRefresh) {
-                fallbackToPlainQuic = true
-                syncNativeConfig()
-                true
-            } else {
-                false
-            }
-        } else {
-            false
+        if (fallbackToPlainQuic || lastRefreshedAtMs == Long.MIN_VALUE ||
+            now - lastRefreshedAtMs >= RECENT_REFRESH_WINDOW_MS
+        ) {
+            return null
         }
+        val rejected = runCatching { nativeBridge.getObservationSnapshot().quicRejectedCount }.getOrDefault(0L)
+        if (rejected <= quicRejectedBaselineAfterRefresh) return null
+        val generation = enterPlainQuicFallbackLocked()
+        syncNativeConfig()
+        generation
     }
+
+    fun isInPlainQuicFallback(): Boolean = synchronized(lock) { fallbackToPlainQuic }
 
     /** 最近一次 ECH 配置刷新是否仍在短窗口内（不代表刷新后的新配置被拒）。 */
     fun wasRecentlyRefreshed(): Boolean = synchronized(lock) {
@@ -325,9 +326,15 @@ internal class CronetEchCoordinator(
 
     fun fallbackToPlainQuic() {
         synchronized(lock) {
-            fallbackToPlainQuic = true
+            enterPlainQuicFallbackLocked()
         }
         syncNativeConfig()
+    }
+
+    private fun enterPlainQuicFallbackLocked(): Long? {
+        if (fallbackToPlainQuic) return null
+        fallbackToPlainQuic = true
+        return ++fallbackGeneration
     }
 
     fun getStatusSummary(): StatusSummary {
@@ -780,19 +787,16 @@ internal class CronetEchCoordinator(
         } catch (t: Throwable) {
             Timber.tag(TAG).w(t, "Unexpected ECH refresh failure")
             if (allowFuseFallback) {
-                synchronized(lock) {
-                    fallbackToPlainQuic = true
-                    lastRefreshFailedAtMs = clockMs()
-                }
-                syncNativeConfig()
+                finishRefreshInPlainQuicFallback()
+            } else {
+                RefreshResult(
+                    canUseEch = false,
+                    configUpdated = false,
+                    fallbackPlainQuic = isInPlainQuicFallback(),
+                    source = null,
+                    needEngineRotate = false,
+                )
             }
-            RefreshResult(
-                canUseEch = false,
-                configUpdated = false,
-                fallbackPlainQuic = allowFuseFallback,
-                source = null,
-                needEngineRotate = allowFuseFallback,
-            )
         } finally {
             synchronized(lock) {
                 if (inFlightRefresh === future) {
@@ -924,13 +928,7 @@ internal class CronetEchCoordinator(
         // 避免在 TCP 443 被中间人 RST 的网络下多发一次无谓的 TCP 探测。
         val pending = synchronized(lock) { consumePendingRetryConfigLocked() }
         if (pending != PendingRetryAdoption.NONE) {
-            return RefreshResult(
-                canUseEch = true,
-                configUpdated = pending == PendingRetryAdoption.UPDATED,
-                fallbackPlainQuic = false,
-                source = synchronized(lock) { currentSource },
-                needEngineRotate = true,
-            )
+            return configRefreshResult(pending == PendingRetryAdoption.UPDATED, rotateUnchanged = true)
         }
 
         nativeBridge.configure(
@@ -981,38 +979,42 @@ internal class CronetEchCoordinator(
             }.getOrNull()
             if (dnsBytes != null && DnsWireCodec.isValidEchConfigList(dnsBytes)) {
                 val changed = acceptNewConfig(dnsBytes, CronetEchConfigStore.SOURCE_SYSTEM_DNS)
-                val effectiveSource = if (changed) {
-                    CronetEchConfigStore.SOURCE_SYSTEM_DNS
-                } else {
-                    synchronized(lock) { currentSource }
-                }
                 Timber.tag(TAG).i(
                     "ECH config obtained via system DNS HTTPS(65) fallback (%d bytes, changed=%s)",
                     dnsBytes.size,
                     changed,
                 )
-                return RefreshResult(
-                    canUseEch = true,
-                    configUpdated = changed,
-                    fallbackPlainQuic = false,
-                    source = effectiveSource,
-                    needEngineRotate = changed,
-                )
+                return configRefreshResult(changed)
             }
         }
 
-        synchronized(lock) {
-            fallbackToPlainQuic = true
+        Timber.tag(TAG).w("All ECH refresh paths failed; falling back to plain QUIC direct connect")
+        return finishRefreshInPlainQuicFallback()
+    }
+
+    private fun configRefreshResult(changed: Boolean, rotateUnchanged: Boolean = false): RefreshResult = synchronized(lock) {
+        RefreshResult(
+            canUseEch = !fallbackToPlainQuic,
+            configUpdated = changed,
+            fallbackPlainQuic = fallbackToPlainQuic,
+            source = currentSource,
+            needEngineRotate = changed || (rotateUnchanged && !fallbackToPlainQuic),
+        )
+    }
+
+    private fun finishRefreshInPlainQuicFallback(): RefreshResult {
+        val generation = synchronized(lock) {
             lastRefreshFailedAtMs = clockMs()
+            enterPlainQuicFallbackLocked()
         }
         syncNativeConfig()
-        Timber.tag(TAG).w("All ECH refresh paths failed; falling back to plain QUIC direct connect")
         return RefreshResult(
             canUseEch = false,
             configUpdated = false,
             fallbackPlainQuic = true,
             source = null,
-            needEngineRotate = true,
+            needEngineRotate = generation != null,
+            fallbackGeneration = generation,
         )
     }
 
@@ -1053,21 +1055,8 @@ internal class CronetEchCoordinator(
                             val retryBytes = captured.bytes
                             val retrySource = captured.source
                             val changed = acceptNewConfig(retryBytes, retrySource)
-                            val effectiveSource = if (changed) {
-                                retrySource
-                            } else {
-                                synchronized(lock) { currentSource }
-                            }
                             winnerFound.set(true)
-                            winnerRef.set(
-                                RefreshResult(
-                                    canUseEch = true,
-                                    configUpdated = changed,
-                                    fallbackPlainQuic = false,
-                                    source = effectiveSource,
-                                    needEngineRotate = changed,
-                                ),
-                            )
+                            winnerRef.set(configRefreshResult(changed))
                             Timber.tag(TAG).i(
                                 "ECH config refreshed via concurrent %s retry_configs (%d bytes, changed=%s)",
                                 retrySource,

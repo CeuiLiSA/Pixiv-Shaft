@@ -1282,7 +1282,7 @@ class CronetEdgeRouterTest {
     }
 
     @Test
-    fun `concurrent stale QUIC rejection after refresh rotates engine without fusing to plain QUIC`() {
+    fun `stale rejection allows one cooldown rotation and a subsequent fuse bypasses it once`() {
         val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x45 }
         val native = FakeEchNativeBridge()
         val coordinator = newEchCoordinator(native)
@@ -1320,6 +1320,18 @@ class CronetEdgeRouterTest {
         assertEquals(2, engineCreates.get())
         assertTrue(native.lastQuicEnabled)
         assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 2L)
+        val firstFuse = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(firstFuse.shouldRetryIdempotent)
+        assertFalse(firstFuse.echRecovered)
+        assertEquals(3, engineCreates.get())
+        assertFalse(native.lastQuicEnabled)
+
+        val duplicate = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(duplicate.shouldRetryIdempotent)
+        assertFalse(duplicate.echRecovered)
+        assertEquals(3, engineCreates.get())
     }
 
     @Test

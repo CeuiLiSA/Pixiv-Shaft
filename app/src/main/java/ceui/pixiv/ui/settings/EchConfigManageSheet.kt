@@ -71,6 +71,8 @@ object EchConfigManageSheet {
             val applyResult: CronetEchCoordinator.ApplyConfigResult,
         ) : EchoState()
 
+        data class ConfigUnchanged(val bytes: ByteArray, val fallbackPlainQuic: Boolean) : EchoState()
+
         data class ResetToSeed(
             val applyResult: CronetEchCoordinator.ApplyConfigResult,
         ) : EchoState()
@@ -223,12 +225,12 @@ object EchConfigManageSheet {
                 snapshot = withContext(Dispatchers.IO) { CronetEchManager.getConfigSnapshot(context) }
                 if (!sheetAlive.get()) return@launch
                 if (applied != null && applied.applied) {
-                    echoState = if (source == CronetEchConfigStore.SOURCE_MANUAL_IMPORT) {
-                        EchoState.ManualImported(bytes, applied)
-                    } else {
-                        EchoState.AppliedFetched(source, bytes)
+                    echoState = when {
+                        !applied.updated -> EchoState.ConfigUnchanged(bytes, snapshot.fallbackPlainQuic)
+                        source == CronetEchConfigStore.SOURCE_MANUAL_IMPORT -> EchoState.ManualImported(bytes, applied)
+                        else -> EchoState.AppliedFetched(source, bytes)
                     }
-                    onUpdated?.run()
+                    if (applied.updated) onUpdated?.run()
                 }
                 renderContent()
             }
@@ -866,6 +868,15 @@ object EchConfigManageSheet {
                     ),
                     textSecondary,
                 )
+                addDetail(formatParsedEchConfigList(context, state.bytes), textPrimary, mono = true)
+            }
+
+            is EchoState.ConfigUnchanged -> {
+                applyBoxBorder(null)
+                addHeadline(context.getString(R.string.ech_config_unchanged), textPrimary)
+                if (state.fallbackPlainQuic) {
+                    addDetail(context.getString(R.string.ech_config_unchanged_fallback), textSecondary)
+                }
                 addDetail(formatParsedEchConfigList(context, state.bytes), textPrimary, mono = true)
             }
 

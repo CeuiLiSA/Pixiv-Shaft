@@ -12,6 +12,8 @@ import org.chromium.net.UrlRequest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -858,7 +860,7 @@ class CronetEchCoordinatorTest {
         )
         assertTrue(coordinator.wasRecentlyRefreshed())
         // 并发请求看到的是刷新前那一次拒绝（计数仍为 1），不能据此熔断 ECH。
-        assertFalse(coordinator.shouldSuppressAfterRecentRefresh())
+        assertNull(coordinator.tryFuseAfterRecentRefresh())
         assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
         assertTrue(native.lastQuicEnabled)
 
@@ -869,7 +871,8 @@ class CronetEchCoordinatorTest {
             lastRejected = true,
             lastIsQuic = true,
         )
-        assertTrue(coordinator.shouldSuppressAfterRecentRefresh())
+        assertNotNull(coordinator.tryFuseAfterRecentRefresh())
+        assertNull(coordinator.tryFuseAfterRecentRefresh())
         assertTrue(coordinator.getStatusSummary().fallbackPlainQuic)
         assertFalse(native.lastQuicEnabled)
     }
@@ -1163,6 +1166,22 @@ class CronetEchCoordinatorTest {
         assertEquals(CronetEchConfigStore.SOURCE_QUIC_RETRY, dnsRes.source)
         assertEquals(0, saveCount)
         assertFalse(coordinator.wasRecentlyRefreshed())
+        assertEquals(100L, coordinator.getConfigSnapshot().updatedAtMs)
+
+        coordinator.fallbackToPlainQuic()
+        val manualWhileFallback = coordinator.applyManualConfig(baseConfig.copyOf())
+        assertTrue(manualWhileFallback.applied)
+        assertFalse(manualWhileFallback.updated)
+        assertFalse(manualWhileFallback.needEngineRotate)
+        assertTrue(coordinator.getConfigSnapshot().fallbackPlainQuic)
+
+        val dnsWhileFallback = coordinator.refreshEchConfig("104.18.42.239", force = true)
+        assertFalse(dnsWhileFallback.canUseEch)
+        assertTrue(dnsWhileFallback.fallbackPlainQuic)
+        assertFalse(dnsWhileFallback.configUpdated)
+        assertFalse(dnsWhileFallback.needEngineRotate)
+        assertFalse(native.lastQuicEnabled)
+        assertEquals(0, saveCount)
         assertEquals(100L, coordinator.getConfigSnapshot().updatedAtMs)
     }
 }

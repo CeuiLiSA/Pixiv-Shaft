@@ -243,6 +243,7 @@ internal class CronetEdgeRouter(
     private var lastSwitchAtMs = Long.MIN_VALUE
     private var lastAllFailedAtMs = Long.MIN_VALUE
     private var lastEchEngineRotateAtMs = Long.MIN_VALUE
+    private var lastFallbackRotationGeneration = 0L
     private var inFlightProbe: CompletableFuture<ProbeOutcome>? = null
 
     private fun resolveInitialEdgeIp(): String {
@@ -916,11 +917,12 @@ internal class CronetEdgeRouter(
         CronetEchCoordinator.PendingRetryAdoption.SAME_AS_CURRENT -> {
             // 服务端 retry_configs 与当前配置一致：拒绝来自旧配置/旧引擎的残留握手，
             // 重建引擎清掉旧连接后继续用当前 ECH 配置重试（带短冷却，避免并发拒绝反复轮换）。
-            rotateActiveEngineAfterEchUpdate(failedIp, force = false)
+            val fallback = coordinator.isInPlainQuicFallback()
+            if (!fallback) rotateActiveEngineAfterEchUpdate(failedIp)
             FailoverOutcome(
                 shouldRetryIdempotent = true,
                 activeIp = activeEdgeIp,
-                echRecovered = true,
+                echRecovered = !fallback,
             )
         }
         CronetEchCoordinator.PendingRetryAdoption.NONE -> null
@@ -932,8 +934,11 @@ internal class CronetEdgeRouter(
     ): FailoverOutcome {
         val coordinator = echCoordinator ?: return FailoverOutcome(false, activeEdgeIp)
         adoptPendingRetryOutcome(coordinator, failedIp)?.let { return it }
-        if (coordinator.shouldSuppressAfterRecentRefresh()) {
-            rotateActiveEngineAfterEchUpdate(failedIp, force = true)
+        val fallbackGeneration = coordinator.tryFuseAfterRecentRefresh()
+        if (fallbackGeneration != null) {
+            rotateActiveEngineAfterEchUpdate(failedIp, fallbackGeneration = fallbackGeneration)
+        }
+        if (fallbackGeneration != null || coordinator.isInPlainQuicFallback()) {
             return FailoverOutcome(
                 shouldRetryIdempotent = true,
                 activeIp = activeEdgeIp,
@@ -952,7 +957,11 @@ internal class CronetEdgeRouter(
         }
         val refresh = coordinator.refreshEchConfig(failedIp, force = true, cancelCheck = cancelCheck)
         if (refresh.needEngineRotate) {
-            rotateActiveEngineAfterEchUpdate(failedIp, force = refresh.configUpdated || refresh.fallbackPlainQuic)
+            rotateActiveEngineAfterEchUpdate(
+                failedIp,
+                force = refresh.configUpdated,
+                fallbackGeneration = refresh.fallbackGeneration,
+            )
         }
         return FailoverOutcome(
             shouldRetryIdempotent = refresh.canUseEch || refresh.fallbackPlainQuic,
@@ -961,21 +970,31 @@ internal class CronetEdgeRouter(
         )
     }
 
-    private fun rotateActiveEngineAfterEchUpdate(failedIp: String, force: Boolean = false) {
-        synchronized(lock) {
+    private fun rotateActiveEngineAfterEchUpdate(
+        failedIp: String,
+        force: Boolean = false,
+        fallbackGeneration: Long? = null,
+    ): Boolean = synchronized(lock) {
+        if (fallbackGeneration != null) {
+            // 单飞刷新会把同一个熔断结果交给多个请求，只有第一个请求需要轮换。
+            if (fallbackGeneration <= lastFallbackRotationGeneration || activeEdgeIp != failedIp) {
+                return@synchronized activeEngine != null
+            }
+            lastFallbackRotationGeneration = fallbackGeneration
+        } else {
             val now = clockMs()
             if (!force &&
                 lastEchEngineRotateAtMs != Long.MIN_VALUE &&
                 now - lastEchEngineRotateAtMs < DEFAULT_ECH_ROTATE_COOLDOWN_MS
             ) {
-                return
-            }
-            imageEngines.values.forEach { it.retire() }
-            imageEngines.clear()
-            if (activeEdgeIp == failedIp && recreateActiveEngineLocked()) {
-                lastEchEngineRotateAtMs = now
+                return@synchronized activeEngine != null
             }
         }
+        imageEngines.values.forEach { it.retire() }
+        imageEngines.clear()
+        val recreated = activeEdgeIp == failedIp && recreateActiveEngineLocked()
+        if (recreated) lastEchEngineRotateAtMs = clockMs()
+        recreated
     }
 
     private fun isInCooldownLocked(nowMs: Long): Boolean {
@@ -1027,10 +1046,12 @@ internal class CronetEdgeRouter(
             allAttempts.filter { it.edgeIpRestricted }.forEach { restrictedEdgeIps.add(it.ip) }
             var best = pickBestAttempt(allAttempts.filterNot { it.ip in restrictedEdgeIps })
             var echEngineRotateNeeded = false
+            var echFallbackGeneration: Long? = null
             if (best == null && echCoordinator != null && echCoordinator.isQuicEchActive() && !cancelCheck()) {
                 val echRefresh = echCoordinator.refreshEchConfig(failedIp, force = false, cancelCheck = cancelCheck)
                 if (echRefresh.needEngineRotate) {
                     echEngineRotateNeeded = true
+                    echFallbackGeneration = echRefresh.fallbackGeneration
                 }
                 if ((echRefresh.configUpdated || echRefresh.fallbackPlainQuic) && !cancelCheck()) {
                     allAttempts.addAll(runParallelProbe(initialCandidates.filterNot { it in restrictedEdgeIps }, cancelCheck))
@@ -1074,7 +1095,11 @@ internal class CronetEdgeRouter(
                             runCatching { preferredIpStore.save(best.ip) }
                         }
                         if (echEngineRotateNeeded && activeEngine != null) {
-                            recreateActiveEngineLocked()
+                            if (echFallbackGeneration != null) {
+                                rotateActiveEngineAfterEchUpdate(activeEdgeIp, fallbackGeneration = echFallbackGeneration)
+                            } else {
+                                recreateActiveEngineLocked()
+                            }
                         } else {
                             true
                         }
