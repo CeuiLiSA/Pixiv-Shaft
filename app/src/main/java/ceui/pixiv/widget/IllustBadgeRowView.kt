@@ -119,9 +119,11 @@ class IllustBadgeRowView @JvmOverloads constructor(
     private val badgeHeight: Float
 
     init {
-        // 字体资源在 witstudio 模块（非传递 R，必须全限定引用该模块的 R）。
-        val extraBold = ResourcesCompat.getFont(context, ceui.pixiv.witstudio.R.font.montserrat_extra_bold)
-            ?: Typeface.DEFAULT_BOLD
+        // 字体资源在 witstudio 模块（非传递 R，必须全限定引用该模块的 R），进程内只加载一次。
+        val extraBold = cachedExtraBold ?: (
+            ResourcesCompat.getFont(context, ceui.pixiv.witstudio.R.font.montserrat_extra_bold)
+                ?: Typeface.DEFAULT_BOLD
+            ).also { cachedExtraBold = it }
         tagText.typeface = extraBold
         tagAscent = tagText.fontMetrics.ascent
         tagDescent = tagText.fontMetrics.descent
@@ -138,6 +140,7 @@ class IllustBadgeRowView @JvmOverloads constructor(
      * `applyIllustSpoilerMask` 的职责，这里插手会打架。
      */
     fun setBadges(list: List<Badge>) {
+        if (badges == list) return
         badges = list
         widths.clear()
         for (b in list) {
@@ -252,5 +255,10 @@ class IllustBadgeRowView @JvmOverloads constructor(
             val baseline = rect.top + (badgeHeight - (descent - ascent)) / 2f - ascent
             canvas.drawText(badge.text, x + padStart, baseline, paint)
         }
+    }
+
+    private companion object {
+        @Volatile
+        private var cachedExtraBold: Typeface? = null
     }
 }

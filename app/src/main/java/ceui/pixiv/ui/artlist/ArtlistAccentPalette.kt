@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.PaintDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
+import android.os.Build
 import android.text.TextUtils
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -32,6 +33,7 @@ import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.pressScale
 import ceui.pixiv.witstudio.theme.ripple
 import ceui.pixiv.witstudio.theme.shape
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -96,6 +98,63 @@ internal fun extractCoverAccentColor(bitmap: Bitmap?, @ColorInt fallback: Int): 
     val avgSat = (satSums[bestSector] / bw).coerceIn(0.38f, 0.78f)
     val avgLum = (lumSums[bestSector] / bw).coerceIn(0.32f, 0.54f)
     return ColorUtils.HSLToColor(floatArrayOf(avgHue, avgSat, avgLum))
+}
+
+private val artlistAccentExecutor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    Executors.newSingleThreadExecutor { r ->
+        Thread(r, "artlist-accent").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+}
+
+/**
+ * 离主线程提取封面主题色：在主线程只做极轻量的 24x24 独立缩略副本拷贝（与 Glide BitmapPool 彻底解耦，
+ * 避免后台线程读到已回收位图），将 576 像素 HSL 直方图计算挪到后台单线程并在 [targetView] 上回主线程应用。
+ */
+internal fun extractCoverAccentColorAsync(
+    bitmap: Bitmap?,
+    @ColorInt fallback: Int,
+    targetView: View,
+    isStillValid: () -> Boolean = { true },
+    onResult: (Int) -> Unit,
+) {
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0 ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE)
+    ) {
+        onResult(fallback)
+        return
+    }
+    val sampleW = min(24, bitmap.width).coerceAtLeast(1)
+    val sampleH = min(24, bitmap.height).coerceAtLeast(1)
+    val copy = try {
+        val scaled = Bitmap.createScaledBitmap(bitmap, sampleW, sampleH, true)
+        if (scaled === bitmap) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            scaled
+        }
+    } catch (_: Throwable) {
+        null
+    }
+    if (copy == null) {
+        onResult(fallback)
+        return
+    }
+    artlistAccentExecutor.execute {
+        val extracted = try {
+            if (!isStillValid()) return@execute
+            extractCoverAccentColor(copy, fallback)
+        } finally {
+            copy.recycle()
+        }
+        if (isStillValid()) {
+            targetView.post {
+                if (isStillValid()) onResult(extracted)
+            }
+        }
+    }
 }
 
 /**

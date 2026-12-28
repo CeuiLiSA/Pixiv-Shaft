@@ -25,6 +25,7 @@ import ceui.pixiv.ui.common.IllustFeedItem
 import ceui.pixiv.ui.common.IllustMuteStore
 import android.graphics.drawable.Drawable
 import ceui.pixiv.ui.common.FeedThumbnailFailureNotifier
+import ceui.pixiv.utils.applyHardwareCenterCropThumbnail
 import ceui.pixiv.utils.clearGlideOnRecycle
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
@@ -182,7 +183,12 @@ private fun bindAvatar(b: RecyTimelineIllustBinding, user: User?) {
     if (user == null) {
         Glide.with(b.userIcon).clear(b.userIcon)
     } else {
-        Glide.with(b.userIcon).load(GlideUtil.getHead(user)).into(b.userIcon)
+        val avatarSize = DensityUtil.dp2px(40f)
+        Glide.with(b.userIcon)
+            .load(GlideUtil.getHead(user))
+            .override(avatarSize, avatarSize)
+            .applyHardwareCenterCropThumbnail(true)
+            .into(b.userIcon)
     }
 }
 
@@ -224,6 +230,8 @@ private fun bindSingleImage(
             request = request.apply(
                 bitmapTransform(CpuBlurTransformation(SPOILER_BLUR_RADIUS, SPOILER_BLUR_SAMPLING))
             )
+        } else {
+            request = request.applyHardwareCenterCropThumbnail(true)
         }
         request
             .placeholder(R.color.v3_surface_2)
@@ -363,6 +371,8 @@ internal class TimelineGridAdapter(
                 request = request.apply(
                     bitmapTransform(CpuBlurTransformation(SPOILER_BLUR_RADIUS, SPOILER_BLUR_SAMPLING))
                 )
+            } else {
+                request = request.applyHardwareCenterCropThumbnail(true)
             }
             request
                 .placeholder(R.color.v3_surface_2)

@@ -664,7 +664,7 @@ class RemoteAppConfig @Inject constructor() {
 
     private fun rankGateKey(uid: Long) = KEY_RANK_GATE_PREFIX + uid
 
-    private val gson by lazy { Gson() }
+    private val gson by lazy { ceui.lisa.activities.Shaft.sGson ?: Gson() }
 
     private companion object {
         const val TAG = "RemoteAppConfig"

@@ -66,7 +66,8 @@ object SessionManager {
     const val COOKIE_KEY = "web-api-cookie-v2"
 
     private val _loggedInAccount = MutableLiveData<AccountResponse>()
-    private val gson = Gson()
+    private val fallbackGson by lazy { Gson() }
+    private val gson: Gson get() = Shaft.sGson ?: fallbackGson
 
     val loggedInAccount: LiveData<AccountResponse> = _loggedInAccount
 

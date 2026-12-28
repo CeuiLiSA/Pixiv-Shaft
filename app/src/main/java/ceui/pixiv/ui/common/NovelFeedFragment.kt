@@ -53,6 +53,7 @@ import ceui.pixiv.ui.novel.reader.export.NovelExportManager
 import ceui.pixiv.ui.novel.reader.ui.ExportFormatCallback
 import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.ui.recommend.bindTrendingScore
+import ceui.pixiv.utils.applyHardwareCenterCropThumbnail
 import ceui.pixiv.utils.pinHostGlide
 import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.ppppx
@@ -358,6 +359,7 @@ abstract class NovelFeedFragment(
             novelGlide.clear(cell.binding.cover)
             cell.binding.cover.tag = null
             novelGlide.clear(cell.binding.userHead)
+            cell.binding.userHead.tag = null
         },
         // detach 停了逐帧模拟，就必须有对称的 attach 把它开回来：RecyclerView 的 mCachedViews
         // 里的 holder 是「只 detach、不重新 onBind」的，滚出去一点点再滚回来不会走绑定，
@@ -541,7 +543,20 @@ abstract class NovelFeedFragment(
         b.novelTag.setTags(tags)
         b.novelTag.isVisible = tags.isNotEmpty()
 
-        novel.user?.let { novelGlide.load(GlideUtil.getHead(it)).into(b.userHead) }
+        val headUrl = novel.user?.let { GlideUtil.getHead(it) }
+        val headKey = headUrl?.cacheKey
+        if (b.userHead.tag != headKey) {
+            b.userHead.tag = headKey
+            if (headUrl == null) {
+                novelGlide.clear(b.userHead)
+            } else {
+                val headSize = 22.ppppx
+                novelGlide.load(headUrl)
+                    .override(headSize, headSize)
+                    .applyHardwareCenterCropThumbnail(true)
+                    .into(b.userHead)
+            }
+        }
 
         renderNovelFollowedBadge(b, novel.user, spoilered = false)
         bindNovelReadingProgress(b, novel, spoilered = false)
@@ -684,6 +699,8 @@ abstract class NovelFeedFragment(
             request = request.apply(
                 bitmapTransform(CpuBlurTransformation(NOVEL_SPOILER_BLUR_RADIUS, NOVEL_SPOILER_BLUR_SAMPLING))
             )
+        } else {
+            request = request.applyHardwareCenterCropThumbnail(true)
         }
         request
             .placeholder(R.color.v3_surface_2)

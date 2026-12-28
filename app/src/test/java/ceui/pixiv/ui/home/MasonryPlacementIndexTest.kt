@@ -52,4 +52,29 @@ class MasonryPlacementIndexTest {
         assertEquals(216L, index.top[2])
         assertEquals(1, index.firstCandidate(400))
     }
+
+    @Test
+    fun incrementalAppendMatchesFullBuildBitForBit() {
+        val total = 120
+        val heights = IntArray(total) { if (it == 0) 210 else 90 + (it * 53 % 260) }
+        val fullSpan = BooleanArray(total) { it == 0 || it == 65 }
+
+        val full = MasonryPlacementIndex.build(heights, fullSpan, columnCount = 3, spacePx = 12)
+        val firstHalf = MasonryPlacementIndex.build(
+            heights.copyOf(40),
+            fullSpan.copyOf(40),
+            columnCount = 3,
+            spacePx = 12,
+        )
+        val appendedOnce = firstHalf.append(80, fullSpan.copyOf(80)) { pos, _ -> heights[pos] }
+        val appendedTwice = appendedOnce.append(total, fullSpan) { pos, _ -> heights[pos] }
+
+        assertEquals(full.size, appendedTwice.size)
+        assertEquals(full.contentBottom, appendedTwice.contentBottom)
+        for (i in 0 until total) {
+            assertEquals("top[$i]", full.top[i], appendedTwice.top[i])
+            assertEquals("bottom[$i]", full.bottom[i], appendedTwice.bottom[i])
+            assertEquals("column[$i]", full.column[i], appendedTwice.column[i])
+        }
+    }
 }

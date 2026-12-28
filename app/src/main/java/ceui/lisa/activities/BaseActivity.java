@@ -169,8 +169,7 @@ public abstract class BaseActivity<Layout extends ViewBinding> extends AppCompat
             grayPaint.setColorFilter(new ColorMatrixColorFilter(colorMatrix));
             getWindow().getDecorView().setLayerType(View.LAYER_TYPE_HARDWARE, grayPaint);
         } else {
-            Paint normalPaint = new Paint();
-            getWindow().getDecorView().setLayerType(View.LAYER_TYPE_HARDWARE, normalPaint);
+            getWindow().getDecorView().setLayerType(View.LAYER_TYPE_NONE, null);
         }
     }
 

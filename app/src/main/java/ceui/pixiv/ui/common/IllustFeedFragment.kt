@@ -372,6 +372,10 @@ abstract class IllustFeedFragment(
             }
         )
         ensureFollowedBorderDecoration(listView)
+        // 默认池上限只有 5，2~4 列瀑布流快速回滑时容易反复 inflate ViewHolder；提高到 16 消除滚屏建卡抖动。
+        feedAdapter?.viewTypeOf(IllustFeedItem::class.java)?.let { viewType ->
+            listView.recycledViewPool.setMaxRecycledViews(viewType, 16)
+        }
     }
 
     /**
