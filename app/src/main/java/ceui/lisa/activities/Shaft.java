@@ -1307,7 +1307,8 @@ public class Shaft extends Application implements ServicesProvider {
                 settings.isHapticGesturesEnable(),
                 settings.isHapticContentSettledEnable(),
                 settings.isHapticOutcomesEnable(),
-                settings.isScrollEdgeHapticEnable()
+                settings.isScrollEdgeHapticEnable(),
+                settings.isLikeHapticEnable()
         );
     }
 }

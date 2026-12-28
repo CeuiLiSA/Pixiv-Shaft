@@ -3,7 +3,6 @@ package ceui.pixiv.actions
 import android.content.Context
 import ceui.lisa.BuildConfig
 import ceui.lisa.activities.Shaft
-import ceui.lisa.http.classifyTransportFailure
 import ceui.pixiv.actionqueue.ActionEvent
 import ceui.pixiv.actionqueue.ActionHandler
 import ceui.pixiv.actionqueue.ActionOutcome
@@ -15,14 +14,16 @@ import ceui.pixiv.actionqueue.RetryScope
 import ceui.pixiv.api.Client
 import ceui.pixiv.config.RemoteAppConfig
 import ceui.pixiv.nana7mi.host.ShaftBorrowSource
+import ceui.pixiv.nana7mi.session.BorrowTelemetryErrorClassifier
+import ceui.pixiv.nana7mi.session.BorrowTelemetryErrorInfo
+import ceui.pixiv.nana7mi.session.BorrowTelemetryEvent
+import ceui.pixiv.nana7mi.session.BorrowTelemetryPolicy
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryAck
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryBatchAck
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryBatchReq
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryReq
 import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.websocket.AppNetworkMonitor
-import com.google.gson.JsonParseException
-import com.google.gson.stream.MalformedJsonException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -552,15 +553,8 @@ class Nana7miSearchTelemetry internal constructor(
             requestEventId: String? = null,
         ): Payload? {
             return try {
-                val http = error?.let { causeChain(it).filterIsInstance<HttpException>().firstOrNull() }
-                val stableErrorType = error?.let(::nana7miTelemetryFailureType)
-                val effectiveReason = reason ?: when {
-                    http != null -> "http_${http.code()}"
-                    stableErrorType?.startsWith("network_") == true -> "network_failure"
-                    stableErrorType == "decode_json" -> "invalid_response"
-                    error != null -> "unexpected_failure"
-                    else -> null
-                }
+                val errorInfo = error?.let(::classifyFailure)
+                val effectiveReason = reason ?: errorInfo?.defaultReason
                 val eventId = requestEventId ?: UUID.randomUUID().toString()
                 val payload = Payload(
                     eventId = eventId,
@@ -576,8 +570,8 @@ class Nana7miSearchTelemetry internal constructor(
                     outcome = outcome.wire,
                     flowOutcome = flowOutcome?.wire,
                     reason = effectiveReason?.take(LABEL_MAX_CHARS),
-                    errorType = stableErrorType?.take(LABEL_MAX_CHARS),
-                    httpStatus = http?.code(),
+                    errorType = errorInfo?.errorType?.take(LABEL_MAX_CHARS),
+                    httpStatus = errorInfo?.httpStatus,
                     durationMs = durationMs,
                     appVersion = APP_VERSION,
                     appChannel = BuildConfig.UPDATE_CHANNEL,
@@ -700,16 +694,21 @@ class Nana7miSearchTelemetry internal constructor(
             else -> false
         }
 
-        private fun causeChain(error: Throwable): Sequence<Throwable> =
-            generateSequence(error) { current -> current.cause?.takeUnless { it === current } }
+        private val ERROR_CLASSIFIER: BorrowTelemetryErrorClassifier =
+            BorrowTelemetryErrorClassifier.create(
+                httpStatus = { (it as? HttpException)?.code() },
+            )
+
+        internal fun classifyFailure(error: Throwable): BorrowTelemetryErrorInfo =
+            ERROR_CLASSIFIER.classify(error)
 
         private fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
 
-        internal const val QUERY_MAX_CHARS = 1_000
-        private const val LABEL_MAX_CHARS = 100
-        private const val VERSION_MAX_CHARS = 50
-        private const val BORROW_SOURCE_MAX_CHARS = 64
-        private const val MAX_DURATION_MS = 24L * 60L * 60L * 1_000L
+        internal const val QUERY_MAX_CHARS = BorrowTelemetryEvent.QUERY_MAX_CHARS
+        private const val LABEL_MAX_CHARS = BorrowTelemetryEvent.LABEL_MAX_CHARS
+        private const val VERSION_MAX_CHARS = BorrowTelemetryEvent.VERSION_MAX_CHARS
+        private const val BORROW_SOURCE_MAX_CHARS = BorrowTelemetryEvent.BORROW_SOURCE_MAX_CHARS
+        private const val MAX_DURATION_MS = BorrowTelemetryEvent.MAX_DURATION_MS
         internal const val TAG = "Nana7miTelemetry"
         private const val ACTION_TYPE = "nana7mi_search_telemetry"
         internal const val BATCH_ACTION_TYPE = "nana7mi_search_telemetry_batch"
@@ -721,7 +720,7 @@ class Nana7miSearchTelemetry internal constructor(
         /** Flush early on a burst instead of making the tail of it wait a full window. */
         private const val FLUSH_THRESHOLD_EVENTS = 20
         /** Events per request. Must stay <= the server's NANA7MI_TELEMETRY_BATCH_MAX_EVENTS. */
-        private const val MAX_BATCH_EVENTS = 50
+        private const val MAX_BATCH_EVENTS = BorrowTelemetryPolicy.SERVER_MAX_BATCH_EVENTS
         /** Ceiling for events not yet handed to the queue; oldest lose. */
         private const val MAX_BUFFERED_EVENTS = 200
         // Rows are batches now, so these caps are an order of magnitude smaller than the
@@ -920,13 +919,5 @@ private fun Throwable.toTelemetryActionOutcome(isOnline: Boolean): ActionOutcome
 }
 
 /** Stable labels survive R8 obfuscation and keep wrapper differences out of admin rollups. */
-internal fun nana7miTelemetryFailureType(error: Throwable): String {
-    val causes = generateSequence(error) { current ->
-        current.cause?.takeUnless { it === current }
-    }.toList()
-    return when {
-        causes.any { it is HttpException } -> "http"
-        causes.any { it is JsonParseException || it is MalformedJsonException } -> "decode_json"
-        else -> classifyTransportFailure(error)?.wire ?: "unexpected"
-    }
-}
+internal fun nana7miTelemetryFailureType(error: Throwable): String =
+    Nana7miSearchTelemetry.classifyFailure(error).errorType

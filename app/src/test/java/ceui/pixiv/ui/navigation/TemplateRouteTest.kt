@@ -193,7 +193,6 @@ class TemplateRouteTest {
             "IMAGE_FILTER" to "图片滤镜",
             "EVENT_HISTORY" to "操作记录",
             "DEBUG_NETWORK_TEST" to "网络测试",
-            "DEBUG_LIQUID_GLASS" to "液态玻璃调试",
             "SYNONYM_DICT" to "同义词词典",
             "CHAT" to "聊天室",
             "CHAT_GLOBAL_ROOM" to "聊天-全员公屏",
@@ -215,6 +214,7 @@ class TemplateRouteTest {
             "PUBLISH_ILLUST" to "投稿插画",
             "DB_STALL_RECORDS" to "数据库耗时异常记录",
             "DEVELOPER_BADGE" to "开发者工牌",
+            "DRAWER_CUSTOMIZE" to "自定义侧边栏",
         )
     }
 }

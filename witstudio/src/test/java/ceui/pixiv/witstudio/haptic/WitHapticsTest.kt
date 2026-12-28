@@ -16,6 +16,7 @@ class WitHapticsTest {
             contentSettled = true,
             outcomes = true,
             scrollEdge = true,
+            press = true,
         )
     }
 
@@ -27,6 +28,7 @@ class WitHapticsTest {
             contentSettled = true,
             outcomes = true,
             scrollEdge = true,
+            press = true,
         )
     }
 
@@ -59,6 +61,7 @@ class WitHapticsTest {
             contentSettled = false,
             outcomes = false,
             scrollEdge = false,
+            press = false,
         )
         for (channel in WitHaptics.Channel.values()) {
             assertFalse(WitHaptics.isChannelEnabled(channel))
@@ -70,6 +73,7 @@ class WitHapticsTest {
             contentSettled = true,
             outcomes = true,
             scrollEdge = true,
+            press = true,
         )
         for (channel in WitHaptics.Channel.values()) {
             assertTrue(WitHaptics.isChannelEnabled(channel))

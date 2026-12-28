@@ -226,6 +226,34 @@ class ComicPagerWebtoonLayoutTest {
         awaitHeight(holder, expected = 533)
     }
 
+    @Test
+    fun `webtoon translated page computes exact height from translated file instead of staying at placeholder`() {
+        val translatedFile = writePng("translated.png", width = 800, height = 1600)
+        val parent = themedParent().apply {
+            layout(0, 0, 400, 800)
+        }
+        val page = ComicReaderV3ViewModel.ComicPage(
+            index = 2,
+            previewUrl = "https://example.com/p2_preview.png",
+            originalUrl = "https://example.com/p2_original.png",
+        )
+        val adapter = ComicPagerAdapter(
+            lifecycleOwner = TestLifecycleOwner(),
+            urlResolver = { it.originalUrl },
+            pageSourceResolver = { _, _ -> PageImageSource.Unavailable },
+            contentScaleProvider = { ContentScaleCompat.FillWidth },
+            onSingleTap = {},
+        ).apply {
+            fillHeight = false
+            updateTranslatedPaths(mapOf(2 to translatedFile.absolutePath))
+        }
+
+        val holder = adapter.onCreateViewHolder(parent, 0)
+        holder.bind(page)
+        // 800x1600 in 400px container -> 800px
+        awaitHeight(holder, expected = 800)
+    }
+
     private fun writePng(name: String, width: Int, height: Int): File {
         val file = tempFolder.newFile(name)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

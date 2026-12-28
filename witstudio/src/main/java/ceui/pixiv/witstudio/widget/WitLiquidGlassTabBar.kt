@@ -34,6 +34,7 @@ import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassLoupeShader
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassPhysics
+import com.google.android.material.navigation.NavigationBarView
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -169,6 +170,9 @@ public class WitLiquidGlassTabBar private constructor(
          */
         @JvmStatic
         public fun measureMaxTabLabelWidthPx(navigationView: BottomNavigationView): Float {
+            if (navigationView.labelVisibilityMode == NavigationBarView.LABEL_VISIBILITY_UNLABELED) {
+                return 0f
+            }
             val menu = navigationView.menu
             if (menu.size == 0) return 0f
             val dm = navigationView.resources.displayMetrics

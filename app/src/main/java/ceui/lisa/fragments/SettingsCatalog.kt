@@ -125,8 +125,10 @@ object SettingsCatalog {
         add(Entry(APPEARANCE, R.id.order_select, R.string.string_342, keywords = "底部导航 tab 顺序 排序 页签 bottom bar"))
         add(Entry(APPEARANCE, R.id.bottom_bar_style, R.string.bottom_bar_style, keywords = "底栏 底栏样式 液态玻璃 悬浮 液态玻璃悬浮 固定 旧版 bottom bar style floating liquid glass"))
         add(Entry(APPEARANCE, R.id.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide, R.string.bottom_bar_scroll_hide_desc, keywords = "底栏 底部导航 导航栏 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 bottom bar navigation hide on scroll"))
+        add(Entry(APPEARANCE, R.id.bottom_bar_hide_labels, R.string.bottom_bar_hide_labels, R.string.bottom_bar_hide_labels_desc, keywords = "底栏 底部导航 导航栏 文字 文本 标签 名称 标题 隐藏 隐藏文字 隐藏底栏文字 仅图标 纯图标 图标 bottom bar navigation label labels text name hide icon only"))
         add(Entry(APPEARANCE, R.id.top_bar_scroll_hide, R.string.top_bar_scroll_hide, R.string.top_bar_scroll_hide_desc, keywords = "顶栏 标题栏 工具栏 推荐页 收起 隐藏 自动隐藏 固定 常显 滚动 滑动 top bar toolbar hide on scroll"))
         add(Entry(APPEARANCE, R.id.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon, R.string.use_account_avatar_as_drawer_icon_desc, keywords = "头像 账号头像 侧边栏 抽屉 菜单 左上角 图标 avatar profile drawer menu icon sidebar"))
+        add(Entry(APPEARANCE, R.id.drawer_customize, R.string.drawer_customize_title, R.string.drawer_customize_desc, keywords = "侧边栏 侧栏 抽屉 菜单 自定义 增减 隐藏 显示 排序 顺序 常用 固定 精简 入口 customize sidebar drawer menu hide reorder pin"))
         add(Entry(APPEARANCE, R.id.recommend_page_order_rela, R.string.recommend_page_content, R.string.recommend_page_content_desc, keywords = "推荐作品 热门标签 推荐页 顺序 排序 插画 小说 recommend hot tags tab order"))
         add(Entry(APPEARANCE, R.id.main_view_r18, R.string.string_359, keywords = "r18 r页 主页 首页 涩图"))
         // 别名按整串子串匹配（同上），「平板双栏」「左右分屏」这类连写说法各铺一遍
@@ -185,6 +187,7 @@ object SettingsCatalog {
         add(Entry(VIEWING, R.id.artwork_v3_auto_expand, R.string.artwork_v3_auto_expand_title, R.string.artwork_v3_auto_expand_desc, keywords = "多图 多P 多页 自动展开 展开剩余 第一页 多张 expand multi page"))
         add(Entry(VIEWING, R.id.detail_panel_collapsed, R.string.detail_panel_collapsed_default, R.string.detail_panel_collapsed_default_desc, keywords = "折叠 收起 默认折叠 默认收起 作品详情 作品档案 详情面板 档案 collapse fold details profile"))
         add(Entry(VIEWING, R.id.novel_direct_reader, R.string.novel_direct_reader, R.string.novel_direct_reader_desc, keywords = "小说 正文 阅读器 略过详情 跳过详情 直接阅读 novel reader skip detail"))
+        add(Entry(VIEWING, R.id.detail_transform_type, R.string.detail_page_transform_title, keywords = "一级详情 详情页 翻页 动画 翻页动画 切页 切页动画 过渡 转场 转场动画 特效 翻页特效 shader 着色器 液态溶变 液态 溶变 棱镜折光 棱镜 折光 水波涟漪 水波 涟漪 仿真卷页 卷页 胶片光融 胶片 光融 默认平移 平移 morph prism ripple curl luma bloom"))
         add(Entry(VIEWING, R.id.transform_type, R.string.string_393, keywords = "翻页 动画 切页 过渡 特效 transformer"))
         add(Entry(VIEWING, R.id.ugoira_rife_enable_rela, R.string.ugoira_rife_enable, R.string.ugoira_rife_enable_desc, keywords = "动图 补帧 插帧 rife 帧率 60fps 顺滑 丝滑 ugoira interpolation"))
         add(Entry(VIEWING, R.id.ugoira_auto_play, R.string.ugoira_auto_play, keywords = "动图 自动播放 自动下载 播放 gif ugoira auto play download"))

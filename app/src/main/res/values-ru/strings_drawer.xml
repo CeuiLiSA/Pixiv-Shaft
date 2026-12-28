@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">Настроить</string>
+    <string name="drawer_customize_title">Настройка боковой панели</string>
+    <string name="drawer_customize_desc">Скрывайте ненужные пункты, меняйте порядок и закрепляйте нужное сверху</string>
+    <string name="drawer_customize_done">Готово</string>
+    <string name="drawer_customize_hint">Удерживайте и перетаскивайте, булавка добавляет в быстрый доступ</string>
+    <string name="drawer_quick_empty">Нажмите булавку справа от пункта, чтобы закрепить его здесь</string>
+    <string name="drawer_quick_full">Можно закрепить не более %d пунктов</string>
+    <string name="drawer_section_hidden">Скрытые</string>
+    <string name="drawer_hidden_empty">Нажмите минус, чтобы скрыть пункт. Вернуть его можно отсюда в любой момент.</string>
+    <string name="drawer_reset_message">Закреплённые пункты, порядок и видимость вернутся к значениям по умолчанию.</string>
+    <string name="drawer_cd_hide">Скрыть «%s»</string>
+    <string name="drawer_cd_show">Показать «%s»</string>
+    <string name="drawer_cd_pin">Добавить «%s» в быстрый доступ</string>
+    <string name="drawer_cd_unpin">Убрать «%s» из быстрого доступа</string>
+</resources>

@@ -74,9 +74,20 @@ class MangaBatchTranslateCenter @Inject constructor(
     /** Cancellation leaves blocking model/render work running until the coroutine has completed. */
     val isRunning: Boolean get() = job?.isCompleted == false
 
+    /** 整部翻译悬浮卡点击后回跳的目标查看器。 */
+    enum class ViewerTarget {
+        IMAGE_DETAIL,
+        COMIC_READER,
+    }
+
     /** 正在跑的那部作品,悬浮窗点一下跳回看图页用。 */
     @Volatile
     var currentIllust: Illust? = null
+        private set
+
+    /** 本次整部翻译的发起查看器，点悬浮卡时优先回跳到原查看器。 */
+    @Volatile
+    var currentViewerTarget: ViewerTarget = ViewerTarget.IMAGE_DETAIL
         private set
 
     /** 看图页的单页 / 圈选流水线正在跑:共用模型,整部翻译入口此时拒绝启动。 */
@@ -199,10 +210,12 @@ class MangaBatchTranslateCenter @Inject constructor(
         pageUrls: List<String?>,
         ocrModel: MangaOcrModel,
         ctdModel: ComicTextDetectorModel,
+        viewerTarget: ViewerTarget = ViewerTarget.IMAGE_DETAIL,
     ): Boolean {
         if (isRunning || singlePageBusy || resultCleanupInProgress) return false
         cancelledByUser = false
         currentIllust = illust
+        currentViewerTarget = viewerTarget
         job = scope.launch {
             try {
                 runBatch(illust, pageUrls, ocrModel, ctdModel)
@@ -218,6 +231,7 @@ class MangaBatchTranslateCenter @Inject constructor(
             } finally {
                 _status.postValue(null)
                 currentIllust = null
+                currentViewerTarget = ViewerTarget.IMAGE_DETAIL
                 job = null
             }
         }

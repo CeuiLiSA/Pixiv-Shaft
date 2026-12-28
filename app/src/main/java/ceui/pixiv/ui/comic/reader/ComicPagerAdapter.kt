@@ -63,6 +63,20 @@ class ComicPagerAdapter(
     enum class TapZone { Left, Center, Right }
 
     var fillHeight: Boolean = false
+    private var translatedPaths: Map<Int, String> = emptyMap()
+
+    fun updateTranslatedPaths(paths: Map<Int, String>) {
+        val previous = translatedPaths
+        if (previous == paths) return
+        translatedPaths = paths
+        val changedPages = computeChangedTranslatedPages(previous, paths)
+        if (changedPages.isEmpty()) return
+        for (pos in 0 until itemCount) {
+            if (getItem(pos).index in changedPages) {
+                notifyItemChanged(pos, PAYLOAD_TRANSLATION)
+            }
+        }
+    }
 
     private val knownPageSizes = HashMap<Pair<Int, String>, Pair<Int, Int>>()
     private var webtoonContainerWidth: Int = 0
@@ -87,6 +101,7 @@ class ComicPagerAdapter(
             fillHeight = fillHeight,
             urlResolver = urlResolver,
             pageSourceResolver = pageSourceResolver,
+            translatedPathProvider = { pageIndex -> translatedPaths[pageIndex] },
             contentScaleProvider = contentScaleProvider,
             onSingleTap = onSingleTap,
             onLongPressPage = onLongPressPage,
@@ -94,8 +109,11 @@ class ComicPagerAdapter(
             indicatorColorProvider = indicatorColorProvider,
             initialPageSizeProvider = initialPageSizeProvider,
             firstPageSizeProvider = {
-                currentList.firstOrNull()?.let { knownPageSizes[0 to urlResolver(it)] }
-                    ?: initialPageSizeProvider?.invoke(0)
+                currentList.firstOrNull()?.let { firstPage ->
+                    val translatedKey = translatedPaths[0]
+                    (translatedKey?.let { knownPageSizes[0 to it] })
+                        ?: knownPageSizes[0 to urlResolver(firstPage)]
+                } ?: initialPageSizeProvider?.invoke(0)
             },
             knownPageSizes = knownPageSizes,
             containerWidthProvider = {
@@ -115,6 +133,14 @@ class ComicPagerAdapter(
         holder.bind(getItem(position))
     }
 
+    override fun onBindViewHolder(holder: PageHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_TRANSLATION)) {
+            holder.bind(getItem(position))
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     override fun onViewRecycled(holder: PageHolder) {
         holder.clearObservers()
     }
@@ -125,6 +151,7 @@ class ComicPagerAdapter(
         private val fillHeight: Boolean,
         private val urlResolver: (ComicReaderV3ViewModel.ComicPage) -> String,
         private val pageSourceResolver: suspend (ComicReaderV3ViewModel.ComicPage, String) -> PageImageSource,
+        private val translatedPathProvider: (Int) -> String?,
         private val contentScaleProvider: () -> ContentScaleCompat,
         private val onSingleTap: (TapZone) -> Unit,
         private val onLongPressPage: ((Int) -> Unit)?,
@@ -141,6 +168,8 @@ class ComicPagerAdapter(
         private var renderJob: Job? = null
 
         init {
+            // 原图 ↔ 译图切换时同宽高比，保留当前缩放与平移位置，避免对比时弹回 fit。
+            binding.image.zoomable.setKeepTransformWhenSameAspectRatioContentSizeChanged(true)
             // OffsetCompat 是 Kotlin value class，SAM lambda 不能转换成 mangled 方法名，
             // 必须用 object expression 显式覆盖。
             binding.image.onViewTapListener = object : OnViewTapListener {
@@ -181,10 +210,28 @@ class ComicPagerAdapter(
                 Glide.with(binding.image).clear(binding.image)
             }
             val url = urlResolver(page)
+            val translatedFile = translatedPathProvider(page.index)
+                ?.let(::File)
+                ?.takeIf { it.isFile }
             if (!fillHeight) {
-                applyInitialWebtoonHeight(page, url, contentScale)
+                applyInitialWebtoonHeight(
+                    page = page,
+                    primaryKey = translatedFile?.absolutePath ?: url,
+                    fallbackKey = url,
+                    contentScale = contentScale,
+                )
             }
             binding.reload.visibility = View.GONE
+
+            if (translatedFile != null) {
+                Timber.d("[ComicPager] page=${page.index} translated hit file=${translatedFile.name}")
+                renderImage(page, translatedFile.absolutePath, translatedFile, contentScale)
+                binding.progress.visibility = View.GONE
+                binding.reload.visibility = View.GONE
+                onPageStatusChanged?.invoke(page.index, TaskStatus.Finished)
+                return
+            }
+
             // 进度环着色 + 归零(确定模式,复用时避免残留上一页的百分比)。
             val indicatorColor = indicatorColorProvider()
             binding.progress.setIndicatorColor(indicatorColor)
@@ -265,11 +312,14 @@ class ComicPagerAdapter(
 
         private fun applyInitialWebtoonHeight(
             page: ComicReaderV3ViewModel.ComicPage,
-            url: String,
+            primaryKey: String,
+            fallbackKey: String,
             contentScale: ContentScaleCompat,
         ) {
             val width = containerWidthProvider()
-            val known = knownPageSizes[page.index to url] ?: initialPageSizeProvider?.invoke(page.index)
+            val known = knownPageSizes[page.index to primaryKey]
+                ?: knownPageSizes[page.index to fallbackKey]
+                ?: initialPageSizeProvider?.invoke(page.index)
             val targetHeight = if (known != null) {
                 computeWebtoonImageHeight(width, known.first, known.second, contentScale)
             } else {
@@ -380,7 +430,23 @@ class ComicPagerAdapter(
          */
         internal const val MAX_WEBTOON_DECODE_EDGE = 4096
 
+        private val PAYLOAD_TRANSLATION = Any()
+
         private val DIFF = keyedDiffCallback<ComicReaderV3ViewModel.ComicPage, Int> { it.index }
+
+        internal fun computeChangedTranslatedPages(
+            previous: Map<Int, String>,
+            current: Map<Int, String>,
+        ): Set<Int> {
+            val changed = HashSet<Int>()
+            for ((page, oldPath) in previous) {
+                if (current[page] != oldPath) changed += page
+            }
+            for ((page, newPath) in current) {
+                if (previous[page] != newPath) changed += page
+            }
+            return changed
+        }
 
         internal fun defaultPlaceholderHeight(context: Context): Int =
             (PLACEHOLDER_HEIGHT_DP * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)

@@ -86,4 +86,56 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom" />
+
+    <!-- 「圈选翻译」框选层:默认 GONE,进入圈选才显示并接管触摸,支持横翻与条漫两种模式 -->
+    <FrameLayout
+        android:id="@+id/comic_manual_selection_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ceui.pixiv.ui.translate.SelectionBoxView
+            android:id="@+id/comic_selection_box_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/comic_manual_selection_hint_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_page_count_overlay"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:maxWidth="220dp"
+                android:text="@string/string_ai_manga_translate_manual_hint"
+                android:textColor="#CCFFFFFF"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/comic_manual_selection_cancel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/refresh_button_background"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp"
+                android:stateListAnimator="@animator/button_press_alpha"
+                android:text="@string/action_cancel"
+                android:textColor="@android:color/white"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 漫画翻译进度遮罩(单页翻译 / 圈选翻译共用),置于最顶层避免运行期间误触翻页 -->
+    <include
+        android:id="@+id/comic_ai_overlay"
+        layout="@layout/view_ai_upscale_overlay" />
 </FrameLayout>

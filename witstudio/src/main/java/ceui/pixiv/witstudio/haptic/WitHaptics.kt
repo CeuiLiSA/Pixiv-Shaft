@@ -38,6 +38,7 @@ public object WitHaptics {
         CONTENT_SETTLED,
         OUTCOMES,
         SCROLL_EDGE,
+        PRESS,
     }
 
     @Volatile
@@ -55,6 +56,12 @@ public object WitHaptics {
     @Volatile
     private var scrollEdgeEnabled: Boolean = true
 
+    @Volatile
+    private var pressEnabled: Boolean = true
+
+    /** 双段触感的序号（仅主线程读写）：新的一段起播后，上一段还没落下的第二拍作废。 */
+    private var rhythmSerial: Int = 0
+
     @JvmStatic
     public fun isChannelEnabled(channel: Channel): Boolean = when (channel) {
         Channel.CONTROLS -> controlsEnabled
@@ -62,6 +69,7 @@ public object WitHaptics {
         Channel.CONTENT_SETTLED -> contentSettledEnabled
         Channel.OUTCOMES -> outcomesEnabled
         Channel.SCROLL_EDGE -> scrollEdgeEnabled
+        Channel.PRESS -> pressEnabled
     }
 
     @JvmStatic
@@ -71,12 +79,14 @@ public object WitHaptics {
         contentSettled: Boolean = contentSettledEnabled,
         outcomes: Boolean = outcomesEnabled,
         scrollEdge: Boolean = scrollEdgeEnabled,
+        press: Boolean = pressEnabled,
     ) {
         controlsEnabled = controls
         gesturesEnabled = gestures
         contentSettledEnabled = contentSettled
         outcomesEnabled = outcomes
         scrollEdgeEnabled = scrollEdge
+        pressEnabled = press
     }
 
     private fun canPlay(view: View, channel: Channel): Boolean =
@@ -403,6 +413,67 @@ public object WitHaptics {
         }, 140L)
     }
 
+    /**
+     * 收藏 / 关注按钮的「按下 → 松手」两段触感，与 [contentSettled] 同一套路，间隙更舒展：
+     * 第一拍 `CLICK` 是按下的「咔」，隔 `110ms` 净空隙（Pixel 8 两拍起点相隔约 `178ms`）后，第二拍 `TICK` 是松手的「哒」，一重一轻。
+     *
+     * - [on] 为 true（收藏 / 关注）：`0.80 → 0.34`，手指主动按下，第一拍明显比内容落地更重；
+     * - [on] 为 false（取消收藏 / 取关）：`0.36 → 0.22`，同一颗键轻按一下，比内容落地更轻一档。
+     *
+     * 不用 `THUD`：它在 Pixel 8 上长达 300ms，第二拍必然把它拦腰截断，两段会糊成一团。
+     */
+    @JvmStatic
+    public fun pressRelease(view: View, on: Boolean) {
+        if (!canPlay(view, Channel.PRESS)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isSystemHapticEnabled(view.context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val press = if (on) 0.80f else 0.36f
+            val release = if (on) 0.34f else 0.22f
+            if (playRhythm(
+                    view = view,
+                    firstPrimitive = VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    firstScale = press,
+                    silenceGapMs = 110L,
+                    secondPrimitive = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    secondScale = release,
+                )
+            ) {
+                return
+            }
+            if (playRhythm(
+                    view = view,
+                    firstPrimitive = VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    firstScale = press,
+                    silenceGapMs = 110L,
+                    secondPrimitive = VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    secondScale = release * 0.85f,
+                )
+            ) {
+                return
+            }
+            if (playRhythm(
+                    view = view,
+                    firstPrimitive = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    firstScale = press,
+                    silenceGapMs = 130L,
+                    secondPrimitive = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    secondScale = release,
+                )
+            ) {
+                return
+            }
+        }
+        val serial = ++rhythmSerial
+        view.performHapticFeedback(
+            if (on) HapticFeedbackConstants.VIRTUAL_KEY else HapticFeedbackConstants.CONTEXT_CLICK,
+        )
+        view.postDelayed({
+            if (serial != rhythmSerial) return@postDelayed
+            if (!view.isAttachedToWindow || !canPlay(view, Channel.PRESS)) return@postDelayed
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }, 178L)
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     @SuppressLint("MissingPermission")
     private fun playPrimitive(view: View, primitiveId: Int, scale: Float): Boolean {
@@ -420,6 +491,7 @@ public object WitHaptics {
      *
      * 调度延迟 = `max(第一拍硬件上报时长 + HAL 起停底噪, 最小起停窗口) + silenceGapMs`，确保任何机型上
      * 第一拍都完整 `finished` 后再隔出清晰的 [silenceGapMs] 静默空隙，绝不出现 `cancelled_superseded`。
+     * 间隙内又起了新的一段（如连点收藏）时，旧的第二拍作废，不会去截断新的第一拍。
      */
     @RequiresApi(Build.VERSION_CODES.S)
     @SuppressLint("MissingPermission")
@@ -441,8 +513,10 @@ public object WitHaptics {
                 vibrator.getPrimitiveDurations(firstPrimitive).firstOrNull()?.toLong() ?: 0L
             }.getOrDefault(0L)
             val delayMs = maxOf(firstDurationMs + HAL_OVERHEAD_MS, MIN_FIRST_BEAT_WINDOW_MS) + silenceGapMs
+            val serial = ++rhythmSerial
             vibrateOnePrimitive(vibrator, firstPrimitive, firstScale)
             view.postDelayed({
+                if (serial != rhythmSerial) return@postDelayed
                 if (!view.isAttachedToWindow || !view.isHapticFeedbackEnabled) return@postDelayed
                 if (stillActive != null && !stillActive()) return@postDelayed
                 runCatching {

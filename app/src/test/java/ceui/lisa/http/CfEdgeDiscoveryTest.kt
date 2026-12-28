@@ -98,4 +98,152 @@ class CfEdgeDiscoveryTest {
         assertTrue(record.needsRefresh(includeImages = true, nowMs = expiresAt - 1))
         assertFalse(record.copy(imageIp = "104.18.0.2", imageAtMs = savedAt).needsRefresh(true, expiresAt - 1))
     }
+
+    @Test
+    fun `seed hosts exclude speed cloudflare dead hosts and duplicates`() {
+        val seeds = CfEdgeDiscovery.SEED_HOSTS
+        assertFalse("speed.cloudflare.com" in seeds)
+        assertFalse("cloudflare.byoip.top" in seeds)
+        assertFalse("www.canva.com" in seeds)
+        assertEquals(seeds.distinct(), seeds)
+        assertTrue(seeds.isNotEmpty())
+    }
+
+    @Test
+    fun `discovered edges remove only the restricted slot and promote backup image edge`() {
+        val initial = CfDiscoveredEdges(
+            apiIp = "162.159.140.220",
+            apiAtMs = 10_000L,
+            imageIp = "162.159.0.1",
+            imageAtMs = 20_000L,
+            imageAlternates = listOf("104.18.14.19", "104.18.15.19"),
+        )
+        val afterApiEvict = initial.withoutApiIp("162.159.140.220")
+        assertNull(afterApiEvict.apiIp)
+        assertEquals(0L, afterApiEvict.apiAtMs)
+        assertEquals("162.159.0.1", afterApiEvict.imageIp)
+
+        val afterImageEvict = afterApiEvict.withoutImageIp("162.159.0.1")
+        assertEquals("104.18.14.19", afterImageEvict.imageIp)
+        assertEquals(20_000L, afterImageEvict.imageAtMs)
+        assertEquals(listOf("104.18.15.19"), afterImageEvict.imageAlternates)
+
+        val afterAltEvict = afterImageEvict.withoutImageIp("104.18.15.19")
+        assertEquals("104.18.14.19", afterAltEvict.imageIp)
+        assertTrue(afterAltEvict.imageAlternates.isEmpty())
+
+        val afterLastEvict = afterAltEvict.withoutImageIp("104.18.14.19")
+        assertNull(afterLastEvict.imageIp)
+        assertEquals(0L, afterLastEvict.imageAtMs)
+    }
+
+    @Test
+    fun `api edge admission rejects 403 and error 1034 while accepting 2xx and origin 4xx`() {
+        assertTrue(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", 200, "h3", 40, reachedOrigin = true),
+            ),
+        )
+        assertFalse(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt(
+                    "162.159.140.220",
+                    403,
+                    "h3",
+                    20,
+                    error = "CF Error 1034 (edge IP restricted)",
+                    edgeIpRestricted = true,
+                ),
+            ),
+        )
+        assertFalse(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", 403, "h3", 25, reachedOrigin = false),
+            ),
+        )
+        assertFalse(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", 403, "h3", 25, reachedOrigin = true),
+            ),
+        )
+        assertTrue(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", 429, "h3", 30, reachedOrigin = true),
+            ),
+        )
+        assertFalse(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", 404, "h3", 30, reachedOrigin = false),
+            ),
+        )
+        assertFalse(
+            CfEdgeDiscovery.isApiEdgeAdmitted(
+                CronetEdgeRouter.ProbeAttempt("104.18.14.19", null, null, 100, error = "timeout"),
+            ),
+        )
+    }
+
+    @Test
+    fun `verified api edge skips restricted fastest candidate and picks next admitted edge`() = runTest {
+        val restricted = CfEdgeDiscovery.TraceMeasurement("162.159.140.220", 20, 0)
+        val healthy = CfEdgeDiscovery.TraceMeasurement("104.18.14.19", 60, 0)
+        val current = CfEdgeDiscovery.TraceMeasurement("104.18.42.239", 90, 0)
+        val probed = mutableListOf<String>()
+
+        val picked = CfEdgeDiscovery.selectVerifiedApiEdge(
+            ranked = listOf(restricted, healthy, current),
+            currentIp = current.ip,
+        ) { ip ->
+            probed += ip
+            ip != restricted.ip
+        }
+
+        assertEquals(healthy, picked)
+        assertEquals(listOf(restricted.ip, healthy.ip), probed)
+    }
+
+    @Test
+    fun `verified api edge escapes a broken restricted current baseline even if healthy candidate is slower`() = runTest {
+        val brokenCurrent = CfEdgeDiscovery.TraceMeasurement("162.159.140.220", 15, 0)
+        val slowerHealthy = CfEdgeDiscovery.TraceMeasurement("104.18.14.19", 120, 0)
+        val probed = mutableListOf<String>()
+
+        val picked = CfEdgeDiscovery.selectVerifiedApiEdge(
+            ranked = listOf(brokenCurrent, slowerHealthy),
+            currentIp = brokenCurrent.ip,
+        ) { ip ->
+            probed += ip
+            ip == slowerHealthy.ip
+        }
+
+        assertEquals(slowerHealthy, picked)
+        assertEquals(listOf(brokenCurrent.ip, slowerHealthy.ip), probed)
+    }
+
+    @Test
+    fun `verified api edge returns null when every candidate fails admission`() = runTest {
+        val a = CfEdgeDiscovery.TraceMeasurement("162.159.140.220", 20, 0)
+        val b = CfEdgeDiscovery.TraceMeasurement("172.66.0.218", 25, 0)
+        assertNull(CfEdgeDiscovery.selectVerifiedApiEdge(listOf(a, b), a.ip) { false })
+    }
+
+    @Test
+    fun `verified api edge reserves a check slot for healthy current baseline when many faster candidates fail`() =
+        runTest {
+            val badFast = (1..6).map { CfEdgeDiscovery.TraceMeasurement("162.159.140.$it", 20L + it, 0) }
+            val healthyCurrent = CfEdgeDiscovery.TraceMeasurement("104.18.42.239", 100L, 0)
+            val probed = mutableListOf<String>()
+
+            val picked = CfEdgeDiscovery.selectVerifiedApiEdge(
+                ranked = badFast + healthyCurrent,
+                currentIp = healthyCurrent.ip,
+            ) { ip ->
+                probed += ip
+                ip == healthyCurrent.ip
+            }
+
+            assertEquals(healthyCurrent, picked)
+            assertEquals(5, probed.size)
+            assertEquals(healthyCurrent.ip, probed.last())
+        }
 }

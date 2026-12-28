@@ -18,18 +18,18 @@ import ceui.pixiv.feeds.FeedFragment
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedRenderer
 import ceui.pixiv.feeds.FeedUiState
-import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.feeds.updateItems
+import ceui.pixiv.ui.history.HistorySync
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.SimpleDateFormat
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 @AndroidEntryPoint
 class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed), SelectableHistoryTab {
@@ -99,6 +99,7 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
             historySync,
             USER_TAB,
             onRestorePermission = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it) },
+            onEmailRecovery = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it, openEmailRecovery = true) },
             readSyncedLocalSeq = { syncedLocalSeq },
             writeSyncedLocalSeq = { syncedLocalSeq = it },
         )
@@ -156,7 +157,10 @@ class FragmentHistoryUserList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_
     }
 
     private fun deleteUsers(entities: List<HistoryRecord>, onComplete: (Int) -> Unit = {}) {
-        if (entities.isEmpty()) { onComplete(0); return }
+        if (entities.isEmpty()) {
+            onComplete(0)
+            return
+        }
         val ids = entities.map { it.target }.toSet()
         viewLifecycleOwner.lifecycleScope.launch {
             // 同 FragmentHistoryList.deleteHistory：删除本体不随 view 生死，防半途取消「复活」。

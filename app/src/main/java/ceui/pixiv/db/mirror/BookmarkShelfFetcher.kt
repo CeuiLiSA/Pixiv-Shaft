@@ -25,8 +25,13 @@ class MirrorItem(
     fun toRow(seq: Long, generation: Int, now: Long): MirrorRow = build(seq, generation, now)
 }
 
-/** 一页网络结果。[nextUrl] 为空 = 这个书架翻到底了。 */
-class FetchedPage(val items: List<MirrorItem>, val nextUrl: String?)
+/**
+ * 一页网络结果。[nextUrl] 为空 = 这个书架翻到底了。
+ *
+ * [truncated] = 不是列表到底，而是服务端不让再往后翻（见 [FOLLOWING_MAX_OFFSET]）：
+ * 后面还有条目、只是拿不到，引擎不能把它们当成「已在别处取消」删掉。
+ */
+class FetchedPage(val items: List<MirrorItem>, val nextUrl: String?, val truncated: Boolean = false)
 
 /**
  * 一个书架的翻页协议。插画收藏、小说收藏、关注各一个实现，公开/悄悄只是 `restrict` 参数的差别。
@@ -99,10 +104,14 @@ class NovelBookmarkFetcher(override val shelf: BookmarkShelf) : BookmarkShelfFet
  * 所以每页的续传 offset 回退 [PAGE_OVERLAP] 格，让相邻两页重叠（见 [overlapNextUrl]）：
  * 两页之间最多取关 [PAGE_OVERLAP] 位都不会漏人。重叠的人是已知 id，写入幂等；
  * 限速看的是请求间隔，重叠只让全量多翻几页，不提高请求频率。
+ *
+ * offset 还有服务端上限 [FOLLOWING_MAX_OFFSET]，关注更多的账号只镜像得到最近的约五千位。
  */
 class FollowingUserFetcher(override val shelf: BookmarkShelf) : BookmarkShelfFetcher {
 
     override suspend fun load(nextUrl: String?): FetchedPage {
+        // 判在请求前而不是产出游标时：旧版本已经把越界游标落了盘，续传也得从这里收尾 (#1487)
+        if (isBeyondFollowingOffsetCap(nextUrl)) return FetchedPage(emptyList(), null, truncated = true)
         val response = if (nextUrl == null) {
             Client.appApi.getFollowingUsers(shelf.ownerUid, shelf.restrict.apiValue)
         } else {
@@ -124,6 +133,18 @@ class FollowingUserFetcher(override val shelf: BookmarkShelf) : BookmarkShelfFet
         /** 一页 30 位，回退 5 位：全量多翻约 1/5 的页数，换两页之间容得下 5 次取关。 */
         const val PAGE_OVERLAP = 5
     }
+}
+
+/**
+ * `/v1/user/following` 接受的最大 offset：5000 正常，5001 起一律 400（2026-12-25 实测）。
+ * 关注超过这个数时，顺着 next_url 翻会翻到越界的 offset 上 (#1487)。
+ */
+internal const val FOLLOWING_MAX_OFFSET = 5_000
+
+/** 这个关注列表的 next_url 是否已越过 [FOLLOWING_MAX_OFFSET]（请求它必定 400）。 */
+internal fun isBeyondFollowingOffsetCap(nextUrl: String?): Boolean {
+    val offset = nextUrl?.toHttpUrlOrNull()?.queryParameter("offset")?.toIntOrNull() ?: return false
+    return offset > FOLLOWING_MAX_OFFSET
 }
 
 /**

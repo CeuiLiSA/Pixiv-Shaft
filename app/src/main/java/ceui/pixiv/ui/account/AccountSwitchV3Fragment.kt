@@ -48,6 +48,7 @@ import android.graphics.Color
 import android.graphics.drawable.RippleDrawable
 import ceui.lisa.BuildConfig
 import ceui.pixiv.session.WebSessionManager
+import ceui.pixiv.ui.web.clearPixivCookiesAndSiteData
 import ceui.pixiv.witstudio.theme.WitRowStyle
 import ceui.pixiv.ui.navigation.TemplateRoute
 import kotlinx.coroutines.Job
@@ -415,8 +416,11 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
                 b.setOnClick {
                     startActivity(SessionManager.createWebLoginIntent(requireContext()))
                 }
-                b.setOnLongClickListener(null)
-                b.isLongClickable = false
+                b.setOnLongClickListener {
+                    ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
+                    showClearWebLoginConfirm(uid)
+                    true
+                }
             }
         }
         b.requestLayout()
@@ -432,8 +436,12 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
             .addAction(0, R.string.account_switch_web_clear_action, WitDialogAction.ACTION_PROP_NEGATIVE) { dialog, _ ->
                 dialog.dismiss()
                 WebSessionManager.clear(uid)
-                Common.showToast(getString(R.string.account_switch_web_cleared))
-                bindWebLoginBadge(uid)
+                // 仅清理 WebView 侧 Pixiv 域名下的 Cookie 与站点数据，不误伤 FANBOX 等其他站点。
+                clearPixivCookiesAndSiteData {
+                    if (!isAdded || view == null) return@clearPixivCookiesAndSiteData
+                    Common.showToast(getString(R.string.account_switch_web_cleared))
+                    bindWebLoginBadge(uid)
+                }
             }
             .show()
     }

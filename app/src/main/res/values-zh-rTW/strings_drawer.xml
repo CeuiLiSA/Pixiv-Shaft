@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">自訂</string>
+    <string name="drawer_customize_title">自訂側邊欄</string>
+    <string name="drawer_customize_desc">隱藏不常用的入口、調整順序，把常用功能固定到頂部</string>
+    <string name="drawer_customize_done">完成</string>
+    <string name="drawer_customize_hint">長按拖曳排序，圖釘固定到常用</string>
+    <string name="drawer_quick_empty">點入口右側的圖釘，把它固定到這裡</string>
+    <string name="drawer_quick_full">最多固定 %d 個常用入口</string>
+    <string name="drawer_section_hidden">已隱藏</string>
+    <string name="drawer_hidden_empty">點減號隱藏不常用的入口，隨時可以從這裡恢復</string>
+    <string name="drawer_reset_message">常用入口、排序和顯示項目都會還原為預設。</string>
+    <string name="drawer_cd_hide">隱藏「%s」</string>
+    <string name="drawer_cd_show">顯示「%s」</string>
+    <string name="drawer_cd_pin">將「%s」固定到常用</string>
+    <string name="drawer_cd_unpin">從常用中移除「%s」</string>
+</resources>

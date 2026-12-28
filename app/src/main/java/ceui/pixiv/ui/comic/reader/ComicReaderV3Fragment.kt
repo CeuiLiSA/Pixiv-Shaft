@@ -2,8 +2,9 @@ package ceui.pixiv.ui.comic.reader
 
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.RectF
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -13,6 +14,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
@@ -23,42 +25,56 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
+import ceui.lisa.activities.ImageTranslationViewModel
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.FragmentComicReaderV3Binding
 import ceui.lisa.download.IllustDownload
+import ceui.lisa.utils.Common
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.ShareIllust
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.download.DownloadedPageIndex
+import ceui.pixiv.download.ImagePageSaver
+import ceui.pixiv.imageloader.PageImageSource
 import ceui.pixiv.imageloader.PageImageSourceResolver
 import ceui.pixiv.imageloader.awaitFile
-import ceui.pixiv.utils.NetworkStateManager
-import ceui.pixiv.api.model.Illust
 import ceui.pixiv.ui.common.viewBinding
 import ceui.pixiv.ui.detail.TitleSearchQueryResolver
 import ceui.pixiv.ui.detail.showArtworkTitleSearchMenu
 import ceui.pixiv.ui.detail.showV3Menu
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.task.PageLoadRetryController
 import ceui.pixiv.ui.task.renderImageLoadStatusBanner
+import ceui.pixiv.ui.translate.ComicTextDetectorModel
+import ceui.pixiv.ui.translate.ComicTextDetectorModelManager
+import ceui.pixiv.ui.translate.MangaBatchTranslateCenter
+import ceui.pixiv.ui.translate.MangaOcrModel
+import ceui.pixiv.ui.translate.MangaOcrModelManager
+import ceui.pixiv.ui.translate.MangaTranslatePrepSheet
+import ceui.pixiv.utils.NetworkStateManager
+import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import ceui.pixiv.witstudio.widget.WitLiquidGlassView
+import com.github.panpf.zoomimage.util.OffsetCompat
 import com.github.panpf.zoomimage.zoom.ContentScaleCompat
 import com.hjq.toast.Toaster
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
-import ceui.pixiv.ui.navigation.TemplateRoute
-import ceui.pixiv.witstudio.haptic.WitHaptics
-import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
-import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 
 /**
  * 漫画阅读器 V3 Fragment：MVVM-Lite + Hilt DI。
@@ -74,6 +90,10 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
 
     @Inject lateinit var networkStateManager: NetworkStateManager
 
+    @Inject lateinit var mangaBatchTranslateCenter: MangaBatchTranslateCenter
+
+    @Inject lateinit var imagePageSaver: ImagePageSaver
+
     private val binding by viewBinding(FragmentComicReaderV3Binding::bind)
     private val viewModel: ComicReaderV3ViewModel by viewModels(
         extrasProducer = {
@@ -82,11 +102,14 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             }
         }
     )
+    private val translationViewModel by viewModels<ImageTranslationViewModel>()
     private val eventBus by activityViewModels<ComicReaderEventBus>()
     private val pagesProvider by activityViewModels<ComicReaderPagesProvider>()
 
     private lateinit var chrome: ComicChrome
     private lateinit var windowController: ComicWindowController
+    private lateinit var pagedAdapter: ComicPagerAdapter
+    private lateinit var webtoonAdapter: ComicPagerAdapter
     private lateinit var pagedViewport: PagedViewport
     private lateinit var webtoonViewport: WebtoonViewport
     private lateinit var current: ComicViewport
@@ -94,7 +117,11 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     private lateinit var retryController: PageLoadRetryController
     private var orientationJob: Job? = null
     private var chromeAutoHideJob: Job? = null
+    private var inlineTranslatePrepareJob: Job? = null
     private var activeOverflowMenu: WitLiquidGlassMenu? = null
+    private var backCallback: androidx.activity.OnBackPressedCallback? = null
+    private var manualSelectionActive = false
+    private var syncingShowTranslatedCheckbox = false
 
     /** 打开阅读器后操作栏只自动收起这一次(#1172)；操作栏被收起过、或用户碰过它，就不再自动收。 */
     private var chromeAutoHidePending = true
@@ -139,13 +166,24 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         wireEventBus()
         wireViewModelEvents()
 
-        val pagedAdapter = newAdapter()
-        val webtoonAdapter = newAdapter()
+        pagedAdapter = newAdapter()
+        webtoonAdapter = newAdapter()
         pagedViewport = PagedViewport(binding.comicPager, pagedAdapter, viewModel::onPageChanged)
-        webtoonViewport = WebtoonViewport(binding.comicWebtoon, webtoonAdapter, viewModel::onPageChanged)
+        webtoonViewport = WebtoonViewport(
+            recyclerView = binding.comicWebtoon,
+            adapter = webtoonAdapter,
+            onPageVisible = viewModel::onPageChanged,
+            onVisiblePagesChanged = {
+                if (!translationViewModel.translatedPaths.value.isNullOrEmpty()) {
+                    refreshShowTranslatedPillVisibility()
+                }
+            },
+        )
         pagedViewport.applyDirection()
         pagedViewport.applyTransformer()
         pagedViewport.applyOffscreenLimit()
+
+        wireTranslation()
 
         binding.comicBottomBar.comicSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
@@ -166,6 +204,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
                     viewModel.currentPage.collect { idx ->
                         updateProgressUi(idx)
                         pagesProvider.currentIndex = idx
+                        refreshShowTranslatedPillVisibility()
                         updateImageOrientation()
                     }
                 }
@@ -266,7 +305,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     }
 
     private fun wireTopBar() {
-        binding.comicTopBar.comicBack.setOnChromeClickListener { activity?.finish() }
+        binding.comicTopBar.comicBack.setOnChromeClickListener { requestExit() }
         binding.comicTopBar.comicTitle.setOnChromeClickListener {
             openTitleSearchMenu(hapticView = binding.comicTopBar.comicTitle)
         }
@@ -278,6 +317,11 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     private fun wireBottomBar() {
         // 翻页方向不再放底栏(#1042 的误触源头),只在「阅读设置」面板里改；
         // 系列上一篇/下一篇挪进顶栏 ⋮ 菜单(showOverflowMenu)。
+        binding.comicBottomBar.comicShowTranslated.setOnCheckedChangeListener { _, checked ->
+            if (syncingShowTranslatedCheckbox) return@setOnCheckedChangeListener
+            cancelChromeAutoHide()
+            translationViewModel.setShowTranslated(checked)
+        }
         binding.comicBottomBar.comicBtnPages.setOnChromeClickListener { showThumbsSheet() }
         binding.comicBottomBar.comicBtnSettings.setOnChromeClickListener {
             ComicReaderSettingsSheet().show(childFragmentManager, ComicReaderSettingsSheet.TAG)
@@ -291,36 +335,60 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     }
 
     /**
-     * 返回手势先收顶/底栏。callback 只在 chrome 显示时 enabled:常开会让系统放弃预测式返回动画,
-     * chrome 收起后返回就是退出阅读器,这时必须把返回交还给系统才有跟手的退出预览。
+     * 返回手势优先退出圈选 → 收起顶/底栏 → AI 翻译烧 Token 时二次确认。
+     * callback 只在有东西可拦时 enabled:常开会让系统放弃预测式返回动画,正常阅读时把返回交还给系统。
      */
     private fun wireBackPress() {
         val cb = object : androidx.activity.OnBackPressedCallback(chrome.shown) {
             override fun handleOnBackPressed() {
-                if (chrome.shown) { chrome.setShown(false); return }
+                if (manualSelectionActive) {
+                    exitManualSelection()
+                    return
+                }
+                if (chrome.shown) {
+                    chrome.setShown(false)
+                    return
+                }
+                if (maybeConfirmAiExit()) {
+                    return
+                }
                 isEnabled = false
                 requireActivity().onBackPressedDispatcher.onBackPressed()
             }
         }
+        backCallback = cb
         chrome.onShownChanged = { shown ->
             cancelChromeAutoHide()
             if (!shown) {
                 activeOverflowMenu?.dismiss(animated = false)
             }
-            cb.isEnabled = shown
+            refreshBackCallbackEnabled()
             refreshPageOverlay()
         }
+        refreshBackCallbackEnabled()
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, cb)
+    }
+
+    private fun refreshBackCallbackEnabled() {
+        backCallback?.isEnabled =
+            manualSelectionActive ||
+            (::chrome.isInitialized && chrome.shown) ||
+            translationViewModel.running.value == true
     }
 
     private fun wireSystemInsets() {
         val overlayLp = binding.comicPageOverlay.layoutParams as ViewGroup.MarginLayoutParams
         val overlayTop = overlayLp.topMargin
         val overlayEnd = overlayLp.marginEnd
+        val bottomPanelBasePaddingBottom = binding.comicBottomBar.comicBottomBarPanel.paddingBottom
+        val hintBarBaseTopMargin =
+            (binding.comicManualSelectionHintBar.layoutParams as ViewGroup.MarginLayoutParams).topMargin
         ViewCompat.setOnApplyWindowInsetsListener(binding.comicRoot) { root, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             binding.comicTopBar.root.updatePadding(top = bars.top)
-            binding.comicBottomBar.root.updatePadding(bottom = bars.bottom)
+            binding.comicBottomBar.comicBottomBarPanel.updatePadding(
+                bottom = bottomPanelBasePaddingBottom + bars.bottom,
+            )
             // 右上角页码要躲开状态栏、刘海和横屏时贴在侧边的导航栏。系统栏取「忽略可见性」的值:
             // 沉浸式下浮标露出的同时状态栏正在隐藏,按可见值算会先出现在状态栏下方、再往上跳一截。
             val overlayInsets = Insets.max(
@@ -332,6 +400,9 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             binding.comicPageOverlay.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = overlayTop + overlayInsets.top
                 marginEnd = overlayEnd + endInset
+            }
+            binding.comicManualSelectionHintBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = hintBarBaseTopMargin + overlayInsets.top
             }
             insets
         }
@@ -386,6 +457,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             binding.comicError.text = getString(R.string.comic_reader_load_failed, state.message)
         }
         if (state is ComicReaderV3ViewModel.LoadState.Loaded) {
+            translationViewModel.bindIllust(state.illust.id)
             binding.comicTopBar.comicTitle.text = state.illust.title.orEmpty()
             binding.comicBottomBar.comicSeekbar.max = (state.pages.size - 1).coerceAtLeast(0)
             binding.comicBottomBar.comicTotalLabel.text = state.pages.size.toString()
@@ -393,6 +465,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             pagesProvider.currentIndex = viewModel.currentPage.value
             pagesProvider.title = state.illust.title.orEmpty()
             applyReadingMode(state.pages, viewModel.currentPage.value)
+            refreshShowTranslatedPillVisibility()
             retryController.refresh()
             updateImageOrientation()
             scheduleChromeAutoHide()
@@ -495,7 +568,7 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         }.execute()
     }
 
-    /** 顶栏 ⋮：书签 / 评论，有系列时再挂 系列上一篇/下一篇。分享不重复挂——顶栏已有常驻分享按钮。 */
+    /** 顶栏 ⋮：漫画翻译（单页/整部/圈选/显示译图）+ 书签 / 搜索标题 / 系列上下篇 / 查看评论。 */
     private fun showOverflowMenu() {
         val anchor = binding.comicTopBar.comicMore
         val illust = currentIllust()
@@ -514,6 +587,28 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
             anchorIconTint = Color.WHITE
             onDismiss = {
                 if (activeOverflowMenu === created) activeOverflowMenu = null
+            }
+            if (illust != null && !illust.isGif()) {
+                item(getString(R.string.string_ai_manga_translate_inline), R.drawable.ic_baseline_translate_24) {
+                    performMangaTranslateInline(illust, currentPageIndex())
+                }
+                if (illust.page_count > 1) {
+                    item(getString(R.string.string_ai_manga_translate_batch), R.drawable.ic_baseline_menu_book_24) {
+                        performMangaTranslateBatch(illust)
+                    }
+                }
+                item(getString(R.string.string_ai_manga_translate_manual), R.drawable.ic_select_all_24) {
+                    performMangaTranslateManual(illust)
+                }
+                if (hasAnyTranslatedPage()) {
+                    switchItem(
+                        getString(R.string.image_detail_show_translated),
+                        R.drawable.ic_remove_red_eye_black_24dp,
+                        isChecked = { translationViewModel.showTranslated.value != false },
+                        onToggle = { checked -> translationViewModel.setShowTranslated(checked) },
+                    )
+                }
+                divider()
             }
             item(getString(R.string.comic_reader_bookmarks_button), R.drawable.ic_baseline_bookmark_24) { showBookmarksSheet() }
             if (!illust?.title.isNullOrBlank()) {
@@ -582,12 +677,26 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         val state = (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded) ?: return
         val illust = state.illust
         val activity = (activity as? BaseActivity<*>) ?: return
+        val translatedFile = displayedTranslatedFileOf(pageIndex)
         showV3Menu {
-            item(getString(R.string.comic_reader_long_press_save), R.drawable.ic_baseline_get_app_20) {
-                IllustDownload.downloadIllustCertainPage(illust, pageIndex, activity)
-                if (Shaft.sSettings.isAutoPostLikeWhenDownload && !illust.isBookmarked) {
-                    PixivOperate.postLikeDefaultStarType(illust)
+            if (!illust.isGif()) {
+                item(getString(R.string.string_ai_manga_translate_inline), R.drawable.ic_baseline_translate_24) {
+                    performMangaTranslateInline(illust, pageIndex)
                 }
+                item(getString(R.string.string_ai_manga_translate_manual), R.drawable.ic_select_all_24) {
+                    performMangaTranslateManual(illust)
+                }
+            }
+            val saveLabelRes = if (translatedFile != null) {
+                R.string.string_manga_translate_save
+            } else {
+                R.string.comic_reader_long_press_save
+            }
+            item(
+                getString(saveLabelRes),
+                R.drawable.ic_baseline_get_app_20,
+            ) {
+                saveReaderPage(illust, pageIndex, activity)
             }
             item(getString(R.string.comic_reader_long_press_share), R.drawable.ic_share_black_24dp) {
                 shareCurrentIllust()
@@ -606,11 +715,406 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
         }
     }
 
+    // ---- Manga Translation --------------------------------------------------
+
+    private fun wireTranslation() {
+        val id = resolveIllustId()
+        if (id != 0L) {
+            translationViewModel.bindIllust(id)
+        }
+        translationViewModel.displayedTranslatedPaths.observe(viewLifecycleOwner) { paths ->
+            pagedAdapter.updateTranslatedPaths(paths)
+            webtoonAdapter.updateTranslatedPaths(paths)
+        }
+        translationViewModel.translatedPaths.observe(viewLifecycleOwner) {
+            refreshShowTranslatedPillVisibility()
+        }
+        translationViewModel.showTranslated.observe(viewLifecycleOwner) { show ->
+            val toggle = binding.comicBottomBar.comicShowTranslated
+            if (toggle.isChecked != show) {
+                syncingShowTranslatedCheckbox = true
+                toggle.isChecked = show
+                syncingShowTranslatedCheckbox = false
+            }
+            activeOverflowMenu?.refreshToggles()
+        }
+        translationViewModel.running.observe(viewLifecycleOwner) {
+            refreshBackCallbackEnabled()
+        }
+        translationViewModel.status.observe(viewLifecycleOwner) { status ->
+            val overlayRoot = binding.comicAiOverlay.root
+            if (status == null) {
+                if (overlayRoot.isVisible) {
+                    overlayRoot.animate().cancel()
+                    overlayRoot.animate()
+                        .alpha(0f)
+                        .setDuration(200L)
+                        .withEndAction {
+                            if (view != null && translationViewModel.status.value == null) {
+                                overlayRoot.visibility = View.GONE
+                                overlayRoot.alpha = 1f
+                            }
+                        }
+                        .start()
+                }
+                return@observe
+            }
+            overlayRoot.animate().cancel()
+            binding.comicAiOverlay.aiLoadingState.visibility = View.VISIBLE
+            binding.comicAiOverlay.aiDoneState.visibility = View.GONE
+            binding.comicAiOverlay.aiEtaText.text = ""
+            if (!overlayRoot.isVisible) {
+                overlayRoot.alpha = 0f
+                overlayRoot.visibility = View.VISIBLE
+                overlayRoot.animate().alpha(1f).setDuration(250L).start()
+            } else {
+                overlayRoot.alpha = 1f
+            }
+            binding.comicAiOverlay.aiStatusText.text = status.text
+            val pct = status.progressPercent
+            if (pct != null) {
+                binding.comicAiOverlay.aiProgressRing.isIndeterminate = false
+                binding.comicAiOverlay.aiProgressRing.setProgressCompat(pct, true)
+                binding.comicAiOverlay.aiProgressText.visibility = View.VISIBLE
+                binding.comicAiOverlay.aiProgressText.text = getString(R.string.string_ai_task_percent, pct)
+            } else {
+                binding.comicAiOverlay.aiProgressRing.isIndeterminate = true
+                binding.comicAiOverlay.aiProgressText.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun currentPageIndex(): Int =
+        if (::current.isInitialized) current.currentIndex() else viewModel.currentPage.value
+
+    private fun hasTranslatedFile(pageIndex: Int): Boolean =
+        translationViewModel.translatedPaths.value?.get(pageIndex)?.let { File(it).isFile } == true
+
+    private fun hasAnyTranslatedPage(): Boolean =
+        translationViewModel.translatedPaths.value.orEmpty().values.any { File(it).isFile }
+
+    private fun displayedTranslatedFileOf(pageIndex: Int): File? =
+        translationViewModel.displayedTranslatedPaths.value?.get(pageIndex)
+            ?.let(::File)
+            ?.takeIf { it.isFile }
+
+    private fun refreshShowTranslatedPillVisibility() {
+        if (view == null) return
+        val visiblePages = if (::current.isInitialized) current.visiblePageIndices() else emptyList()
+        val hasTranslation = if (visiblePages.isNotEmpty()) {
+            visiblePages.any(::hasTranslatedFile)
+        } else {
+            hasTranslatedFile(currentPageIndex())
+        }
+        binding.comicBottomBar.comicShowTranslated.visibility =
+            if (hasTranslation) View.VISIBLE else View.GONE
+    }
+
+    private fun isTranslationBusy(): Boolean =
+        inlineTranslatePrepareJob?.isActive == true ||
+            translationViewModel.running.value == true ||
+            mangaBatchTranslateCenter.isRunning
+
+    private fun ensureMangaTranslateModelsReady(onReady: () -> Unit): Boolean {
+        val ctx = context ?: return false
+        val ocrReady = MangaOcrModelManager.isModelReady(ctx, MangaOcrModel.MANGA_OCR_BASE)
+        val ctdReady = ComicTextDetectorModelManager.isModelReady(ctx, ComicTextDetectorModel.CTD_BASE)
+        if (ocrReady && ctdReady) return true
+        if (childFragmentManager.findFragmentByTag(MangaTranslatePrepSheet.TAG) != null) return false
+        val sheet = MangaTranslatePrepSheet()
+        sheet.setOnReady(onReady)
+        sheet.show(childFragmentManager, MangaTranslatePrepSheet.TAG)
+        return false
+    }
+
+    private fun performMangaTranslateInline(illust: Illust, pageIndex: Int) {
+        if (!ensureMangaTranslateModelsReady { performMangaTranslateInline(illust, pageIndex) }) return
+        if (isTranslationBusy()) {
+            Common.showToast(R.string.string_ai_translate_in_progress)
+            return
+        }
+        val imageUrl =
+            IllustDownload.getUrl(illust, pageIndex, Params.IMAGE_RESOLUTION_ORIGINAL)
+                ?: IllustDownload.getUrl(illust, pageIndex, Params.IMAGE_RESOLUTION_LARGE)
+                ?: return
+        inlineTranslatePrepareJob = viewLifecycleOwner.lifecycleScope.launch {
+            val ctx = context ?: return@launch
+            val file = try {
+                PageImageSourceResolver.resolve(ctx, illust, pageIndex, imageUrl).awaitFile(ctx)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("ComicReaderV3").w(e, "inline translate image resolve failed page=%d", pageIndex)
+                null
+            }
+            if (file == null) {
+                Common.showToast(R.string.string_ai_ocr_failed)
+                return@launch
+            }
+            if (!translationViewModel.start(
+                    imageFile = file,
+                    pageIndex = pageIndex,
+                    ocrModel = MangaOcrModel.MANGA_OCR_BASE,
+                    ctdModel = ComicTextDetectorModel.CTD_BASE,
+                )
+            ) {
+                Common.showToast(R.string.string_ai_translate_in_progress)
+            }
+        }
+    }
+
+    private fun performMangaTranslateBatch(illust: Illust) {
+        if (!ensureMangaTranslateModelsReady { performMangaTranslateBatch(illust) }) return
+        if (isTranslationBusy()) {
+            Common.showToast(R.string.string_ai_translate_in_progress)
+            return
+        }
+        val urls = (0 until illust.page_count).map { page ->
+            IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_ORIGINAL)
+                ?: IllustDownload.getUrl(illust, page, Params.IMAGE_RESOLUTION_LARGE)
+        }
+        if (mangaBatchTranslateCenter.start(
+                illust = illust,
+                pageUrls = urls,
+                ocrModel = MangaOcrModel.MANGA_OCR_BASE,
+                ctdModel = ComicTextDetectorModel.CTD_BASE,
+                viewerTarget = MangaBatchTranslateCenter.ViewerTarget.COMIC_READER,
+            )
+        ) {
+            translationViewModel.setShowTranslated(true)
+        } else {
+            Common.showToast(R.string.string_ai_translate_in_progress)
+        }
+    }
+
+    private fun performMangaTranslateManual(illust: Illust) {
+        if (!ensureMangaTranslateModelsReady { performMangaTranslateManual(illust) }) return
+        if (isTranslationBusy()) {
+            Common.showToast(R.string.string_ai_translate_in_progress)
+            return
+        }
+        enterManualSelection()
+    }
+
+    private fun enterManualSelection() {
+        if (!::current.isInitialized) return
+        if (isTranslationBusy()) {
+            Common.showToast(R.string.string_ai_translate_in_progress)
+            return
+        }
+        cancelChromeAutoHide()
+        if (chrome.shown) chrome.setShown(false)
+        manualSelectionActive = true
+        refreshBackCallbackEnabled()
+
+        val box = binding.comicSelectionBoxView
+        box.reset()
+        box.onSelected = { rect ->
+            exitManualSelection()
+            handleSelectedBox(rect)
+        }
+        box.onCancelled = { exitManualSelection() }
+        binding.comicManualSelectionCancel.setOnClick { exitManualSelection() }
+
+        val overlay = binding.comicManualSelectionOverlay
+        overlay.animate().cancel()
+        overlay.alpha = 0f
+        overlay.visibility = View.VISIBLE
+        overlay.animate().alpha(1f).setDuration(200L).start()
+    }
+
+    private fun exitManualSelection() {
+        if (!manualSelectionActive && binding.comicManualSelectionOverlay.visibility != View.VISIBLE) return
+        manualSelectionActive = false
+        refreshBackCallbackEnabled()
+        val overlay = binding.comicManualSelectionOverlay
+        overlay.animate().cancel()
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(200L)
+            .withEndAction {
+                if (view != null && !manualSelectionActive) {
+                    overlay.visibility = View.GONE
+                    overlay.alpha = 1f
+                }
+            }
+            .start()
+    }
+
+    private fun handleSelectedBox(screenRect: RectF) {
+        val state = (viewModel.loadState.value as? ComicReaderV3ViewModel.LoadState.Loaded) ?: return
+        if (!::current.isInitialized) return
+
+        val visibleViews = current.visiblePageViews()
+        if (visibleViews.isEmpty()) {
+            Toaster.showShort(R.string.string_ai_manga_translate_failed)
+            return
+        }
+
+        val boxLoc = IntArray(2)
+        binding.comicSelectionBoxView.getLocationInWindow(boxLoc)
+        val candidates = ArrayList<ComicManualSelectionMapper.PageCandidate>(visibleViews.size)
+        val viewByPage = HashMap<Int, com.github.panpf.zoomimage.GlideZoomImageView>(visibleViews.size)
+        val imgLoc = IntArray(2)
+        for ((pageIndex, imageView) in visibleViews) {
+            if (imageView.width <= 0 || imageView.height <= 0) continue
+            imageView.getLocationInWindow(imgLoc)
+            val left = (imgLoc[0] - boxLoc[0]).toFloat()
+            val top = (imgLoc[1] - boxLoc[1]).toFloat()
+            candidates += ComicManualSelectionMapper.PageCandidate(
+                pageIndex = pageIndex,
+                boundsInOverlay = ComicManualSelectionMapper.RectBounds(
+                    left = left,
+                    top = top,
+                    right = left + imageView.width,
+                    bottom = top + imageView.height,
+                ),
+            )
+            viewByPage[pageIndex] = imageView
+        }
+
+        val minPx = 16f * resources.displayMetrics.density
+        val matched = ComicManualSelectionMapper.resolveTargetPage(
+            selection = ComicManualSelectionMapper.RectBounds(
+                left = screenRect.left,
+                top = screenRect.top,
+                right = screenRect.right,
+                bottom = screenRect.bottom,
+            ),
+            candidates = candidates,
+            minSizePx = minPx,
+        )
+        if (matched == null) {
+            Toaster.showShort(R.string.string_ai_manga_manual_too_small)
+            return
+        }
+
+        val targetImageView = viewByPage[matched.pageIndex] ?: return
+        val zoomable = targetImageView.zoomable
+        val contentSize = zoomable.contentSizeState.value
+        if (contentSize.width <= 0 || contentSize.height <= 0) {
+            Toaster.showShort(R.string.string_ai_manga_translate_failed)
+            return
+        }
+        val tl = zoomable.touchPointToContentPointF(
+            OffsetCompat(matched.localRect.left, matched.localRect.top),
+        )
+        val br = zoomable.touchPointToContentPointF(
+            OffsetCompat(matched.localRect.right, matched.localRect.bottom),
+        )
+        val normalized = ComicManualSelectionMapper.normalizeContentRect(
+            x1 = tl.x,
+            y1 = tl.y,
+            x2 = br.x,
+            y2 = br.y,
+            contentWidth = contentSize.width,
+            contentHeight = contentSize.height,
+        )
+        if (normalized == null) {
+            Toaster.showShort(R.string.string_ai_manga_manual_too_small)
+            return
+        }
+
+        val page = state.pages.getOrNull(matched.pageIndex) ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val ctx = context ?: return@launch
+            val file = resolveLocalManualSourceFile(ctx, state.illust, page)
+            if (file == null) {
+                Toaster.showShort(R.string.string_ai_image_not_ready)
+                return@launch
+            }
+            val started = translationViewModel.startManualRegion(
+                originalFile = file,
+                pageIndex = page.index,
+                normLeft = normalized.left,
+                normTop = normalized.top,
+                normRight = normalized.right,
+                normBottom = normalized.bottom,
+                ocrModel = MangaOcrModel.MANGA_OCR_BASE,
+            )
+            if (!started) {
+                Toaster.showShort(R.string.string_ai_translate_in_progress)
+            }
+        }
+    }
+
+    /** 圈选松手只取本地已就绪文件（已下载 / 原图缓存 / 预览缓存），不发起网络等待。 */
+    private suspend fun resolveLocalManualSourceFile(
+        ctx: android.content.Context,
+        illust: Illust,
+        page: ComicReaderV3ViewModel.ComicPage,
+    ): File? {
+        PageImageSourceResolver.resolve(ctx, illust, page.index, page.originalUrl, allowNetwork = false)
+            .awaitFile(ctx)
+            ?.let { return it }
+        if (page.previewUrl != page.originalUrl) {
+            PageImageSourceResolver.resolve(ctx, illust, page.index, page.previewUrl, allowNetwork = false)
+                .awaitFile(ctx)
+                ?.let { return it }
+        }
+        return withContext(Dispatchers.IO) {
+            DownloadedPageIndex.currentDestination(ctx, illust, page.index)
+        }?.let { uri ->
+            val directFile =
+                if (uri.scheme == "file") uri.path?.let(::File)?.takeIf { it.isFile } else null
+            PageImageSource.Local(uri, directFile, PageImageSource.Origin.Downloaded)
+                .awaitFile(ctx)
+        }
+    }
+
+    private fun saveReaderPage(illust: Illust, pageIndex: Int, activity: BaseActivity<*>) {
+        val translatedFile = displayedTranslatedFileOf(pageIndex)
+        if (translatedFile != null) {
+            imagePageSaver.save(illust, pageIndex, ImagePageSaver.Target.Translated(translatedFile))
+            return
+        }
+        IllustDownload.downloadIllustCertainPage(illust, pageIndex, activity)
+        if (Shaft.sSettings.isAutoPostLikeWhenDownload && !illust.isBookmarked) {
+            PixivOperate.postLikeDefaultStarType(illust)
+        }
+    }
+
+    private fun requestExit() {
+        if (!maybeConfirmAiExit()) {
+            activity?.finish()
+        }
+    }
+
+    /** AI 翻译已发出请求（存在 Token 成本）时退出前二次确认，与 ImageDetailActivity 对齐。 */
+    private fun maybeConfirmAiExit(): Boolean {
+        if (!translationViewModel.shouldConfirmAiExit()) return false
+        val ctx = context ?: return false
+        WitDialog.MessageDialogBuilder(ctx)
+            .setTitle(R.string.ai_translate_exit_confirm_title)
+            .setMessage(R.string.ai_translate_exit_confirm_message)
+            .addAction(
+                0,
+                getString(R.string.ai_translate_exit_confirm_stay),
+                WitDialogAction.ACTION_PROP_NEGATIVE,
+            ) { dialog, _ ->
+                dialog.dismiss()
+            }
+            .addAction(
+                0,
+                getString(R.string.ai_translate_exit_confirm_exit),
+                WitDialogAction.ACTION_PROP_POSITIVE,
+            ) { dialog, _ ->
+                dialog.dismiss()
+                translationViewModel.cancelActiveWorkflow()
+                activity?.finish()
+            }
+            .show()
+        return true
+    }
+
+    internal fun currentReaderIllustId(): Long = resolveIllustId()
+
     // ---- Lifecycle / volume keys -------------------------------------------
 
     fun handleVolumeKey(keyCode: Int): Boolean {
         if (!ComicReaderSettings.volumeKeyFlip) return false
         if (!::current.isInitialized) return false
+        if (manualSelectionActive || translationViewModel.running.value == true) return true
         stepAndApply(forward = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
         return true
     }
@@ -694,12 +1198,23 @@ class ComicReaderV3Fragment : Fragment(R.layout.fragment_comic_reader_v3) {
     override fun onDestroyView() {
         activeOverflowMenu?.dismiss(animated = false)
         activeOverflowMenu = null
+        backCallback = null
+        manualSelectionActive = false
         orientationJob?.cancel()
+        inlineTranslatePrepareJob?.cancel()
+        inlineTranslatePrepareJob = null
         // Activity finish 自然恢复下面页面的方向；配置重建期间不能还原，否则会来回旋转。
         if (!requireActivity().isChangingConfigurations && !requireActivity().isFinishing) {
             windowController.restoreOrientation()
         }
         super.onDestroyView()
+    }
+
+    override fun onDestroy() {
+        if (isRemoving || activity?.isFinishing == true) {
+            translationViewModel.cancelActiveWorkflow()
+        }
+        super.onDestroy()
     }
 
     private fun resolveIllustId(): Long = arguments?.getLong(ARG_ILLUST_ID, 0L) ?: 0L

@@ -53,9 +53,8 @@ import ceui.pixiv.ui.novel.reader.export.NovelExportManager
 import ceui.pixiv.ui.novel.reader.ui.ExportFormatCallback
 import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.ui.recommend.bindTrendingScore
-import ceui.pixiv.utils.playLikePressHaptic
-import ceui.pixiv.utils.playUnlikeHaptic
 import ceui.pixiv.utils.pinHostGlide
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
@@ -853,11 +852,7 @@ abstract class NovelFeedFragment(
         // 乐观：当帧翻心（异步 updateItems 至少要等 ListAdapter diff 落地一两帧）
         renderNovelLike(cell.binding.like, target)
         // 收藏和取消收藏的触感都受设置开关控制。
-        if (target) {
-            playLikePressHaptic(cell.binding.like)
-        } else {
-            playUnlikeHaptic(cell.binding.like)
-        }
+        playToggleHaptic(cell.binding.like, target)
         applyNovelBookmark(novelId, target)
         // 跨列表同步的 LIKED_NOVEL 广播由 PixivActions 内部发（与插画那支同一套写法）——
         // 此处不再自己补一遍：这里补过之后，从阅读器 / V3 详情流收藏同一本小说时别处的列表
