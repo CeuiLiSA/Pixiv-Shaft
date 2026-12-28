@@ -118,7 +118,15 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
 
         if (backdrop?.hasDisplayList == false) clearBackdrop()
         val scene = backdrop ?: WitLiquidGlassBackdrop().also { backdrop = it }
-        if (!backdropDirty && recordedSource === source && scene.hasDisplayList) return scene
+        if (!backdropDirty && recordedSource === source && scene.hasDisplayList &&
+            scene.node.width == width && scene.node.height == height
+        ) {
+            return scene
+        }
+        // Clear dirty BEFORE drawing source so re-entrant invalidations raised during source's
+        // draw pass (e.g. TransitionDrawable.draw -> invalidateSelf() during Glide crossFade)
+        // keep backdropDirty = true for the next frame instead of being clobbered below.
+        backdropDirty = false
         val recording = scene.begin(width, height)
         var more = false
         try {
@@ -137,7 +145,9 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
         }
         recordedSource = source
         recordedSourceMore = more
-        backdropDirty = more
+        if (more) {
+            backdropDirty = true
+        }
         return scene
     }
 
@@ -185,9 +195,11 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
             }
             return
         }
-        if (child === getChildAt(0) && backdrop != null) {
+        if (child === getChildAt(0)) {
             backdropDirty = true
-            invalidate()
+            if (backdrop != null) {
+                invalidate()
+            }
         } else if (child === target && WitBackdropConsumers.isConsumer(child) && (backdrop != null || patchPlan(child).pixels > 0)) {
             invalidate()
         }
