@@ -122,27 +122,6 @@ object DiscoverRankingsCatalog {
                 artStyle = RankArtStyle.EYE_SPARK,
             ),
             RankCardEntry(
-                route = TemplateRoute.RISING_WORKS,
-                titleRes = R.string.rising_works_rank,
-                subtitleRes = R.string.discover_rank_desc_rising_works,
-                iconRes = R.drawable.outline_whatshot_24,
-                artStyle = RankArtStyle.RISING_SURGE,
-            ),
-            RankCardEntry(
-                route = TemplateRoute.SINGLE_WORKS,
-                titleRes = R.string.single_works_rank,
-                subtitleRes = R.string.discover_rank_desc_single,
-                iconRes = R.drawable.ic_baseline_wallpaper_24,
-                artStyle = RankArtStyle.SINGLE_FRAME,
-            ),
-            RankCardEntry(
-                route = TemplateRoute.GALLERY_WORKS,
-                titleRes = R.string.gallery_works_rank,
-                subtitleRes = R.string.discover_rank_desc_gallery,
-                iconRes = R.drawable.ic_baseline_grid_view_24,
-                artStyle = RankArtStyle.GALLERY_STACK,
-            ),
-            RankCardEntry(
                 route = TemplateRoute.UGOIRA_WORKS,
                 titleRes = R.string.ugoira_works_rank,
                 subtitleRes = R.string.discover_rank_desc_ugoira_works,
@@ -162,13 +141,6 @@ object DiscoverRankingsCatalog {
                 subtitleRes = R.string.discover_rank_desc_novel_works,
                 iconRes = R.drawable.ic_baseline_menu_book_24,
                 artStyle = RankArtStyle.NOVEL_PAGES,
-            ),
-            RankCardEntry(
-                route = TemplateRoute.CONSISTENT_ARTISTS,
-                titleRes = R.string.consistent_artists_rank,
-                subtitleRes = R.string.discover_rank_desc_consistent_artists,
-                iconRes = R.drawable.ic_baseline_how_to_reg_24,
-                artStyle = RankArtStyle.CONSISTENT_STEPS,
             ),
         ),
         DiscoverRankCategory.WORKS to listOf(
@@ -260,8 +232,29 @@ object DiscoverRankingsCatalog {
                 iconRes = R.drawable.ic_setcat_search,
                 artStyle = RankArtStyle.CORPUS_RADAR,
             ),
+            RankCardEntry(
+                route = TemplateRoute.SINGLE_WORKS,
+                titleRes = R.string.single_works_rank,
+                subtitleRes = R.string.discover_rank_desc_single,
+                iconRes = R.drawable.ic_baseline_wallpaper_24,
+                artStyle = RankArtStyle.SINGLE_FRAME,
+            ),
+            RankCardEntry(
+                route = TemplateRoute.GALLERY_WORKS,
+                titleRes = R.string.gallery_works_rank,
+                subtitleRes = R.string.discover_rank_desc_gallery,
+                iconRes = R.drawable.ic_baseline_grid_view_24,
+                artStyle = RankArtStyle.GALLERY_STACK,
+            ),
         ),
         DiscoverRankCategory.TIME to listOf(
+            RankCardEntry(
+                route = TemplateRoute.RISING_WORKS,
+                titleRes = R.string.rising_works_rank,
+                subtitleRes = R.string.discover_rank_desc_rising_works,
+                iconRes = R.drawable.outline_whatshot_24,
+                artStyle = RankArtStyle.RISING_SURGE,
+            ),
             RankCardEntry(
                 route = TemplateRoute.MONTH_RANK,
                 titleRes = R.string.month_rank,

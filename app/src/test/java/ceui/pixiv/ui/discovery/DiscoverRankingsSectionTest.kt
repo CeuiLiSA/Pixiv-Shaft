@@ -114,6 +114,38 @@ class DiscoverRankingsSectionTest {
             ),
             quickRoutes,
         )
+
+        val byCategory = DiscoverRankingsCatalog.categoryTabs { true }.associate { tab ->
+            tab.category to tab.items.map { it.route }
+        }
+        assertEquals(
+            listOf(
+                TemplateRoute.CONVERSION_WORKS,
+                TemplateRoute.UGOIRA_WORKS,
+                TemplateRoute.SERIES_WORKS,
+                TemplateRoute.NOVEL_WORKS,
+            ),
+            byCategory[DiscoverRankCategory.FEATURED],
+        )
+        assertTrue(TemplateRoute.CONSISTENT_ARTISTS in byCategory[DiscoverRankCategory.ARTISTS].orEmpty())
+        assertFalse(TemplateRoute.CONSISTENT_ARTISTS in byCategory[DiscoverRankCategory.FEATURED].orEmpty())
+        assertEquals(
+            listOf(
+                TemplateRoute.TAG_RANK,
+                TemplateRoute.CORPUS_LIBRARY,
+                TemplateRoute.SINGLE_WORKS,
+                TemplateRoute.GALLERY_WORKS,
+            ),
+            byCategory[DiscoverRankCategory.TAGS],
+        )
+        assertEquals(
+            listOf(
+                TemplateRoute.RISING_WORKS,
+                TemplateRoute.MONTH_RANK,
+                TemplateRoute.YEAR_RANK,
+            ),
+            byCategory[DiscoverRankCategory.TIME],
+        )
     }
 
     @Test

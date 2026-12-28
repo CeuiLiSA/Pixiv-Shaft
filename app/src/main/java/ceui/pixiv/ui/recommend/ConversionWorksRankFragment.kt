@@ -32,7 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 一眼沦陷榜（高收藏转化率 / 必藏神图榜）—— 打自建服务端 pixshaft-api 的 `/v1/discover/conversion-works`。
+ * 高收藏率榜（高收藏转化率作品榜）—— 打自建服务端 pixshaft-api 的 `/v1/discover/conversion-works`。
  *
  * 两个固定 tab：全站必藏（`all`，默认且支持 MAX 预览）/ 小众遗珠（`gem`，低曝光高命中）。
  * 复用 `fragment_year_rank`（toolbar + TabLayout + ViewPager）与 `BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT`
@@ -128,7 +128,7 @@ class ConversionWorksRankFragment : Fragment(R.layout.fragment_year_rank) {
 }
 
 /**
- * 一眼沦陷榜的单个 scope tab。复用 [IllustFeedFragment] 双列瀑布流，
+ * 高收藏率榜的单个 scope tab。复用 [IllustFeedFragment] 双列瀑布流，
  * 顶部琥珀角标展示近期站内净收藏数，收藏态清零后经本地镜像回填。
  */
 @AndroidEntryPoint

@@ -832,7 +832,7 @@ data class ConsistentArtistStats(
 )
 
 /**
- * 「一眼沦陷榜」（`GET /v1/discover/conversion-works`）。
+ * 「高收藏率榜」（`GET /v1/discover/conversion-works`）。
  * [preview] = true 时未持 MAX 票据，服务端只回前 20 条并把 [next_cursor] 置 null。
  */
 data class ConversionWorksPage(
