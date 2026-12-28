@@ -856,7 +856,7 @@ class BookmarkMirrorService internal constructor(
         state = persistProgress(shelf, state, run, now)
 
         val finished = when {
-            run.cursor == null -> FinishReason.REACHED_END
+            run.cursor == null -> if (page.truncated) FinishReason.TRUNCATED else FinishReason.REACHED_END
             // 增量只碰表头：连着撞到足够多条已知的就收工（几秒钟的事，不是几十分钟）
             job.mode == MirrorMode.MAINTAIN && run.knownStreak >= KNOWN_STREAK_STOP -> FinishReason.KNOWN_STREAK
             job.mode == MirrorMode.MAINTAIN && run.pagesDone >= MAINTAIN_MAX_PAGES -> FinishReason.PAGE_BUDGET
@@ -1049,8 +1049,10 @@ class BookmarkMirrorService internal constructor(
             lastError = null,
             updatedAt = now,
         )
+        // 被服务端截断也算补齐：能拿到的都拿到了，再等下去不会有更多。
+        val exhausted = reason == FinishReason.REACHED_END || reason == FinishReason.TRUNCATED
         val justCompletedFirstSync =
-            state.firstCompletedAt == 0L && mode == MirrorMode.BACKFILL && reason == FinishReason.REACHED_END
+            state.firstCompletedAt == 0L && mode == MirrorMode.BACKFILL && exhausted
         if (justCompletedFirstSync) {
             next = next.copy(firstCompletedAt = now)
         }
@@ -1058,10 +1060,13 @@ class BookmarkMirrorService internal constructor(
 
         // 只有**走到底**的全量才有资格删失联行：半路收工（增量、预算用尽）时
         // 「本轮没见过」根本不代表「服务端没有了」，照删会把镜像削掉一大块。
-        val isCompleteSweep = reason == FinishReason.REACHED_END &&
-            (mode == MirrorMode.SWEEP || mode == MirrorMode.BACKFILL)
+        val isCompleteSweep = exhausted && (mode == MirrorMode.SWEEP || mode == MirrorMode.BACKFILL)
         if (isCompleteSweep) {
-            val removed = dao.deleteStaleRows(shelf.key, state.generation)
+            val removed = if (reason == FinishReason.TRUNCATED) {
+                dao.deleteStaleRowsWithinReach(shelf.key, state.generation)
+            } else {
+                dao.deleteStaleRows(shelf.key, state.generation)
+            }
             val orphanTags = if (removed > 0) dao.deleteOrphanTags(shelf.key) else 0
             if (removed > 0 && shelf.contentType == MirrorContentType.USER) {
                 followingPassiveCacheLazy?.get()?.pruneUnfollowedSync(shelf.ownerUid)
@@ -1327,7 +1332,7 @@ class BookmarkMirrorService internal constructor(
 
     private enum class MirrorMode { BACKFILL, MAINTAIN, SWEEP }
 
-    private enum class FinishReason { REACHED_END, KNOWN_STREAK, PAGE_BUDGET }
+    private enum class FinishReason { REACHED_END, TRUNCATED, KNOWN_STREAK, PAGE_BUDGET }
 
     private class MirrorJob(
         val shelf: BookmarkShelf,

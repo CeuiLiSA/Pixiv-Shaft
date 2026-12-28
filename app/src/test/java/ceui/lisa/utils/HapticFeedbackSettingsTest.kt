@@ -7,7 +7,7 @@ import android.widget.FrameLayout
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.fragments.SettingsCatalog
-import ceui.pixiv.utils.playLikePressHaptic
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import com.google.gson.Gson
 import org.junit.After
@@ -46,6 +46,7 @@ class HapticFeedbackSettingsTest {
             contentSettled = true,
             outcomes = true,
             scrollEdge = true,
+            press = true,
         )
     }
 
@@ -62,6 +63,15 @@ class HapticFeedbackSettingsTest {
         Shaft.applyHapticSettings(legacy)
         assertTrue(WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS))
         assertFalse(WitHaptics.isChannelEnabled(WitHaptics.Channel.SCROLL_EDGE))
+    }
+
+    @Test
+    fun `收藏与关注开关独立门控按压触感通道`() {
+        val settings = Settings().apply { isLikeHapticEnable = false }
+
+        Shaft.applyHapticSettings(settings)
+        assertFalse(WitHaptics.isChannelEnabled(WitHaptics.Channel.PRESS))
+        assertTrue(WitHaptics.isChannelEnabled(WitHaptics.Channel.CONTROLS))
     }
 
     @Test
@@ -89,7 +99,7 @@ class HapticFeedbackSettingsTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun `API 28 关闭系统触感开关时 playLikePressHaptic 不回落到 performHapticFeedback`() {
+    fun `API 28 关闭系统触感开关时 playToggleHaptic 不回落到 performHapticFeedback`() {
         val activity = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         SystemSettings.System.putInt(
             activity.contentResolver,
@@ -105,7 +115,8 @@ class HapticFeedbackSettingsTest {
         }
         activity.setContentView(view)
 
-        playLikePressHaptic(view)
+        playToggleHaptic(view, true)
+        playToggleHaptic(view, false)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
 
         assertTrue("系统触感关闭时不应触发 performHapticFeedback，实际调用 $hapticCalls 次", hapticCalls == 0)

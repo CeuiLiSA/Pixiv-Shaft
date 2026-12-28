@@ -3,6 +3,7 @@ package ceui.pixiv.witstudio.widget
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Build
 import android.util.AttributeSet
 import android.view.View
@@ -10,6 +11,7 @@ import androidx.annotation.RequiresApi
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import androidx.core.view.isVisible
 import ceui.pixiv.witstudio.R
 import ceui.pixiv.witstudio.widget.internal.WitBackdropConsumers
@@ -32,6 +34,8 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
     private var backdrop: WitLiquidGlassBackdrop? = null
     private var drawingBackdrop: WitLiquidGlassBackdrop? = null
     private var recordedSource: View? = null
+    private var recordedSourceMore = false
+    private val consumerBoundsRect = RectF()
     private var backdropDirty = true
     private var remainingPixels = 0L
     private var canvasEdge = 0
@@ -114,23 +118,56 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
 
         if (backdrop?.hasDisplayList == false) clearBackdrop()
         val scene = backdrop ?: WitLiquidGlassBackdrop().also { backdrop = it }
-        if (!backdropDirty && recordedSource === source && scene.hasDisplayList) return scene
+        if (!backdropDirty && recordedSource === source && scene.hasDisplayList &&
+            scene.node.width == width && scene.node.height == height
+        ) {
+            return scene
+        }
+        // Clear dirty BEFORE drawing source so re-entrant invalidations raised during source's
+        // draw pass (e.g. TransitionDrawable.draw -> invalidateSelf() during Glide crossFade)
+        // keep backdropDirty = true for the next frame instead of being clobbered below.
+        backdropDirty = false
         val recording = scene.begin(width, height)
+        var more = false
         try {
-            if (clipToPadding) {
-                recording.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+            recording.enableZ()
+            try {
+                if (clipToPadding) {
+                    recording.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+                }
+                recording.translate(-scrollX.toFloat(), -scrollY.toFloat())
+                more = super.drawChild(recording, source, drawingTime)
+            } finally {
+                recording.disableZ()
             }
-            recording.translate(-scrollX.toFloat(), -scrollY.toFloat())
-            super.drawChild(recording, source, drawingTime)
         } finally {
             scene.end()
         }
         recordedSource = source
-        backdropDirty = false
+        recordedSourceMore = more
+        if (more) {
+            backdropDirty = true
+        }
         return scene
     }
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            child === recordedSource &&
+            canvas.isHardwareAccelerated
+        ) {
+            val scene = drawingBackdrop
+            if (scene != null && scene.hasDisplayList) {
+                if (scrollX != 0 || scrollY != 0) {
+                    canvas.withTranslation(scrollX.toFloat(), scrollY.toFloat()) {
+                        drawRenderNode(scene.node)
+                    }
+                } else {
+                    canvas.drawRenderNode(scene.node)
+                }
+                return recordedSourceMore
+            }
+        }
         if (Build.VERSION.SDK_INT >= 31 && WitBackdropConsumers.isConsumer(child)) {
             if (canvas.isHardwareAccelerated) {
                 val scene = drawingBackdrop
@@ -158,9 +195,11 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
             }
             return
         }
-        if (child === getChildAt(0) && backdrop != null) {
+        if (child === getChildAt(0)) {
             backdropDirty = true
-            invalidate()
+            if (backdrop != null) {
+                invalidate()
+            }
         } else if (child === target && WitBackdropConsumers.isConsumer(child) && (backdrop != null || patchPlan(child).pixels > 0)) {
             invalidate()
         }
@@ -195,6 +234,7 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
         if (Build.VERSION.SDK_INT >= 31) backdrop?.discard()
         backdrop = null
         recordedSource = null
+        recordedSourceMore = false
         backdropDirty = true
     }
 
@@ -209,9 +249,35 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
 
     private fun patchPlan(child: View): WitLiquidGlassBudget.PatchPlan {
         val q = WitBackdropConsumers.effectiveQuality(child) ?: return WitLiquidGlassBudget.PatchPlan(0L, 1f)
-        if (!q.isLiveEnabled || !child.isVisible || child.alpha <= 0f || child.layerType == LAYER_TYPE_SOFTWARE) {
+        if (!q.isLiveEnabled || !child.isVisible || child.alpha <= 0f || child.layerType == LAYER_TYPE_SOFTWARE ||
+            !isConsumerWithinViewport(child)
+        ) {
             return WitLiquidGlassBudget.PatchPlan(0L, 1f)
         }
         return WitBackdropConsumers.planPatch(child, canvasEdge)
+    }
+
+    private fun isConsumerWithinViewport(child: View): Boolean {
+        if (width <= 0 || height <= 0 || child.width <= 0 || child.height <= 0) return false
+        val m = child.matrix
+        val left: Float
+        val top: Float
+        val right: Float
+        val bottom: Float
+        if (m.isIdentity) {
+            left = (child.left - scrollX).toFloat()
+            top = (child.top - scrollY).toFloat()
+            right = (child.right - scrollX).toFloat()
+            bottom = (child.bottom - scrollY).toFloat()
+        } else {
+            consumerBoundsRect.set(0f, 0f, child.width.toFloat(), child.height.toFloat())
+            m.mapRect(consumerBoundsRect)
+            consumerBoundsRect.offset((child.left - scrollX).toFloat(), (child.top - scrollY).toFloat())
+            left = consumerBoundsRect.left
+            top = consumerBoundsRect.top
+            right = consumerBoundsRect.right
+            bottom = consumerBoundsRect.bottom
+        }
+        return right > 0f && left < width.toFloat() && bottom > 0f && top < height.toFloat()
     }
 }

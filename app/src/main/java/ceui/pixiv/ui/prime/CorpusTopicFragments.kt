@@ -561,6 +561,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
         val planEntitlements = entitlements
         var generation = 0L
         var step = 0L
+        var lastTopicSeed: Int? = null
         var pendingHeader: List<FeedItem> = emptyList()
         var continuationDividerEmitted = false
         val cursorStore = LinkedHashMap<String, CorpusTopicCursor>()
@@ -592,8 +593,9 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                 if (cleanTags.isEmpty()) return@FeedSource FeedPage(emptyList(), null)
                 // 免费 / PRO 预览态走公开的首屏预览接口（不请求无预览额度的 topic-updates / topic-authors），
                 // 首屏底部由统一 applyRankPreviewGate 挂载与发现页一致的升级引导卡。
+                val previewStartLane = FirstPartyApiSupport.nextRoamSeed(lastTopicSeed).also { lastTopicSeed = it }
                 val (previewItems, nextCursor) = CorpusTopicMultiTagPager.collectFiltered(
-                    startCursor = CorpusTopicCursor.initial(cleanTags, emptySet()),
+                    startCursor = CorpusTopicCursor.initial(cleanTags, emptySet(), startLaneIndex = previewStartLane),
                     r18 = r18,
                     excludeAi = false,
                     targetCount = DiscoverRankPolicy.DEFAULT_PREVIEW_LIMIT,
@@ -623,6 +625,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                     CorpusTopicSupport.collectCleanTags(raw, emptyList(), CorpusTopicNavigation.MAX_TAGS)
                 }
                 if (cleanTags.isEmpty()) return@FeedSource FeedPage(emptyList(), null)
+                val roamSeed = FirstPartyApiSupport.nextRoamSeed(lastTopicSeed).also { lastTopicSeed = it }
                 val singleTag = cleanTags.singleOrNull()
                 val (updatesResult, stripAuthors) = coroutineScope {
                     val authorsDeferred = if (singleTag != null) {
@@ -639,6 +642,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                                         r18 = r18,
                                         limit = TOPIC_UPDATES_PAGE_LIMIT,
                                         excludeAi = excludeAi.takeIf { it },
+                                        seed = roamSeed,
                                     ),
                                 )
                             },
@@ -668,7 +672,7 @@ class CorpusTopicUpdatesFragment : IllustFeedFragment(R.layout.fragment_toolbar_
                     rawUpdates.mapNotNull { IllustFeedItem.of(it) }
                 }
 
-                var multiCursor = CorpusTopicCursor.initial(cleanTags, seenIds)
+                var multiCursor = CorpusTopicCursor.initial(cleanTags, seenIds, startLaneIndex = roamSeed)
                 val allItems = ArrayList<IllustFeedItem>(initialItems.size + INITIAL_MIN_TARGET).apply {
                     addAll(initialItems)
                 }

@@ -169,7 +169,10 @@ class BrowseHistory internal constructor(
         if (owner.uid <= 0) return
         scope.launch {
             db.runInTransaction {
-                if (!enabled) dao.removePendingVisits(owner.uid)
+                if (!enabled) {
+                    dao.removePendingVisits(owner.uid)
+                    db.cloudHistoryDao().clearWorkMeta(owner.uid)
+                }
                 dao.enqueue(newOperation(owner, "sync_pref").copy(enabled = enabled))
             }
             historySync.get().wakeQueue(owner)
@@ -227,6 +230,7 @@ class BrowseHistory internal constructor(
                 } else {
                     if (importing) imports.skip(HistoryImportSkip(uid, row.targetType, row.targetId))
                     db.cloudHistoryDao().eraseCloudKey(uid, row.targetType, row.targetId)
+                    db.cloudHistoryDao().eraseWorkMetaKey(uid, row.targetType, row.targetId)
                     if (syncRequested()) {
                         dao.enqueue(
                             newOperation(owner, "delete_one").copy(
@@ -256,6 +260,7 @@ class BrowseHistory internal constructor(
                     clearSkips(uid)
                 }
                 db.cloudHistoryDao().eraseCloudAccount(uid)
+                db.cloudHistoryDao().clearWorkMeta(uid)
                 if (syncRequested()) dao.enqueue(newOperation(owner, "clear_all"))
             }
         }
@@ -282,17 +287,15 @@ class BrowseHistory internal constructor(
         op = op,
     )
 
-    private fun visitOperation(owner: HistoryViewer, row: HistoryRecord): HistoryOperation? =
-        if (owner.uid <= 0) {
-            null
-        } else {
-            newOperation(owner, "upsert").copy(
-                targetType = row.targetType,
-                targetId = row.targetId,
-                viewedAt = row.viewedAt,
-                payload = row.payload,
-            )
-        }
+    private fun visitOperation(owner: HistoryViewer, row: HistoryRecord): HistoryOperation? {
+        if (owner.uid <= 0) return null
+        return newOperation(owner, "upsert").copy(
+            targetType = row.targetType,
+            targetId = row.targetId,
+            viewedAt = row.viewedAt,
+            payload = row.payload,
+        )
+    }
 
     private fun titleFromSnapshot(payload: String): String? = runCatching {
         val obj = JsonParser.parseString(payload).asJsonObject

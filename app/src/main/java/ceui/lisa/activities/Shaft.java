@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -60,7 +61,7 @@ import org.jetbrains.annotations.NotNull;
  * 经 {@link ceui.pixiv.services.ServicesModule} 桥接进图里。
  * */
 @HiltAndroidApp
-public class Shaft extends Application implements ServicesProvider {
+public class Shaft extends Application implements ServicesProvider, androidx.work.Configuration.Provider {
 
     public static Settings sSettings;
     public static Gson sGson;
@@ -121,6 +122,11 @@ public class Shaft extends Application implements ServicesProvider {
     @Inject ceui.pixiv.db.DbStallBanner dbStallBanner;
 
     private EntityWrapper entityWrapper;
+
+    @Override
+    public @NotNull androidx.work.Configuration getWorkManagerConfiguration() {
+        return new androidx.work.Configuration.Builder().build();
+    }
 
     @Override
     public ceui.pixiv.communication.CommunicationScope getCommunicationScope() {
@@ -201,6 +207,32 @@ public class Shaft extends Application implements ServicesProvider {
             }
         }
         return top;
+    }
+
+    /**
+     * 静默关闭除 [keep] 之外所有存活的 Activity（零退场动画）。
+     *
+     * <p>供账号切换无缝转场使用：新 {@link MainActivity} 同栈启动并在首帧画出不透明跃迁幕布后调用，
+     * 在不触发 {@code FLAG_ACTIVITY_CLEAR_TASK} 系统开屏启动窗（日间亮天蓝 {@code #10B7F5}）的前提下，
+     * 干净清掉上一账号残留的任务栈。
+     */
+    public void finishActivitiesExcept(@NonNull Activity keep) {
+        final java.util.List<Activity> snapshot;
+        synchronized (aliveActivities) {
+            snapshot = new java.util.ArrayList<>(aliveActivities);
+        }
+        for (Activity act : snapshot) {
+            if (act == keep || act.isFinishing() || act.isDestroyed()) {
+                continue;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                act.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0);
+            }
+            act.finish();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                act.overridePendingTransition(0, 0);
+            }
+        }
     }
 
     /**
@@ -653,28 +685,30 @@ public class Shaft extends Application implements ServicesProvider {
                     aliveActivities.add(activity);
                 }
                 currentActivity = activity;
-                StringBuilder sb = new StringBuilder();
-                sb.append("CREATE ").append(activity.getClass().getSimpleName());
-                if (activity.getIntent() != null && activity.getIntent().getExtras() != null) {
-                    Bundle extras = activity.getIntent().getExtras();
-                    // 外部持有的 PendingIntent（widget、通知）会带着旧版本写入的 Serializable 跨升级回来，
-                    // R8 混淆名一变就反序列化失败；这里只是日志，读不出来就记下原因，别让它把页面带崩。
-                    try {
-                        for (String key : extras.keySet()) {
-                            Object val = extras.get(key);
-                            sb.append("\n    ").append(key).append(" = ").append(val);
+                if (Timber.treeCount() > 0) {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("CREATE ").append(activity.getClass().getSimpleName());
+                    if (activity.getIntent() != null && activity.getIntent().getExtras() != null) {
+                        Bundle extras = activity.getIntent().getExtras();
+                        // 外部持有的 PendingIntent（widget、通知）会带着旧版本写入的 Serializable 跨升级回来，
+                        // R8 混淆名一变就反序列化失败；这里只是日志，读不出来就记下原因，别让它把页面带崩。
+                        try {
+                            for (String key : extras.keySet()) {
+                                Object val = extras.get(key);
+                                sb.append("\n    ").append(key).append(" = ").append(val);
+                            }
+                        } catch (RuntimeException e) {
+                            sb.append("\n    <extras unreadable: ").append(e).append('>');
                         }
-                    } catch (RuntimeException e) {
-                        sb.append("\n    <extras unreadable: ").append(e).append('>');
                     }
+                    Timber.tag("ActivityTracker").d(sb.toString());
+                    // [DEBUG-568] recreated=true 表示这个 Activity 是被销毁后重建的（issue #568 复现关键标记）
+                    Timber.tag("DEBUG-568").w("CREATE %s@%s recreated=%s | %s",
+                            activity.getClass().getSimpleName(),
+                            Integer.toHexString(System.identityHashCode(activity)),
+                            savedInstanceState != null,
+                            memorySnapshot());
                 }
-                Timber.tag("ActivityTracker").d(sb.toString());
-                // [DEBUG-568] recreated=true 表示这个 Activity 是被销毁后重建的（issue #568 复现关键标记）
-                Timber.tag("DEBUG-568").w("CREATE %s@%s recreated=%s | %s",
-                        activity.getClass().getSimpleName(),
-                        Integer.toHexString(System.identityHashCode(activity)),
-                        savedInstanceState != null,
-                        memorySnapshot());
             }
 
             @Override
@@ -728,20 +762,22 @@ public class Shaft extends Application implements ServicesProvider {
                 if (currentActivity == activity) {
                     currentActivity = fallback;
                 }
-                Timber.tag("ActivityTracker").d("DESTROY %s", activity.getClass().getSimpleName());
-                // [DEBUG-568] 三种销毁情形的区分（issue #568 的核心证据）：
-                //   isFinishing=true                                  → 用户正常返回/关闭
-                //   isFinishing=false + isChangingConfigurations=true → 配置变化（转屏等），ViewModel 存活，不会网络重载
-                //   isFinishing=false + isChangingConfigurations=false→ ★系统主动销毁（内存压力），ViewModel 被清，
-                //                                                        返回时必然触发网络重载 = issue #568 的症状
-                boolean systemKilled = !activity.isFinishing() && !activity.isChangingConfigurations();
-                Timber.tag("DEBUG-568").w("DESTROY %s@%s isFinishing=%s isChangingConfigurations=%s%s | %s",
-                        activity.getClass().getSimpleName(),
-                        Integer.toHexString(System.identityHashCode(activity)),
-                        activity.isFinishing(),
-                        activity.isChangingConfigurations(),
-                        systemKilled ? " ★★★系统销毁了后台Activity(issue#568触发点)★★★" : "",
-                        memorySnapshot());
+                if (Timber.treeCount() > 0) {
+                    Timber.tag("ActivityTracker").d("DESTROY %s", activity.getClass().getSimpleName());
+                    // [DEBUG-568] 三种销毁情形的区分（issue #568 的核心证据）：
+                    //   isFinishing=true                                  → 用户正常返回/关闭
+                    //   isFinishing=false + isChangingConfigurations=true → 配置变化（转屏等），ViewModel 存活，不会网络重载
+                    //   isFinishing=false + isChangingConfigurations=false→ ★系统主动销毁（内存压力），ViewModel 被清，
+                    //                                                        返回时必然触发网络重载 = issue #568 的症状
+                    boolean systemKilled = !activity.isFinishing() && !activity.isChangingConfigurations();
+                    Timber.tag("DEBUG-568").w("DESTROY %s@%s isFinishing=%s isChangingConfigurations=%s%s | %s",
+                            activity.getClass().getSimpleName(),
+                            Integer.toHexString(System.identityHashCode(activity)),
+                            activity.isFinishing(),
+                            activity.isChangingConfigurations(),
+                            systemKilled ? " ★★★系统销毁了后台Activity(issue#568触发点)★★★" : "",
+                            memorySnapshot());
+                }
             }
         });
 
@@ -801,19 +837,31 @@ public class Shaft extends Application implements ServicesProvider {
         }
         deferredInitDone = true;
 
-        // 旧 widget 删了但 WorkManager DB 里还残留它们的 PeriodicWork，
-        // 系统会反复 ClassNotFoundException。一次性清理——置位后永不再跑，
-        // 免得每次冷启都为一段历史遗留把 WorkManager（自带 Room 库 + 线程池）唤醒。
-        try {
-            if (!getMMKV().decodeBool(LEGACY_WIDGET_WORK_CLEARED_KEY, false)) {
-                androidx.work.WorkManager wm = androidx.work.WorkManager.getInstance(this);
-                wm.cancelUniqueWork("illust_grid_widget_work");
-                wm.cancelUniqueWork("illust_grid_widget_work_once");
-                getMMKV().encode(LEGACY_WIDGET_WORK_CLEARED_KEY, true);
-            }
-        } catch (Throwable t) {
-            Timber.w(t, "Failed to cancel legacy widget work");
-        }
+        // WorkManager 已从 App Startup 摘除（避免冷启首帧前唤醒 Room 库与线程池）。
+        // 首帧之后在后台线程按需唤醒：
+        //  1) 旧 widget 残留清理：磁盘根本没有 androidx.work.workdb 的新装机直接置位，不再为清理建空库；
+        //  2) 磁盘已有 workdb（用户开启了 WebDAV 定期备份、桌面小组件或有未完结任务）：
+        //     唤醒 WorkManager.getInstance(this)，确保覆盖安装/强杀后 ForceStopRunnable 照常重调度周期任务。
+        step("WorkManager.deferred", () -> {
+            final boolean needLegacyCleanup = !getMMKV().decodeBool(LEGACY_WIDGET_WORK_CLEARED_KEY, false);
+            new Thread(() -> {
+                try {
+                    boolean hasWorkDb = getDatabasePath("androidx.work.workdb").exists();
+                    if (needLegacyCleanup) {
+                        if (hasWorkDb) {
+                            androidx.work.WorkManager wm = androidx.work.WorkManager.getInstance(this);
+                            wm.cancelUniqueWork("illust_grid_widget_work");
+                            wm.cancelUniqueWork("illust_grid_widget_work_once");
+                        }
+                        getMMKV().encode(LEGACY_WIDGET_WORK_CLEARED_KEY, true);
+                    } else if (hasWorkDb) {
+                        androidx.work.WorkManager.getInstance(this);
+                    }
+                } catch (Throwable t) {
+                    Timber.w(t, "Failed to run deferred WorkManager maintenance");
+                }
+            }, "shaft-wm-deferred").start();
+        });
 
         // 动图 RIFE 补帧的中间帧目录(cache/rife_work_*)残留清扫。正常路径由播放引擎的
         // finally 兜底删除，但补帧是分钟级满载 GPU，正是最容易被系统杀后台的窗口，被杀就
@@ -998,8 +1046,10 @@ public class Shaft extends Application implements ServicesProvider {
         // 必须先于 super：super 会分发给 Glide / Sketch 的 trim，先把页面上的位图还回去，它们才清得掉。
         bitmapReleaser.onTrimMemory(level);
         super.onTrimMemory(level);
-        // [DEBUG-568] 内存压力回调时间线
-        Timber.tag("DEBUG-568").w("onTrimMemory %s | %s", trimLevelName(level), memorySnapshot());
+        // [DEBUG-568] 内存压力回调时间线（无 Timber tree 时跳过 ActivityManager Binder IPC）
+        if (Timber.treeCount() > 0) {
+            Timber.tag("DEBUG-568").w("onTrimMemory %s | %s", trimLevelName(level), memorySnapshot());
+        }
         // 字段在 onCreate 里构造；onCreate 中途抛异常时系统仍可能回调这里，判空兜底。
         if (level >= TRIM_MEMORY_BACKGROUND) {
             if (fanboxWebBridge != null) fanboxWebBridge.release();
@@ -1011,7 +1061,9 @@ public class Shaft extends Application implements ServicesProvider {
     public void onLowMemory() {
         super.onLowMemory();
         // [DEBUG-568]
-        Timber.tag("DEBUG-568").w("onLowMemory | %s", memorySnapshot());
+        if (Timber.treeCount() > 0) {
+            Timber.tag("DEBUG-568").w("onLowMemory | %s", memorySnapshot());
+        }
     }
 
     /**
@@ -1307,7 +1359,8 @@ public class Shaft extends Application implements ServicesProvider {
                 settings.isHapticGesturesEnable(),
                 settings.isHapticContentSettledEnable(),
                 settings.isHapticOutcomesEnable(),
-                settings.isScrollEdgeHapticEnable()
+                settings.isScrollEdgeHapticEnable(),
+                settings.isLikeHapticEnable()
         );
     }
 }

@@ -46,12 +46,22 @@ internal data class CorpusTopicCursor(
     val hasMore: Boolean get() = lanes.any { !it.isExhausted }
 
     companion object {
-        fun initial(tags: List<String>, seenIds: Set<Long> = emptySet()): CorpusTopicCursor =
-            CorpusTopicCursor(
+        fun initial(
+            tags: List<String>,
+            seenIds: Set<Long> = emptySet(),
+            startLaneIndex: Int = 0,
+        ): CorpusTopicCursor {
+            val normalizedStart = if (tags.isEmpty()) {
+                0
+            } else {
+                ((startLaneIndex % tags.size) + tags.size) % tags.size
+            }
+            return CorpusTopicCursor(
                 lanes = tags.map { CorpusTagLane(it) },
-                nextLaneIndex = 0,
+                nextLaneIndex = normalizedStart,
                 seenIds = seenIds,
             )
+        }
     }
 }
 

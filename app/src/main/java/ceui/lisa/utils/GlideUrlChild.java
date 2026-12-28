@@ -18,6 +18,14 @@ public class GlideUrlChild extends GlideUrl {
      */
     private static volatile CachedHeaders sCachedHeaders;
 
+    /**
+     * 单例 {@link Headers}：所有默认 Pixiv 图片请求共用同一实例，保证同 URL 构造出的
+     * {@link GlideUrlChild} 在 {@link GlideUrl#equals}/{@link GlideUrl#hashCode} 下严格相等，
+     * 从而恢复 Glide 的内存缓存（LruResourceCache）、活跃资源（ActiveResources）与在途请求合并。
+     * 实际发网取 header 时按秒懒算最新 {@code x-client-time}/{@code x-client-hash}，避免头部过期。
+     */
+    private static final Headers STABLE_PIXIV_HEADERS = GlideUrlChild::currentHeaders;
+
     // 调试关联 ID 随模型传给请求，不参与 Glide 的缓存键。
     private String imageTraceId;
 
@@ -30,7 +38,7 @@ public class GlideUrlChild extends GlideUrl {
     }
 
     public GlideUrlChild(String url) {
-        this(url, formatHeader());
+        this(url, STABLE_PIXIV_HEADERS);
     }
 
     public GlideUrlChild(String url, Headers headers) {
@@ -43,7 +51,7 @@ public class GlideUrlChild extends GlideUrl {
         super(ImageHostManager.INSTANCE.rewrite(url), headers);
     }
 
-    private static Headers formatHeader() {
+    private static Map<String, String> currentHeaders() {
         long epochSecond = System.currentTimeMillis() / 1000L;
         CachedHeaders cached = sCachedHeaders;
         if (cached == null || cached.epochSecond != epochSecond) {
@@ -56,10 +64,7 @@ public class GlideUrlChild extends GlideUrl {
             cached = new CachedHeaders(epochSecond, Collections.unmodifiableMap(hashMap));
             sCachedHeaders = cached;
         }
-        Map<String, String> headers = cached.headers;
-        // 每个 GlideUrl 仍拿一个新的 Headers 实例：GlideUrl.equals 会比较 headers，
-        // 共享实例会让同一秒内同一 url 的两次请求被 Glide 判为等价而复用旧请求，丢掉新请求的回调。
-        return () -> headers;
+        return cached.headers;
     }
 
     private static final class CachedHeaders {

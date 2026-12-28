@@ -114,6 +114,19 @@ class CorpusTopicMultiTagPagerTest {
     }
 
     @Test
+    fun `initial cursor rotates starting lane using startLaneIndex modulo tag count`() = runTest {
+        val cursor = CorpusTopicCursor.initial(listOf("T1", "T2", "T3", "T4", "T5"), startLaneIndex = 7)
+        assertEquals(2, cursor.nextLaneIndex)
+        val picked = mutableListOf<String>()
+        CorpusTopicMultiTagPager.loadNextBatch(cursor, r18 = 0, excludeAi = false) { req ->
+            val name = req.tag ?: req.keyword!!
+            synchronized(picked) { picked += name }
+            CorpusWorkPage(listOf(illust(name.drop(1).toLong())), limit = req.limit, next_cursor = "n1")
+        }
+        assertEquals(listOf("T3", "T4", "T5"), picked.sorted())
+    }
+
+    @Test
     fun `preserves failed lane for retry when sibling lanes succeed and throws only when all fail`() = runTest {
         val start = CorpusTopicCursor.initial(listOf("Good", "Flaky"))
         val partial = CorpusTopicMultiTagPager.loadNextBatch(start, r18 = 0, excludeAi = false) { req ->

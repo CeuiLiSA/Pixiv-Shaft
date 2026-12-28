@@ -80,6 +80,13 @@ public final class AiTagRules {
         BUILTIN_KEYS = Collections.unmodifiableSet(keys);
     }
 
+    /** 默认规则（未停用、无自定义）的零分配快路径快照。 */
+    private static final RuleSnapshot DEFAULT_SNAPSHOT =
+            new RuleSnapshot(Collections.emptySet(), Collections.emptySet(), BUILTIN_KEYS);
+
+    /** 最近一次解析出的 (disabled, userTags) 合并查找表，避免瀑布流每张卡每条标签线性扫描。 */
+    private static volatile RuleSnapshot sCachedSnapshot = DEFAULT_SNAPSHOT;
+
     private AiTagRules() {
     }
 
@@ -93,10 +100,32 @@ public final class AiTagRules {
      *
      * <p>用 {@link Locale#ROOT} 而不是默认 Locale：土耳其语等语言里 {@code "I".toLowerCase()}
      * 会变成无点的 {@code ı}，那会让「AI」这类标签在部分系统语言下突然匹配不上。
+     * 绝大多数 Pixiv 标签已无首尾空白且不含大写字母，快路径直接返回原串，零分配。
      */
     public static String normalize(String tag) {
         if (tag == null) {
             return "";
+        }
+        int len = tag.length();
+        if (len == 0) {
+            return "";
+        }
+        if (tag.charAt(0) > ' ' && tag.charAt(len - 1) > ' ') {
+            boolean alreadyNormalized = true;
+            for (int i = 0; i < len; i++) {
+                char c = tag.charAt(i);
+                if ((c >= 'A' && c <= 'Z')
+                        || (c >= 0x80 && (Character.isUpperCase(c)
+                        || Character.isTitleCase(c)
+                        || Character.isSurrogate(c)
+                        || c == '\u0130'))) {
+                    alreadyNormalized = false;
+                    break;
+                }
+            }
+            if (alreadyNormalized) {
+                return tag;
+            }
         }
         return tag.trim().toLowerCase(Locale.ROOT);
     }
@@ -117,10 +146,7 @@ public final class AiTagRules {
         if (key.isEmpty()) {
             return false;
         }
-        if (BUILTIN_KEYS.contains(key)) {
-            return !containsNormalized(disabled, key);
-        }
-        return containsNormalized(userTags, key) && !containsNormalized(disabled, key);
+        return resolveSnapshot(disabled, userTags).activeKeys.contains(key);
     }
 
     /** 一组标签里只要有一条命中就算 AI 作品；空列表 / null 一律不算。 */
@@ -128,12 +154,112 @@ public final class AiTagRules {
         if (tagNames == null || tagNames.isEmpty()) {
             return false;
         }
-        for (String name : tagNames) {
-            if (isAiTag(name, disabled, userTags)) {
+        Set<String> activeKeys = resolveSnapshot(disabled, userTags).activeKeys;
+        if (activeKeys.isEmpty()) {
+            return false;
+        }
+        for (int i = 0, n = tagNames.size(); i < n; i++) {
+            String key = normalize(tagNames.get(i));
+            if (!key.isEmpty() && activeKeys.contains(key)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * 直接遍历 {@link ceui.loxia.Tag} 列表判断 AI 标签，避免调用方每张卡先分配一次 {@code getTagNames()} 列表。
+     */
+    public static boolean hasAiTagInTags(
+            List<ceui.loxia.Tag> tags, Set<String> disabled, Set<String> userTags) {
+        if (tags == null || tags.isEmpty()) {
+            return false;
+        }
+        Set<String> activeKeys = resolveSnapshot(disabled, userTags).activeKeys;
+        if (activeKeys.isEmpty()) {
+            return false;
+        }
+        for (int i = 0, n = tags.size(); i < n; i++) {
+            ceui.loxia.Tag tag = tags.get(i);
+            if (tag == null) {
+                continue;
+            }
+            String key = normalize(tag.getName());
+            if (!key.isEmpty() && activeKeys.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static RuleSnapshot resolveSnapshot(Set<String> disabled, Set<String> userTags) {
+        boolean disabledEmpty = disabled == null || disabled.isEmpty();
+        boolean userEmpty = userTags == null || userTags.isEmpty();
+        if (disabledEmpty && userEmpty) {
+            return DEFAULT_SNAPSHOT;
+        }
+        RuleSnapshot cached = sCachedSnapshot;
+        if (cached.matches(disabled, userTags)) {
+            return cached;
+        }
+        Set<String> disabledCopy = disabledEmpty
+                ? Collections.emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(disabled));
+        Set<String> userCopy = userEmpty
+                ? Collections.emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(userTags));
+        Set<String> disabledNormalized = disabledCopy.isEmpty()
+                ? Collections.emptySet()
+                : normalizeAll(disabledCopy);
+        Set<String> active = new HashSet<>(BUILTIN_KEYS.size() + userCopy.size());
+        for (String key : BUILTIN_KEYS) {
+            if (!disabledNormalized.contains(key)) {
+                active.add(key);
+            }
+        }
+        for (String tag : userCopy) {
+            String key = normalize(tag);
+            if (!key.isEmpty() && !disabledNormalized.contains(key)) {
+                active.add(key);
+            }
+        }
+        RuleSnapshot next = new RuleSnapshot(disabledCopy, userCopy, Collections.unmodifiableSet(active));
+        sCachedSnapshot = next;
+        return next;
+    }
+
+    private static Set<String> normalizeAll(Set<String> tags) {
+        Set<String> out = new HashSet<>(tags.size());
+        for (String tag : tags) {
+            String key = normalize(tag);
+            if (!key.isEmpty()) {
+                out.add(key);
+            }
+        }
+        return out;
+    }
+
+    private static final class RuleSnapshot {
+        final Set<String> disabled;
+        final Set<String> userTags;
+        final Set<String> activeKeys;
+
+        RuleSnapshot(Set<String> disabled, Set<String> userTags, Set<String> activeKeys) {
+            this.disabled = disabled;
+            this.userTags = userTags;
+            this.activeKeys = activeKeys;
+        }
+
+        boolean matches(Set<String> otherDisabled, Set<String> otherUserTags) {
+            return setEquals(disabled, otherDisabled) && setEquals(userTags, otherUserTags);
+        }
+
+        private static boolean setEquals(Set<String> cached, Set<String> other) {
+            if (other == null || other.isEmpty()) {
+                return cached.isEmpty();
+            }
+            return cached.size() == other.size() && cached.equals(other);
+        }
     }
 
     /**

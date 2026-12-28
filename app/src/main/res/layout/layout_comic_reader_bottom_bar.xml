@@ -4,97 +4,125 @@
     android:id="@+id/comic_bottom_bar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:background="#CC000000"
-    android:paddingHorizontal="12dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp">
+    android:orientation="vertical">
+
+    <!-- 当前可见页有译图时露出:勾上显示并保存译图,取消则切回原图。随底栏 chrome 一同显隐。 -->
+    <com.google.android.material.checkbox.MaterialCheckBox
+        android:id="@+id/comic_show_translated"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_page_count_overlay"
+        android:checked="true"
+        android:minHeight="36dp"
+        android:paddingStart="0dp"
+        android:paddingEnd="12dp"
+        android:shadowColor="@android:color/black"
+        android:shadowRadius="3"
+        android:text="@string/image_detail_show_translated"
+        android:textColor="@android:color/white"
+        android:visibility="gone"
+        app:buttonTint="@android:color/white" />
 
     <LinearLayout
+        android:id="@+id/comic_bottom_bar_panel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:background="#CC000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
 
-        <TextView
-            android:id="@+id/comic_progress_label"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:minWidth="44dp"
-            android:gravity="center" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <SeekBar
-            android:id="@+id/comic_seekbar"
-            android:layout_width="0dp"
+            <TextView
+                android:id="@+id/comic_progress_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minWidth="44dp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/comic_seekbar"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/comic_total_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minWidth="44dp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingTop="2dp">
 
-        <TextView
-            android:id="@+id/comic_total_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:minWidth="44dp"
-            android:gravity="center" />
-    </LinearLayout>
+            <ImageView
+                android:id="@+id/comic_btn_series_list"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/series_sheet_title"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_reader_series"
+                app:tint="#FFFFFF" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:paddingTop="2dp">
+            <ImageView
+                android:id="@+id/comic_btn_pages"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/comic_reader_pages"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_reader_chapters"
+                app:tint="#FFFFFF" />
 
-        <ImageView
-            android:id="@+id/comic_btn_series_list"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:padding="10dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_reader_series"
-            app:tint="#FFFFFF"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/series_sheet_title" />
+            <ImageView
+                android:id="@+id/comic_btn_settings"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/comic_reader_settings"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_reader_settings"
+                app:tint="#FFFFFF" />
 
-        <ImageView
-            android:id="@+id/comic_btn_pages"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:padding="10dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_reader_chapters"
-            app:tint="#FFFFFF"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/comic_reader_pages" />
+            <ImageView
+                android:id="@+id/comic_btn_theme"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/comic_reader_theme"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_reader_theme"
+                app:tint="#FFFFFF" />
 
-        <ImageView
-            android:id="@+id/comic_btn_settings"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:padding="10dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_reader_settings"
-            app:tint="#FFFFFF"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/comic_reader_settings" />
-
-        <ImageView
-            android:id="@+id/comic_btn_theme"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:padding="10dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_reader_theme"
-            app:tint="#FFFFFF"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/comic_reader_theme" />
-
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

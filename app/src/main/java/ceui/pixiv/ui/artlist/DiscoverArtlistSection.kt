@@ -804,6 +804,8 @@ internal class DiscoverArtlistCardView(
         get() = glide ?: Glide.with(this)
 
     private var targetWidthPx: Int = context.dp(282)
+
+    @Volatile
     private var boundCoverBindKey: String? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY
     private var lastSavedListId: Long = -1L
@@ -1346,11 +1348,16 @@ internal class DiscoverArtlistCardView(
                     dataSource: DataSource,
                     isFirstResource: Boolean,
                 ): Boolean {
-                    val accent = cachedAccent ?: extractCoverAccentColor(resource, palette.primary).also { extracted ->
-                        if (coverKey != null) accentCache?.put(coverKey, extracted)
-                    }
                     if (cachedAccent == null) {
-                        stageScrim.background = artlistCardScrimDrawable(accent)
+                        extractCoverAccentColorAsync(
+                            bitmap = resource,
+                            fallback = palette.primary,
+                            targetView = stageScrim,
+                            isStillValid = { boundCoverBindKey == bindKey },
+                        ) { extracted ->
+                            if (coverKey != null) accentCache?.put(coverKey, extracted)
+                            stageScrim.background = artlistCardScrimDrawable(extracted)
+                        }
                     }
                     pendingBackdropTask?.let(stageBackdrop::removeCallbacks)
                     val task = Runnable {

@@ -47,13 +47,21 @@ class RankTicketInterceptorTest {
             "https://pixshaft.com/v1/discover/single-works?scope=recent&r18=2&cursor=abc",
             "https://pixshaft.com/v1/discover/gallery-works",
             "https://pixshaft.com/v1/discover/gallery-works?tier=15p&r18=2&cursor=abc",
+            "https://pixshaft.com/v1/discover/ugoira-works?scope=recent",
+            "https://pixshaft.com/v1/discover/rising-works?window=90d",
+            "https://pixshaft.com/v1/discover/series-works?kind=novel",
+            "https://pixshaft.com/v1/discover/novel-works?length=long",
             "https://pixshaft.com/v1/corpus/tags?limit=200&min_works=30",
             "https://pixshaft.com/v1/corpus/works?tag=test",
             "https://pixshaft.com/v1/corpus/works?tag=test&cursor=abc",
+            "https://pixshaft.com/v1/corpus/works/batch",
             "https://pixshaft.com/v1/corpus/topic-authors?tag=test",
             "https://pixshaft.com/v1/corpus/topic-updates",
+            "https://pixshaft.com/v1/tags/related?tag=miku",
             "https://pixshaft.com/v1/artists/directory?tab=request",
             "https://pixshaft.com/v1/artists/search?q=mika",
+            "https://pixshaft.com/v1/artists/6662895",
+            "https://pixshaft.com/v1/artists/6662895?r18=2",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&offset=60",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&year=2020&month=2020-05",
             "http://36.138.103.18:30009/api/v1/discover/artists?sort=avg",
@@ -64,6 +72,9 @@ class RankTicketInterceptorTest {
         }
 
         val proUrls = listOf(
+            "https://pixshaft.com/v1/corpus/work?kind=illust&id=63120410",
+            "https://pixshaft.com/v1/tags/suggest?q=miku",
+            "https://pixshaft.com/v1/tags/translate",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&month=2026-11",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&month=2026-11&offset=30",
             "http://36.138.103.18:30009/api/v1/discover/most-bookmarked?type=illust&tag=%E3%81%86%E3%81%94%E3%82%A4%E3%83%A9",
@@ -80,6 +91,10 @@ class RankTicketInterceptorTest {
             "https://pixshaft.com/v1/entitlement/rank-ticket",
             "https://pixshaft.com/v1/config",
             "https://pixshaft.com/v1/artists/stats",
+            "https://pixshaft.com/v1/artists/0",
+            "https://pixshaft.com/v1/artists/abc",
+            "http://pixshaft.com/v1/corpus/work?kind=illust&id=1",
+            "http://pixshaft.com/v1/tags/suggest?q=miku",
             "http://pixshaft.com/v1/artists/directory",
             "http://pixshaft.com/v1/discover/tag-rank",
             "http://pixshaft.com/v1/discover/consistent-artists",
@@ -122,6 +137,16 @@ class RankTicketInterceptorTest {
         assertEquals(TemplateRoute.CONVERSION_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/conversion-works".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.SINGLE_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/single-works".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.GALLERY_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/gallery-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.UGOIRA_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/ugoira-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.RISING_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/rising-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.SERIES_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/series-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.NOVEL_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/discover/novel-works".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_SEARCH, RankTicketRoutes.routeFor("https://pixshaft.com/v1/tags/suggest?q=miku".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_SEARCH, RankTicketRoutes.routeFor("https://pixshaft.com/v1/tags/translate".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_SEARCH, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/work?kind=illust&id=1".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_TAG_DETAIL, RankTicketRoutes.routeFor("https://pixshaft.com/v1/tags/related?tag=miku".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works/batch".toHttpUrl(), v2Base))
+        assertEquals(TemplateRoute.ARTIST_HUB, RankTicketRoutes.routeFor("https://pixshaft.com/v1/artists/11".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_LIBRARY, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/tags".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_TAG_DETAIL, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works?tag=test".toHttpUrl(), v2Base))
         assertEquals(TemplateRoute.CORPUS_ARTIST_WORKS, RankTicketRoutes.routeFor("https://pixshaft.com/v1/corpus/works?artist=12345".toHttpUrl(), v2Base))

@@ -211,7 +211,7 @@ internal class CorpusExploreTabFragment :
                             hubModel.updateExploreQuery {
                                 it.copy(
                                     kind = CorpusWorkKind.ILLUST,
-                                    sort = CorpusWorkSort.POPULAR,
+                                    sort = CorpusWorkSort.ROAM,
                                     minBookmarks = 0,
                                     excludeAi = false,
                                 )
@@ -240,6 +240,10 @@ internal class CorpusExploreTabFragment :
 
     override fun onCorpusHeroCoverCandidate(url: String) {
         parentHub?.onCorpusHeroCoverCandidate(url)
+    }
+
+    override fun onCorpusHeroCoverCandidate(url: String, replace: Boolean) {
+        parentHub?.onCorpusHeroCoverCandidate(url, replace = replace)
     }
 
     override fun onResetCorpusFilters() {

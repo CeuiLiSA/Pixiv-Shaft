@@ -54,10 +54,10 @@ class FeedFirstPageCache<Resp : Any>(
      * 用 key 定位是哪个 feed / 哪个账号的槽位偏慢。
      */
     override suspend fun read(): CachedFirstPage<Resp>? {
-        // 冷启动预取命中：直接取走，不重读磁盘、不重解析（见 companion 的 prefetched）。
-        // 预取还没跑完就照旧自己读；占位已被摘掉，它晚到的结果不会再进槽。
+        // 冷启动预取命中：无论预取已完成还是正在解析，都直接复用这一次读取，
+        // 避免丢弃已经跑了一半的冷启预取、再起第二份并发 Room 查询 + Gson 解析争抢 CPU。
         val pending = prefetched.remove(key)
-        if (pending != null && pending.isCompleted) {
+        if (pending != null) {
             @Suppress("UNCHECKED_CAST")
             val warmed = pending.await() as CachedFirstPage<Resp>?
             if (warmed != null) return warmed

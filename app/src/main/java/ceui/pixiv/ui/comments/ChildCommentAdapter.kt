@@ -31,6 +31,8 @@ data class ChildCommentItem(
     val illustArthurId: Long,
     /** 已展开的译文(来自所属 [CommentFeedItem.translations]),null = 未翻译。 */
     val translation: String? = null,
+    /** 作者已关闭此作品的评论：隐藏回复胶囊（不隐藏自己的删除按钮）。 */
+    val repliesDisabled: Boolean = false,
 ) {
     val isArthurCommented: Boolean
         get() = illustArthurId == comment.user.id
@@ -118,7 +120,7 @@ class ChildCommentViewHolder(
             reply = binding.reply,
         )
 
-        binding.reply.isVisible = !readOnly && SessionManager.loggedInUid != comment.user.id
+        binding.reply.isVisible = !readOnly && !item.repliesDisabled && SessionManager.loggedInUid != comment.user.id
         binding.delete.isVisible = !readOnly && SessionManager.loggedInUid == comment.user.id
 
         if (!readOnly) {

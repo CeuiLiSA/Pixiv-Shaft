@@ -11,6 +11,7 @@ import ceui.lisa.utils.Settings
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.services.ServicesProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.utils.NetworkStateManager
@@ -22,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -366,11 +368,97 @@ class BookmarkMirrorReconciliationTest {
         }
     }
 
-    /** 等到这一轮增量维护收尾（onRunFinished 会把 lastSyncedAt 推到新值）。 */
-    private fun awaitMaintain(previousSyncedAt: Long) {
+    /** #1487：旧版本把越过 offset 上限的游标落了盘，之后每次续传都 400，永远停在「补齐中」。 */
+    @Test
+    fun `backfill parked past the following offset cap completes instead of retrying forever`() {
+        val dao = db.bookmarkMirrorDao()
+        val now = System.currentTimeMillis()
+        insertFollowing(1L, 0L, generation = 1)
+        insertFollowing(2L, -1L, generation = 1)
+        dao.upsertState(
+            syncedState(followingShelf, now).copy(
+                phase = MirrorPhase.BACKFILLING,
+                nextUrl = beyondCapUrl,
+                firstCompletedAt = 0L,
+                consecutiveFailures = 9,
+            ),
+        )
+
+        runFollowingEngineUntilSynced(now)
+
+        val state = dao.findState(followingShelf.key)!!
+        assertEquals(MirrorPhase.SYNCED, state.phase)
+        assertTrue("筛选以 firstCompletedAt 为准，必须落上", state.isFirstSyncDone)
+        assertNull(state.nextUrl)
+        assertEquals(2, dao.countOf(followingShelf.key))
+    }
+
+    @Test
+    fun `truncated sweep only prunes rows inside the range it could reach`() {
+        val dao = db.bookmarkMirrorDao()
+        val now = System.currentTimeMillis()
+        // 本轮（代号 2）见到 1、2、4；3 夹在中间却没出现 = 已取关；5 比最旧的一条还旧 = 翻不到
+        insertFollowing(1L, 0L, generation = 2)
+        insertFollowing(2L, -1L, generation = 2)
+        insertFollowing(3L, -2L, generation = 1)
+        insertFollowing(4L, -3L, generation = 2)
+        insertFollowing(5L, -4L, generation = 1)
+        dao.upsertState(
+            syncedState(followingShelf, now).copy(
+                phase = MirrorPhase.RESWEEPING,
+                nextUrl = beyondCapUrl,
+                generation = 2,
+            ),
+        )
+
+        runFollowingEngineUntilSynced(now)
+
+        assertEquals(MirrorPhase.SYNCED, dao.findState(followingShelf.key)!!.phase)
+        assertNull("翻到过的区间里缺席的 3 应清掉", dao.findRow(followingShelf.key, 3L))
+        assertNotNull("上限之外的 5 仍在关注，不得误删", dao.findRow(followingShelf.key, 5L))
+        assertEquals(4, dao.countOf(followingShelf.key))
+    }
+
+    private val followingShelf = BookmarkShelf(uid, MirrorContentType.USER, MirrorRestrict.PUBLIC)
+    private val beyondCapUrl =
+        "https://app-api.pixiv.net/v1/user/following?user_id=$uid&restrict=public&offset=5025"
+
+    private fun insertFollowing(id: Long, seq: Long, generation: Int) {
+        val preview = UserPreview(user = User(id = id, name = "u$id"))
+        val now = System.currentTimeMillis()
+        val row = BookmarkMirrorMapper.fromUserPreview(followingShelf, preview, seq, generation, now)
+        db.bookmarkMirrorDao().writePage(listOf(row.row), row.tags)
+    }
+
+    /** 跑真引擎 + 真 [FollowingUserFetcher]：越界游标在发请求之前就收尾，测试不碰网络。 */
+    private fun runFollowingEngineUntilSynced(previousSyncedAt: Long) {
+        val network = NetworkStateManager(app)
+        (network.networkState as MutableLiveData).value = NetworkStateManager.NetworkType.WIFI
+        val services = Proxy.newProxyInstance(
+            ServicesProvider::class.java.classLoader,
+            arrayOf(ServicesProvider::class.java),
+        ) { _, method, _ ->
+            check(method.name == "getNetworkStateManager")
+            network
+        } as ServicesProvider
+        val context = object : ContextWrapper(app), ServicesProvider by services {
+            override fun getApplicationContext(): Context = this
+        }
+        val mirror = BookmarkMirrorService(context) { FollowingUserFetcher(it) }
+        try {
+            mirror.start()
+            awaitMaintain(previousSyncedAt, followingShelf)
+        } finally {
+            ReflectionHelpers.getField<CoroutineScope>(mirror, "scope").cancel()
+            network.unregisterNetworkCallback()
+        }
+    }
+
+    /** 等到这一轮收尾（onRunFinished 会把 lastSyncedAt 推到新值）。 */
+    private fun awaitMaintain(previousSyncedAt: Long, shelf: BookmarkShelf = illustShelf) {
         val dao = db.bookmarkMirrorDao()
         val deadline = System.currentTimeMillis() + 20_000L
-        while (dao.findState(illustShelf.key)?.lastSyncedAt == previousSyncedAt &&
+        while (dao.findState(shelf.key)?.lastSyncedAt == previousSyncedAt &&
             System.currentTimeMillis() < deadline
         ) {
             Thread.sleep(50)

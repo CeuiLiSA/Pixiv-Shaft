@@ -442,6 +442,26 @@ object ObjectPool {
         } ?: entry.stateFlow.value as? Illust
     }
 
+    /** 只回写已有插画的评论开关（来自 /v3/illust/comments），保留其余字段与 viewer 态。 */
+    internal fun updateIllustCommentAccessControl(illustId: Long, commentAccessControl: Int) {
+        val entry = synchronized(lock) { store[ObjectKey(illustId, ObjectSpec.Illust)] } ?: return
+        entry.update(isMainThread()) { value ->
+            val current = value as? Illust ?: return@update null
+            if (current.comment_access_control == commentAccessControl) return@update null
+            current.copy(comment_access_control = commentAccessControl)
+        }
+    }
+
+    /** 只回写已有小说的评论开关（来自 /v3/novel/comments），保留其余字段与 viewer 态。 */
+    internal fun updateNovelCommentAccessControl(novelId: Long, commentAccessControl: Int) {
+        val entry = synchronized(lock) { store[ObjectKey(novelId, ObjectSpec.KNovel)] } ?: return
+        entry.update(isMainThread()) { value ->
+            val current = value as? Novel ?: return@update null
+            if (current.comment_access_control == commentAccessControl) return@update null
+            current.copy(comment_access_control = commentAccessControl)
+        }
+    }
+
     private fun <ObjectT : ModelObject> updateObjectPool(
         obj: ObjectT,
         isFullVersion: Boolean,
@@ -675,34 +695,171 @@ object ObjectPool {
         userEntry.publish(currentUser.copy(is_followed = followed), isMain)
     }
 
-    private val gson: Gson = Gson()
+    private val fallbackGson: Gson by lazy(LazyThreadSafetyMode.PUBLICATION) { Gson() }
 
     /**
      * 列表接口返回的是「精简版」对象，往往缺少 detail 接口才有的字段（典型：caption）。
      * 池里已存在更完整的旧值时，新值只用来「补充」自己实际带值的字段，绝不让空/缺失的字段
      * 覆盖旧值的非空字段。这样后到的精简列表更新（如作者其他作品、用户作品列表）不会把
      * 已经展示出来的简介等抹掉。isFullVersion=true 的 detail 更新仍走整体覆盖。
+     *
+     * 所有已知 [ModelObject] 子类走强类型零反射合并（消除列表刷新/翻页时几十次
+     * `gson.toJsonTree`/`fromJson` 带来的主线程卡顿与临时对象抖动），仅未知类型回退 Gson。
      */
-    private fun <T : Any> mergeKeepingExisting(clazz: Class<T>, old: Any, fresh: T): Any =
+    internal fun <T : Any> mergeKeepingExisting(clazz: Class<T>, old: Any, fresh: T): Any =
+        when {
+            old is Illust && fresh is Illust -> mergeIllust(old, fresh)
+            old is User && fresh is User -> mergeUser(old, fresh)
+            old is Novel && fresh is Novel -> mergeNovel(old, fresh)
+            old is Article && fresh is Article -> mergeArticle(old, fresh)
+            old is UserResponse && fresh is UserResponse -> mergeUserResponse(old, fresh)
+            old is PlazaPostCacheEntry && fresh is PlazaPostCacheEntry -> mergePlazaPostCacheEntry(old, fresh)
+            else -> mergeViaGsonFallback(clazz, old, fresh)
+        }
+
+    private fun mergeString(old: String?, fresh: String?): String? =
+        if (!fresh.isNullOrEmpty()) fresh else old ?: fresh
+
+    private fun <E> mergeList(old: List<E>?, fresh: List<E>?): List<E>? =
+        if (!fresh.isNullOrEmpty()) fresh else old ?: fresh
+
+    private fun mergeIllust(old: Illust, fresh: Illust): Illust {
+        val mergedCaption = mergeString(old.caption, fresh.caption)
+        return Illust(
+            caption = mergedCaption,
+            create_date = mergeString(old.create_date, fresh.create_date),
+            height = fresh.height,
+            id = fresh.id,
+            image_urls = fresh.image_urls ?: old.image_urls,
+            is_bookmarked = fresh.is_bookmarked ?: old.is_bookmarked,
+            illust_ai_type = fresh.illust_ai_type,
+            is_muted = fresh.is_muted ?: old.is_muted,
+            meta_pages = mergeList(old.meta_pages, fresh.meta_pages),
+            meta_single_page = fresh.meta_single_page ?: old.meta_single_page,
+            page_count = fresh.page_count,
+            restrict = fresh.restrict ?: old.restrict,
+            restriction_attributes = mergeList(old.restriction_attributes, fresh.restriction_attributes),
+            sanity_level = fresh.sanity_level ?: old.sanity_level,
+            series = fresh.series ?: old.series,
+            tags = mergeList(old.tags, fresh.tags),
+            title = mergeString(old.title, fresh.title),
+            tools = mergeList(old.tools, fresh.tools),
+            total_bookmarks = fresh.total_bookmarks ?: old.total_bookmarks,
+            total_view = fresh.total_view ?: old.total_view,
+            type = mergeString(old.type, fresh.type),
+            user = fresh.user ?: old.user,
+            visible = fresh.visible ?: old.visible,
+            width = fresh.width,
+            x_restrict = fresh.x_restrict ?: old.x_restrict,
+            comment_access_control = fresh.comment_access_control ?: old.comment_access_control,
+            isRelated = fresh.isRelated,
+            trendingScore = fresh.trendingScore,
+            isWebCaptionEmpty = fresh.isWebCaptionEmpty || (old.isWebCaptionEmpty && mergedCaption.isNullOrEmpty()),
+        )
+    }
+
+    private fun mergeUser(old: User, fresh: User): User = User(
+        account = mergeString(old.account, fresh.account),
+        id = fresh.id,
+        user_id = fresh.user_id,
+        is_followed = fresh.is_followed ?: old.is_followed,
+        name = mergeString(old.name, fresh.name),
+        pixiv_id = mergeString(old.pixiv_id, fresh.pixiv_id),
+        profile_image_urls = fresh.profile_image_urls ?: old.profile_image_urls,
+        is_mail_authorized = fresh.is_mail_authorized ?: old.is_mail_authorized,
+        is_premium = fresh.is_premium ?: old.is_premium,
+        mail_address = mergeString(old.mail_address, fresh.mail_address),
+        gender = fresh.gender,
+        require_policy_agreement = fresh.require_policy_agreement ?: old.require_policy_agreement,
+        x_restrict = fresh.x_restrict ?: old.x_restrict,
+        comment = mergeString(old.comment, fresh.comment),
+        is_access_blocking_user = fresh.is_access_blocking_user ?: old.is_access_blocking_user,
+        is_accept_request = fresh.is_accept_request ?: old.is_accept_request,
+        password = mergeString(old.password, fresh.password),
+        is_login = fresh.is_login,
+        lastTokenTime = fresh.lastTokenTime,
+    )
+
+    private fun mergeNovel(old: Novel, fresh: Novel): Novel = Novel(
+        caption = mergeString(old.caption, fresh.caption),
+        create_date = mergeString(old.create_date, fresh.create_date),
+        id = fresh.id,
+        image_urls = fresh.image_urls ?: old.image_urls,
+        is_bookmarked = fresh.is_bookmarked ?: old.is_bookmarked,
+        is_muted = fresh.is_muted ?: old.is_muted,
+        is_mypixiv_only = fresh.is_mypixiv_only ?: old.is_mypixiv_only,
+        is_original = fresh.is_original ?: old.is_original,
+        is_x_restricted = fresh.is_x_restricted ?: old.is_x_restricted,
+        page_count = fresh.page_count ?: old.page_count,
+        restrict = fresh.restrict ?: old.restrict,
+        series = fresh.series ?: old.series,
+        tags = mergeList(old.tags, fresh.tags),
+        text_length = fresh.text_length ?: old.text_length,
+        title = mergeString(old.title, fresh.title),
+        total_bookmarks = fresh.total_bookmarks ?: old.total_bookmarks,
+        total_comments = fresh.total_comments ?: old.total_comments,
+        total_view = fresh.total_view ?: old.total_view,
+        user = fresh.user ?: old.user,
+        visible = fresh.visible ?: old.visible,
+        x_restrict = fresh.x_restrict ?: old.x_restrict,
+        novel_ai_type = fresh.novel_ai_type,
+        comment_access_control = fresh.comment_access_control ?: old.comment_access_control,
+        coverUrl = mergeString(old.coverUrl, fresh.coverUrl),
+        viewable = fresh.viewable,
+        contentOrder = mergeString(old.contentOrder, fresh.contentOrder),
+        isLocalSaved = fresh.isLocalSaved,
+        is_concluded = fresh.is_concluded,
+        content_count = fresh.content_count,
+        total_character_count = fresh.total_character_count,
+        display_text = mergeString(old.display_text, fresh.display_text),
+        trendingScore = fresh.trendingScore,
+    )
+
+    private fun mergeArticle(old: Article, fresh: Article): Article = Article(
+        id = fresh.id,
+        title = mergeString(old.title, fresh.title),
+        pure_title = mergeString(old.pure_title, fresh.pure_title),
+        thumbnail = mergeString(old.thumbnail, fresh.thumbnail),
+        article_url = mergeString(old.article_url, fresh.article_url),
+        publish_date = mergeString(old.publish_date, fresh.publish_date),
+        category = mergeString(old.category, fresh.category),
+        subcategory_label = mergeString(old.subcategory_label, fresh.subcategory_label),
+    )
+
+    private fun mergeUserResponse(old: UserResponse, fresh: UserResponse): UserResponse = UserResponse(
+        profile = fresh.profile ?: old.profile,
+        profile_publicity = fresh.profile_publicity ?: old.profile_publicity,
+        user = fresh.user ?: old.user,
+        workspace = fresh.workspace ?: old.workspace,
+        disabled_links = mergeList(old.disabled_links, fresh.disabled_links),
+    )
+
+    private fun mergePlazaPostCacheEntry(
+        old: PlazaPostCacheEntry,
+        fresh: PlazaPostCacheEntry,
+    ): PlazaPostCacheEntry = PlazaPostCacheEntry(
+        id = fresh.id,
+        viewerUid = fresh.viewerUid,
+        post = fresh.post ?: old.post,
+        cachedAt = fresh.cachedAt,
+        revision = fresh.revision,
+    )
+
+    private fun <T : Any> mergeViaGsonFallback(clazz: Class<T>, old: Any, fresh: T): Any =
         try {
-            val oldJson = gson.toJsonTree(old).asJsonObject
-            val freshJson = gson.toJsonTree(fresh).asJsonObject
+            val oldJson = fallbackGson.toJsonTree(old).asJsonObject
+            val freshJson = fallbackGson.toJsonTree(fresh).asJsonObject
             for ((key, oldValue) in oldJson.entrySet()) {
                 if (oldValue == null || oldValue.isJsonNull) continue
                 val freshValue = freshJson.get(key)
                 val freshIsBlank = freshValue == null || freshValue.isJsonNull ||
-                        (freshValue.isJsonPrimitive && freshValue.asJsonPrimitive.isString && freshValue.asString.isEmpty()) ||
-                        (freshValue.isJsonArray && freshValue.asJsonArray.size() == 0)
+                    (freshValue.isJsonPrimitive && freshValue.asJsonPrimitive.isString && freshValue.asString.isEmpty()) ||
+                    (freshValue.isJsonArray && freshValue.asJsonArray.size() == 0)
                 if (freshIsBlank) {
                     freshJson.add(key, oldValue)
                 }
             }
-            val merged = gson.fromJson(freshJson, clazz) ?: fresh
-            if (merged is Illust && old is Illust && old.isWebCaptionEmpty && merged.caption.isNullOrEmpty()) {
-                merged.copy(isWebCaptionEmpty = true)
-            } else {
-                merged
-            }
+            fallbackGson.fromJson(freshJson, clazz) ?: fresh
         } catch (ex: Exception) {
             fresh
         }

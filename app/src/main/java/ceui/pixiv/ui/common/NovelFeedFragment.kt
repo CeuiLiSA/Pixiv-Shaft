@@ -53,9 +53,9 @@ import ceui.pixiv.ui.novel.reader.export.NovelExportManager
 import ceui.pixiv.ui.novel.reader.ui.ExportFormatCallback
 import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.ui.recommend.bindTrendingScore
-import ceui.pixiv.utils.playLikePressHaptic
-import ceui.pixiv.utils.playUnlikeHaptic
+import ceui.pixiv.utils.applyHardwareCenterCropThumbnail
 import ceui.pixiv.utils.pinHostGlide
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
 import com.bumptech.glide.Glide
@@ -359,6 +359,7 @@ abstract class NovelFeedFragment(
             novelGlide.clear(cell.binding.cover)
             cell.binding.cover.tag = null
             novelGlide.clear(cell.binding.userHead)
+            cell.binding.userHead.tag = null
         },
         // detach 停了逐帧模拟，就必须有对称的 attach 把它开回来：RecyclerView 的 mCachedViews
         // 里的 holder 是「只 detach、不重新 onBind」的，滚出去一点点再滚回来不会走绑定，
@@ -542,7 +543,20 @@ abstract class NovelFeedFragment(
         b.novelTag.setTags(tags)
         b.novelTag.isVisible = tags.isNotEmpty()
 
-        novel.user?.let { novelGlide.load(GlideUtil.getHead(it)).into(b.userHead) }
+        val headUrl = novel.user?.let { GlideUtil.getHead(it) }
+        val headKey = headUrl?.cacheKey
+        if (b.userHead.tag != headKey) {
+            b.userHead.tag = headKey
+            if (headUrl == null) {
+                novelGlide.clear(b.userHead)
+            } else {
+                val headSize = 22.ppppx
+                novelGlide.load(headUrl)
+                    .override(headSize, headSize)
+                    .applyHardwareCenterCropThumbnail(true)
+                    .into(b.userHead)
+            }
+        }
 
         renderNovelFollowedBadge(b, novel.user, spoilered = false)
         bindNovelReadingProgress(b, novel, spoilered = false)
@@ -685,6 +699,8 @@ abstract class NovelFeedFragment(
             request = request.apply(
                 bitmapTransform(CpuBlurTransformation(NOVEL_SPOILER_BLUR_RADIUS, NOVEL_SPOILER_BLUR_SAMPLING))
             )
+        } else {
+            request = request.applyHardwareCenterCropThumbnail(true)
         }
         request
             .placeholder(R.color.v3_surface_2)
@@ -853,11 +869,7 @@ abstract class NovelFeedFragment(
         // 乐观：当帧翻心（异步 updateItems 至少要等 ListAdapter diff 落地一两帧）
         renderNovelLike(cell.binding.like, target)
         // 收藏和取消收藏的触感都受设置开关控制。
-        if (target) {
-            playLikePressHaptic(cell.binding.like)
-        } else {
-            playUnlikeHaptic(cell.binding.like)
-        }
+        playToggleHaptic(cell.binding.like, target)
         applyNovelBookmark(novelId, target)
         // 跨列表同步的 LIKED_NOVEL 广播由 PixivActions 内部发（与插画那支同一套写法）——
         // 此处不再自己补一遍：这里补过之后，从阅读器 / V3 详情流收藏同一本小说时别处的列表

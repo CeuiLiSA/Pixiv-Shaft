@@ -51,6 +51,7 @@ data class Novel(
     var visible: Boolean? = null,
     var x_restrict: Int? = null,
     var novel_ai_type: Int = 0,
+    var comment_access_control: Int? = null,
     // Legacy/client fields retained under their original Gson keys.
     var coverUrl: String? = null,
     var viewable: Boolean = false,
@@ -77,6 +78,9 @@ data class Novel(
     }
 
     fun isCreatedByAI(): Boolean = novel_ai_type == IllustAIType.CreatedByAI
+
+    /** `comment_access_control == 1` 表示作者已关闭评论（0=允许，null=列表接口未返回）。 */
+    val isCommentsDisabled: Boolean get() = comment_access_control == 1
 
     val tagNames: List<String> get() = tags?.mapNotNull { it.name } ?: emptyList()
 

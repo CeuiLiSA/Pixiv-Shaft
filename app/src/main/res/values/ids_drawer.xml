@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 侧边栏编辑态的读屏自定义动作（DrawerRowView / DrawerTileView）：拖动手势的等价操作 -->
+    <item type="id" name="drawer_a11y_move_up"/>
+    <item type="id" name="drawer_a11y_move_down"/>
+</resources>

@@ -294,6 +294,10 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
             return WitLiquidGlassBudget.PatchPlan(0L, 1f)
         }
         if (style == Style.HARD) {
+            val activeAnchor = if (visualAnchorHeightPx >= 0) visualAnchorHeightPx else anchorHeightPx
+            if (activeAnchor <= 0) {
+                return WitLiquidGlassBudget.PatchPlan(0L, 1f)
+            }
             val hardPlan = WitScrollEdgeCurve.planHardPass(
                 width = width,
                 height = height,

@@ -692,6 +692,13 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
             Local.setSettings(Shaft.sSettings);
         });
 
+        // 隐藏首页底栏文字，仅显示图标（#1491）。回首页 onResume 即生效，不用重启
+        baseBind.bottomBarHideLabels.setChecked(Shaft.sSettings.isBottomBarHideLabels());
+        baseBind.bottomBarHideLabels.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Shaft.sSettings.setBottomBarHideLabels(isChecked);
+            Local.setSettings(Shaft.sSettings);
+        });
+
         // 顶栏跟随列表滚动收起：只作用于「推荐」tab 的紫色 Toolbar，同样回首页即生效
         baseBind.topBarScrollHide.setChecked(Shaft.sSettings.isTopBarHideOnScroll());
         baseBind.topBarScrollHide.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -704,6 +711,13 @@ public class FragmentSettingsAppearance extends SettingsPageFragment<FragmentSet
         baseBind.useAccountAvatarAsDrawerIcon.setOnCheckedChangeListener((buttonView, isChecked) -> {
             Shaft.sSettings.setUseAccountAvatarAsDrawerIcon(isChecked);
             Local.setSettings(Shaft.sSettings);
+        });
+
+        // 自定义侧边栏（#1482）：与抽屉里长按 / 「自定义」进的是同一套编辑
+        baseBind.drawerCustomize.setOnClickListener(v -> {
+            Intent intent = new Intent(mContext, TemplateActivity.class);
+            intent.putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.DRAWER_CUSTOMIZE.key);
+            startActivity(intent);
         });
 
         // 负一屏手势打开侧边栏

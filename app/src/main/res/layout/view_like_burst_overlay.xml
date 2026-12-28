@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ceui.pixiv.widgets.LikeBurstView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/like_anim"
+    android:layout_width="72dp"
+    android:layout_height="72dp"
+    android:layout_gravity="bottom|end"
+    android:importantForAccessibility="no"
+    android:visibility="gone" />

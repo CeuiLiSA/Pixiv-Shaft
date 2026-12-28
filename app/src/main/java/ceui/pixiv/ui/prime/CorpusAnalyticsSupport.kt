@@ -75,6 +75,7 @@ internal fun CorpusWorkKind.toFilterValue(): Analytics.CorpusFilterValue = when 
 }
 
 internal fun CorpusWorkSort.toFilterValue(): Analytics.CorpusFilterValue = when (this) {
+    CorpusWorkSort.ROAM -> Analytics.CorpusFilterValue.ROAM
     CorpusWorkSort.POPULAR -> Analytics.CorpusFilterValue.POPULAR
     CorpusWorkSort.NEW -> Analytics.CorpusFilterValue.NEW
     CorpusWorkSort.SHELF -> Analytics.CorpusFilterValue.SHELF

@@ -619,16 +619,29 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ErrorCtrl.handleError(e)
-                // user/detail 拉不到时兜底常驻 3 tab(插画/收藏/资料),别让整页空白
-                buildAllTabs(
-                    hasIllust = true,
-                    hasManga = false,
-                    hasMangaSeries = false,
-                    hasNovel = false,
-                    hasNovelSeries = false,
-                    hasRequest = false,
-                )
+                // 仅当 Pixiv 官方明确返回 400/403/404 时，串行尝试 PixShaft 画师归档（含 workspace），
+                // 绝不与 Pixiv 并发，也不吞掉断网/限流错误。
+                val archived = if (ceui.pixiv.utils.CorpusArchiveFallback.isEligibleError(e)) {
+                    ceui.pixiv.utils.CorpusArchiveFallback.fetchArchivedArtistDetail(userId)
+                } else {
+                    null
+                }
+                if (archived != null) {
+                    ObjectPool.updateUser(archived.user)
+                    mUserViewModel.user.value = archived
+                    Common.showToast(getString(R.string.corpus_archive_artist_recovered))
+                } else {
+                    ErrorCtrl.handleError(e)
+                    // user/detail 拉不到时兜底常驻 3 tab(插画/收藏/资料),别让整页空白
+                    buildAllTabs(
+                        hasIllust = true,
+                        hasManga = false,
+                        hasMangaSeries = false,
+                        hasNovel = false,
+                        hasNovelSeries = false,
+                        hasRequest = false,
+                    )
+                }
             } finally {
                 baseBind.progress.visibility = View.INVISIBLE
             }

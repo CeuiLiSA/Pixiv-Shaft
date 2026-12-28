@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">Yükselen Eserler</string>
+    <string name="rising_works_rank_title">Yükselen Eserler</string>
+    <string name="rising_works_tab_30d">Son 30 Gün</string>
+    <string name="rising_works_tab_90d">Son 90 Gün</string>
+    <string name="discover_rank_desc_rising_works">Son 30 ve 90 günde en hızlı yer imi kazanan yeni eserler</string>
+    <string name="rank_gate_benefit_rising_works">30 ve 90 günlük yükselen eser listelerini sınırsızca keşfedin.</string>
+
+    <string name="ugoira_works_rank">Seçkin Ugoira</string>
+    <string name="ugoira_works_rank_title">Seçkin Ugoira</string>
+    <string name="ugoira_works_tab_all">Tüm Seçkinler</string>
+    <string name="ugoira_works_tab_recent">Son 6 Ay</string>
+    <string name="discover_rank_desc_ugoira_works">Etkileşim ve güncelliğe göre seçilmiş kaliteli ugoira animasyonları</string>
+    <string name="rank_gate_benefit_ugoira_works">Tüm zamanlar ve son 6 ayın seçkin ugoira listelerine sınırsız erişin.</string>
+
+    <string name="series_works_rank">Seçkin Seriler</string>
+    <string name="series_works_rank_title">Seçkin Seriler</string>
+    <string name="series_works_tab_manga">Manga Serileri</string>
+    <string name="series_works_tab_novel">Roman Serileri</string>
+    <string name="series_works_sort_popular">Popüler</string>
+    <string name="series_works_sort_recent">Güncel</string>
+    <string name="discover_rank_desc_series_works">Toplam yer imine göre öne çıkan manga ve roman serileri</string>
+    <string name="rank_gate_benefit_series_works">Popüler ve yeni güncellenen manga ve roman serilerini sınırsızca keşfedin.</string>
+
+    <string name="novel_works_rank">Seçkin Romanlar</string>
+    <string name="novel_works_rank_title">Seçkin Romanlar</string>
+    <string name="novel_works_tab_all">Tümü</string>
+    <string name="novel_works_tab_short">Kısa</string>
+    <string name="novel_works_tab_medium">Orta</string>
+    <string name="novel_works_tab_long">Uzun</string>
+    <string name="discover_rank_desc_novel_works">Uzunluğuna göre gruplanmış beğenilen romanlar</string>
+    <string name="rank_gate_benefit_novel_works">Kısa, orta ve uzun seçkin roman listelerine sınırsız erişin.</string>
+
+    <string name="corpus_tag_detail_related_heading">İlgili etiketler</string>
+    <string name="corpus_archive_artist_recovered">Sanatçı profili PixShaft arşivinden yüklendi</string>
+    <string name="corpus_archive_work_title">PixShaft Arşivinden Kurtarıldı</string>
+    <string name="corpus_archive_work_subtitle">Orijinal eser Pixiv’de kaldırıldı veya kısıtlandı; arşiv görüntüsü gösteriliyor</string>
+    <string name="corpus_archive_artist_works_cta">Sanatçı Arşivi</string>
+    <string name="harvest_rank_eyebrow_max">MAX · SEÇKİ</string>
+    <string name="harvest_rank_total_count">%1$s öğe</string>
+</resources>

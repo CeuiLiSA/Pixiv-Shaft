@@ -41,6 +41,7 @@ internal class HistoryViewport(
     private val sync: HistorySync,
     private val tab: Int,
     private val onRestorePermission: (HistoryViewer) -> Unit,
+    private val onEmailRecovery: ((HistoryViewer) -> Unit)? = null,
     private val readSyncedLocalSeq: () -> Long? = { null },
     private val writeSyncedLocalSeq: (Long) -> Unit = {},
 ) {
@@ -255,15 +256,25 @@ internal class HistoryViewport(
 
         val parent = list.rootView.findViewById<ViewGroup>(android.R.id.content) ?: return
         if (reason == HistoryNoticeReason.Permission) permissionNoticeShown = true
-        unavailable = HistoryUnavailableBar(parent, reason, onAction = {
-            unavailable = null
-            if (search.currentScope(history) == scope) {
-                when (reason) {
-                    HistoryNoticeReason.Service -> enqueue(request)
-                    HistoryNoticeReason.Permission -> onRestorePermission(viewer)
+        unavailable = HistoryUnavailableBar(
+            parent,
+            reason,
+            onAction = {
+                unavailable = null
+                if (search.currentScope(history) == scope) {
+                    when (reason) {
+                        HistoryNoticeReason.Service -> enqueue(request)
+                        HistoryNoticeReason.Permission -> onRestorePermission(viewer)
+                    }
                 }
-            }
-        }).addCallback(object : BaseTransientBottomBar.BaseCallback<HistoryUnavailableBar>() {
+            },
+            onEmailRecovery = onEmailRecovery?.let { recover ->
+                {
+                    unavailable = null
+                    if (search.currentScope(history) == scope) recover(viewer)
+                }
+            },
+        ).addCallback(object : BaseTransientBottomBar.BaseCallback<HistoryUnavailableBar>() {
             override fun onDismissed(bar: HistoryUnavailableBar, event: Int) {
                 if (unavailable === bar) unavailable = null
             }

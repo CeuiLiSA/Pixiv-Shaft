@@ -14,9 +14,11 @@
     <!-- Filters & Sorting -->
     <string name="corpus_kind_illust">Illusts</string>
     <string name="corpus_kind_novel">Novels</string>
+    <string name="corpus_sort_roam">Roam Mix</string>
     <string name="corpus_sort_popular">Most Bookmarked</string>
     <string name="corpus_sort_new">Newest</string>
     <string name="corpus_sort_shelf">Original Shelf</string>
+    <string name="corpus_sort_short_roam">Roam</string>
     <string name="corpus_sort_short_popular">Popular</string>
     <string name="corpus_sort_short_new">Newest</string>
     <string name="corpus_sort_short_shelf">Shelf</string>

@@ -12,9 +12,11 @@
 
     <string name="corpus_kind_illust">Çizimler</string>
     <string name="corpus_kind_novel">Romanlar</string>
+    <string name="corpus_sort_roam">Rastgele Keşif</string>
     <string name="corpus_sort_popular">En Çok Kaydedilen</string>
     <string name="corpus_sort_new">En Yeni</string>
     <string name="corpus_sort_shelf">Arşiv Sırası</string>
+    <string name="corpus_sort_short_roam">Keşif</string>
     <string name="corpus_sort_short_popular">Popüler</string>
     <string name="corpus_sort_short_new">Yeni</string>
     <string name="corpus_sort_short_shelf">Arşiv</string>

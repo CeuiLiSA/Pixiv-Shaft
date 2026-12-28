@@ -254,4 +254,104 @@ class ObjectPoolStateFlowTest {
 
         assertEquals(listOf(false, true), currentInsideCollector)
     }
+
+    @Test
+    fun `comment_access_control survives list merges and updates atomically from comments endpoints`() {
+        val illustId = 910_300_001L
+        val novelId = 910_300_002L
+        ObjectPool.update(Illust(id = illustId, title = "detail", comment_access_control = 1), isFullVersion = true)
+
+        // 列表接口不带 comment_access_control（null），合池时必须保留已有的 1
+        ObjectPool.updateIllust(Illust(id = illustId, title = "list", comment_access_control = null))
+        assertEquals(1, ObjectPool.current<Illust>(illustId)?.comment_access_control)
+        assertTrue(ObjectPool.current<Illust>(illustId)?.isCommentsDisabled == true)
+
+        // 评论接口或详情接口回写 0 时正确解锁
+        ObjectPool.updateIllustCommentAccessControl(illustId, 0)
+        assertEquals(0, ObjectPool.current<Illust>(illustId)?.comment_access_control)
+        assertFalse(ObjectPool.current<Illust>(illustId)?.isCommentsDisabled == true)
+
+        // 小说同口径：列表不覆盖已有 1，回写可更新
+        ObjectPool.update(Novel(id = novelId, title = "novel", comment_access_control = 1))
+        ObjectPool.update(Novel(id = novelId, title = "novel-list", comment_access_control = null))
+        assertEquals(1, ObjectPool.current<Novel>(novelId)?.comment_access_control)
+        assertTrue(ObjectPool.current<Novel>(novelId)?.isCommentsDisabled == true)
+
+        ObjectPool.updateNovelCommentAccessControl(novelId, 0)
+        assertEquals(0, ObjectPool.current<Novel>(novelId)?.comment_access_control)
+        assertFalse(ObjectPool.current<Novel>(novelId)?.isCommentsDisabled == true)
+    }
+
+    @Test
+    fun `typed mergeKeepingExisting preserves non-blank strings lists and isWebCaptionEmpty across models`() {
+        val oldIllust = Illust(
+            id = 910_400_001L,
+            title = "old title",
+            caption = "rich detail caption",
+            tags = listOf(ceui.loxia.Tag(name = "tag1")),
+            tools = listOf("CSP"),
+            total_bookmarks = 42,
+            comment_access_control = 1,
+            is_bookmarked = false,
+            isWebCaptionEmpty = false,
+        )
+        val freshPartialIllust = Illust(
+            id = 910_400_001L,
+            title = "new title",
+            caption = "",
+            tags = emptyList(),
+            tools = null,
+            total_bookmarks = 99,
+            comment_access_control = null,
+            is_bookmarked = true,
+        )
+        val mergedIllust = ObjectPool.mergeKeepingExisting(
+            Illust::class.java,
+            oldIllust,
+            freshPartialIllust,
+        ) as Illust
+        assertEquals("new title", mergedIllust.title)
+        assertEquals("rich detail caption", mergedIllust.caption)
+        assertEquals(listOf(ceui.loxia.Tag(name = "tag1")), mergedIllust.tags)
+        assertEquals(listOf("CSP"), mergedIllust.tools)
+        assertEquals(99, mergedIllust.total_bookmarks)
+        assertEquals(1, mergedIllust.comment_access_control)
+        assertEquals(true, mergedIllust.is_bookmarked)
+
+        // isWebCaptionEmpty survives when fresh caption is empty, clears when fresh brings real caption
+        val webEmptyOld = Illust(id = 910_400_002L, caption = "", isWebCaptionEmpty = true)
+        val mergedStillEmpty = ObjectPool.mergeKeepingExisting(
+            Illust::class.java,
+            webEmptyOld,
+            Illust(id = 910_400_002L, caption = null),
+        ) as Illust
+        assertTrue(mergedStillEmpty.isWebCaptionEmpty)
+
+        val mergedWithCaption = ObjectPool.mergeKeepingExisting(
+            Illust::class.java,
+            webEmptyOld,
+            Illust(id = 910_400_002L, caption = "now present"),
+        ) as Illust
+        assertFalse(mergedWithCaption.isWebCaptionEmpty)
+        assertEquals("now present", mergedWithCaption.caption)
+
+        // User & Article typed merges keep non-blank old fields while updating fresh non-null fields
+        val mergedUser = ObjectPool.mergeKeepingExisting(
+            User::class.java,
+            User(id = 910_400_003L, name = "Artist", comment = "bio", is_followed = true),
+            User(id = 910_400_003L, name = "", comment = null, is_followed = false),
+        ) as User
+        assertEquals("Artist", mergedUser.name)
+        assertEquals("bio", mergedUser.comment)
+        assertEquals(false, mergedUser.is_followed)
+
+        val mergedArticle = ObjectPool.mergeKeepingExisting(
+            ceui.pixiv.api.model.Article::class.java,
+            ceui.pixiv.api.model.Article(id = 910_400_004L, title = "Art", thumbnail = "https://img"),
+            ceui.pixiv.api.model.Article(id = 910_400_004L, title = "", category = "spotlight"),
+        ) as ceui.pixiv.api.model.Article
+        assertEquals("Art", mergedArticle.title)
+        assertEquals("https://img", mergedArticle.thumbnail)
+        assertEquals("spotlight", mergedArticle.category)
+    }
 }

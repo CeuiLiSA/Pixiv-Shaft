@@ -2,6 +2,8 @@ package ceui.pixiv.ui.comments
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import ceui.pixiv.api.API
+import ceui.pixiv.api.model.COMMENT_ACCESS_CONTROL_DISABLED
+import ceui.pixiv.api.model.COMMENT_ACCESS_CONTROL_ENABLED
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.CommentResponse
 import ceui.pixiv.api.model.ObjectType
@@ -20,6 +22,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -266,9 +269,53 @@ class CommentsComposerViewModelTest {
         assertNull("服务端已应答，评论多半已落库，缓存不能再信", cache.get(target))
     }
 
+    @Test
+    fun `disabled comment access control blocks reply, text, and stamp submission`() = runTest {
+        val api = ControllableCommentApi()
+        val cache = CommentsFirstPageCache()
+        val target = CommentTarget(objectId = 99L, objectType = ObjectType.ILLUST)
+        cache.put(target, CommentResponse(comment_access_control = COMMENT_ACCESS_CONTROL_DISABLED))
+        val synced = mutableListOf<Pair<CommentTarget, Int>>()
+        val viewModel = CommentsComposerViewModel(
+            target = target,
+            api = api.proxy,
+            firstPageCache = cache,
+            onAccessControlChanged = { t, c -> synced += t to c },
+        )
+
+        assertTrue(viewModel.commentsDisabled.value)
+        viewModel.updateDraft("hello")
+        viewModel.startReply(comment(id = 10L), parentCommentId = 10L)
+        assertNull(viewModel.replyToComment.value)
+        assertNull(viewModel.sendComment())
+        assertNull(viewModel.sendStamp(stampId = 105L))
+        assertEquals(0, api.submissionCount)
+
+        // null must not override an already-known disabled state
+        viewModel.applyCommentAccessControl(null)
+        assertTrue(viewModel.commentsDisabled.value)
+
+        // Author re-enables comments -> composer unlocks and notifies sync callback
+        viewModel.applyCommentAccessControl(COMMENT_ACCESS_CONTROL_ENABLED)
+        assertFalse(viewModel.commentsDisabled.value)
+        assertEquals(listOf(target to COMMENT_ACCESS_CONTROL_ENABLED), synced)
+
+        val replyTarget = comment(id = 10L)
+        viewModel.startReply(replyTarget, parentCommentId = 10L)
+        assertEquals(replyTarget, viewModel.replyToComment.value)
+
+        // Author turns comments off again -> active reply is cancelled
+        viewModel.applyCommentAccessControl(COMMENT_ACCESS_CONTROL_DISABLED)
+        assertTrue(viewModel.commentsDisabled.value)
+        assertNull(viewModel.replyToComment.value)
+    }
+
     private fun viewModel(api: ControllableCommentApi) = CommentsComposerViewModel(
         target = CommentTarget(objectId = 1L, objectType = ObjectType.ILLUST),
         api = api.proxy,
+        firstPageCache = CommentsFirstPageCache(),
+        initialCommentsDisabled = false,
+        onAccessControlChanged = { _, _ -> },
     )
 
     private fun comment(id: Long, hasReplies: Boolean = false) = Comment(

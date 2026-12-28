@@ -73,6 +73,17 @@ interface BookmarkMirrorDao {
     @Query("DELETE FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND generation < :generation")
     fun deleteStaleRows(shelfKey: String, generation: Int): Int
 
+    /**
+     * 被服务端翻页上限截断的全量收尾：只删本轮**翻到过的区间**里没再出现的行。
+     * 比本轮最旧一条还旧的行是翻不到，不是被取消了，必须留下。
+     */
+    @Query(
+        "DELETE FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND generation < :generation " +
+            "AND bookmarkSeq > (SELECT MIN(bookmarkSeq) FROM bookmark_mirror_table " +
+            "WHERE shelfKey = :shelfKey AND generation = :generation)",
+    )
+    fun deleteStaleRowsWithinReach(shelfKey: String, generation: Int): Int
+
     @Query("DELETE FROM bookmark_mirror_tag_table WHERE shelfKey = :shelfKey AND targetId NOT IN (SELECT targetId FROM bookmark_mirror_table WHERE shelfKey = :shelfKey)")
     fun deleteOrphanTags(shelfKey: String): Int
 

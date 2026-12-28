@@ -58,15 +58,12 @@
 
         <!-- 右下角操作行：空间足够时并排，窄列自动换行，避免把收藏按钮裁到卡片外。
              快照的可见底座仍为 40dp，透明上/左沿将热区扩到 48dp；隐藏爱心后右边缘保持不变。 -->
-        <com.google.android.flexbox.FlexboxLayout
+        <ceui.pixiv.widget.IllustCardActionRowLayout
             android:id="@+id/card_action_row"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|end"
-            android:layout_margin="@dimen/four_dp"
-            app:alignItems="flex_end"
-            app:justifyContent="flex_end"
-            app:flexWrap="wrap">
+            android:layout_margin="@dimen/four_dp">
 
             <!-- 快照标记：这件作品本地有离线快照（含自动快照）时出现，点开直接进离线详情页。
                  与爱心同尺寸同底座、白色 24dp 图标居中；显隐见 IllustStaggerRenderer 的
@@ -78,8 +75,7 @@
                 android:layout_height="48dp"
                 android:contentDescription="@string/snapshot_downloaded_label"
                 android:focusable="true"
-                android:visibility="gone"
-                app:layout_flexShrink="0">
+                android:visibility="gone">
 
                 <ImageView
                     android:layout_width="40dp"
@@ -105,22 +101,18 @@
                 android:padding="@dimen/eight_dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_like_heart_outline"
-                app:layout_flexShrink="0"
                 app:tint="@android:color/white" />
-        </com.google.android.flexbox.FlexboxLayout>
+        </ceui.pixiv.widget.IllustCardActionRowLayout>
 
-        <!-- 收藏爆发动画层：叠在 like_button 之上、平时 GONE，只由 feeds 渲染器
-             点收藏时播放。72dp 画布贴卡片右下角，
-             动画内爱心圆心设计在画布 (96,96)/144 处 = 按钮几何中心
-             （margin 4dp + 半径 20dp = 距角 24dp）；改按钮尺寸/边距要同步动画。
-             非 clickable，点击穿透给下面的按钮。采用轻量原生 LikeBurstView 绘制。 -->
-        <ceui.pixiv.widgets.LikeBurstView
-            android:id="@+id/like_anim"
+        <!-- 收藏爆发动画层：按需 ViewStub 懒加载，点收藏时才真正 inflate 72dp LikeBurstView，
+             避免 100% 列表卡片在首屏与滚屏期间无条件构造动画 View 与画笔对象。 -->
+        <ViewStub
+            android:id="@+id/like_anim_stub"
             android:layout_width="72dp"
             android:layout_height="72dp"
             android:layout_gravity="bottom|end"
-            android:importantForAccessibility="no"
-            android:visibility="gone" />
+            android:inflatedId="@+id/like_anim"
+            android:layout="@layout/view_like_burst_overlay" />
 
 <!--            <TextView-->
 <!--                android:id="@+id/debug_message"-->

@@ -458,6 +458,57 @@ class IndexedMasonryLayoutManagerTest {
         }
     }
 
+    @Test
+    fun collectAdjacentPrefetchPositionsSchedulesUpcomingCardsInBothDirections() =
+        withIndexedList { list, adapter, manager ->
+            submit(adapter, (1..60).map(::Work))
+            layout(list)
+            val downPositions = mutableListOf<Pair<Int, Int>>()
+            val state = RecyclerView.State()
+            manager.collectAdjacentPrefetchPositions(0, 120, state) { pos, dist ->
+                downPositions += pos to dist
+            }
+            assertTrue("Expected downward GapWorker prefetch positions", downPositions.isNotEmpty())
+            assertTrue(downPositions.all { (pos, dist) -> dist >= 0 && list.findViewHolderForAdapterPosition(pos) == null })
+
+            list.scrollBy(0, 900)
+            val upPositions = mutableListOf<Pair<Int, Int>>()
+            manager.collectAdjacentPrefetchPositions(0, -120, state) { pos, dist ->
+                upPositions += pos to dist
+            }
+            assertTrue("Expected upward GapWorker prefetch positions", upPositions.isNotEmpty())
+            assertTrue(upPositions.all { (pos, dist) -> dist >= 0 && list.findViewHolderForAdapterPosition(pos) == null })
+        }
+
+    @Test
+    fun tailAppendAndNonHeightPayloadPreserveScrollAnchor() =
+        withIndexedList { list, adapter, manager ->
+            submit(adapter, (1..40).map(::Work))
+            layout(list)
+            manager.scrollToFeedPositionWithOffset(16, -24)
+            layout(list)
+            val beforeOffset = list.computeVerticalScrollOffset()
+
+            // Tail pagination extends index incrementally without shifting viewport.
+            submit(adapter, (1..80).map(::Work))
+            layout(list)
+            assertEquals(beforeOffset, list.computeVerticalScrollOffset())
+            assertEquals(-24, list.findViewHolderForAdapterPosition(16)!!.itemView.top)
+
+            // Like-state payload does not trigger index rebuild or scroll shift.
+            adapter.notifyItemChanged(16, ceui.pixiv.ui.common.PAYLOAD_ILLUST_LIKE_CHANGED)
+            layout(list)
+            assertEquals(beforeOffset, list.computeVerticalScrollOffset())
+
+            // Dirty index suppresses GapWorker prefetch until next layout rebuilds coordinates.
+            manager.invalidateFeedIndex()
+            val stalePrefetch = mutableListOf<Int>()
+            manager.collectAdjacentPrefetchPositions(0, 120, RecyclerView.State()) { pos, _ ->
+                stalePrefetch += pos
+            }
+            assertTrue("Dirty index must not enqueue stale prefetch positions", stalePrefetch.isEmpty())
+        }
+
     private fun layout(list: View) {
         list.measure(
             View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),

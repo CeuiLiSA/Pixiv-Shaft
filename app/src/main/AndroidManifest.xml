@@ -76,6 +76,18 @@
             android:name="ceui.pixiv.ui.novel.reader.tts.NovelTtsService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+        <!-- WorkManager 改为按需懒初始化（由 Shaft 实现 Configuration.Provider），
+             避免冷启动阶段 App Startup 自动唤醒 WorkManager 的 Room 数据库与线程池。 -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove"/>
+        </provider>
         <!-- WorkManager 前台导出 PDF（Android 14+ 必须声明前台服务类型）。 -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

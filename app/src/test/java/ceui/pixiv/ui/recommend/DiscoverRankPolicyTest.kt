@@ -62,6 +62,10 @@ class DiscoverRankPolicyTest {
             TemplateRoute.CONVERSION_WORKS,
             TemplateRoute.SINGLE_WORKS,
             TemplateRoute.GALLERY_WORKS,
+            TemplateRoute.RISING_WORKS,
+            TemplateRoute.UGOIRA_WORKS,
+            TemplateRoute.SERIES_WORKS,
+            TemplateRoute.NOVEL_WORKS,
         )
         maxRoutes.forEach { route ->
             assertEquals("$route should be MAX", MembershipTier.MAX, DiscoverRankPolicy.requiredTierOf(route))
@@ -163,7 +167,7 @@ class DiscoverRankPolicyTest {
             assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
-        assertEquals(18, DiscoverRankPolicy.allGatedSpecs().size)
+        assertEquals(22, DiscoverRankPolicy.allGatedSpecs().size)
         listOf(
             TemplateRoute.CORPUS_TOPIC_AUTHORS,
             TemplateRoute.CORPUS_TOPIC_UPDATES,

@@ -26,4 +26,11 @@ class WebDiscoverySessionTest {
         assertFalse(WebDiscoverySession.matchesAccount(
             "PHPSESSID=123_old; PHPSESSID=456_new", 123))
     }
+
+    @Test fun `same session ignores cookies that change while the page loads`() {
+        assertTrue(WebDiscoverySession.isSameSession("PHPSESSID=123_a; __cf_bm=1", "_ga=2; PHPSESSID=123_a; __cf_bm=9"))
+        assertFalse(WebDiscoverySession.isSameSession("PHPSESSID=123_a", "PHPSESSID=123_b"))
+        assertFalse(WebDiscoverySession.isSameSession("PHPSESSID=123_a", null))
+        assertFalse(WebDiscoverySession.isSameSession("_ga=1", "_ga=1"))
+    }
 }

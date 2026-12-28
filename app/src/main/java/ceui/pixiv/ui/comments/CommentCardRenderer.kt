@@ -158,7 +158,7 @@ fun CommentsFragment.commentCardRenderer(): FeedRenderer<CommentFeedItem, CellCo
             pillIcon(context, R.drawable.ic_delete_black_24dp, danger), null, null, null
         )
 
-        binding.reply.isVisible = !isSnapshotMode && SessionManager.loggedInUid != comment.user.id
+        binding.reply.isVisible = !isReadOnlyMode && SessionManager.loggedInUid != comment.user.id
         binding.delete.isVisible = !isSnapshotMode && SessionManager.loggedInUid == comment.user.id
         // A locally sent reply can be shown before the pre-existing server thread is expanded.
         // Keep the affordance until that complete thread has actually been fetched.
@@ -202,6 +202,7 @@ private fun CommentsFragment.bindChildComments(cell: FeedCell<CommentFeedItem, C
                 comment = childComment,
                 illustArthurId = item.illustArthurId,
                 translation = item.translations[childComment.id],
+                repliesDisabled = isCommentsDisabled,
             )
         })
     } else {

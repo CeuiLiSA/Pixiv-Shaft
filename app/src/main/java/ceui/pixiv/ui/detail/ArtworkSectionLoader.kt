@@ -28,7 +28,7 @@ enum class ArtworkSection {
     /** 评论预览:前 3 条塞进 [ArtworkCommentsItem]。 */
     COMMENTS {
         override suspend fun load(illustId: Long, vm: FeedViewModel<String>) {
-            val comments = try {
+            val preview = try {
                 fetchArtworkComments(illustId)
             } catch (e: HttpException) {
                 // #592: app-api 屏蔽的作品评论接口是永久 404,自动重试/网络恢复重试都无意义;
@@ -43,7 +43,9 @@ enum class ArtworkSection {
                 vm.updateItems<ArtworkCommentsItem> { it.withLoadFailed(message) }
                 return
             }
-            vm.updateItems<ArtworkCommentsItem> { it.withComments(comments) }
+            vm.updateItems<ArtworkCommentsItem> {
+                it.withComments(preview.comments, preview.commentsDisabled)
+            }
         }
     },
 

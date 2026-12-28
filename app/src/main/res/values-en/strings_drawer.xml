@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">Customize</string>
+    <string name="drawer_customize_title">Customize sidebar</string>
+    <string name="drawer_customize_desc">Hide entries you don\'t use, reorder them, and pin the ones you use most to the top</string>
+    <string name="drawer_customize_done">Done</string>
+    <string name="drawer_customize_hint">Hold and drag to reorder, tap the pin to add to Quick Access</string>
+    <string name="drawer_quick_empty">Tap the pin next to an entry to keep it here</string>
+    <string name="drawer_quick_full">You can pin up to %d entries</string>
+    <string name="drawer_section_hidden">Hidden</string>
+    <string name="drawer_hidden_empty">Tap the minus sign to hide an entry. You can restore it from here at any time.</string>
+    <string name="drawer_reset_message">Pinned entries, order and visibility will return to their defaults.</string>
+    <string name="drawer_cd_hide">Hide %s</string>
+    <string name="drawer_cd_show">Show %s</string>
+    <string name="drawer_cd_pin">Pin %s to Quick Access</string>
+    <string name="drawer_cd_unpin">Remove %s from Quick Access</string>
+</resources>

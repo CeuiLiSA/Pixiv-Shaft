@@ -291,9 +291,24 @@ class NovelTextFeedSource(private val novelId: Long) : FeedSource<String> {
     private var hasLoadedOnce = false
 
     override suspend fun load(cursor: String?): FeedPage<String> {
-        val novel = Client.appApi.getNovel(novelId).novel?.also {
-            ObjectPool.update(it)
-            it.user?.let { user -> ObjectPool.update(user) }
+        val novel = try {
+            Client.appApi.getNovel(novelId).novel
+                ?.takeIf { it.id != 0L && it.visible != false }
+                ?.also {
+                    ObjectPool.update(it)
+                    it.user?.let { user -> ObjectPool.update(user) }
+                }
+                ?: ceui.pixiv.utils.CorpusArchiveFallback.fetchArchivedNovel(novelId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            if (ceui.pixiv.utils.CorpusArchiveFallback.isEligibleError(e)) {
+                ceui.pixiv.utils.CorpusArchiveFallback.fetchArchivedNovel(novelId)
+                    ?: ObjectPool.get<Novel>(novelId).value
+                    ?: throw e
+            } else {
+                throw e
+            }
         } ?: ObjectPool.get<Novel>(novelId).value
         if (cursor == null && hasLoadedOnce) refreshNovelText()
         hasLoadedOnce = true
@@ -629,7 +644,22 @@ private fun bindNovelHeader(
 
     b.statViews.text = numbers.format(novel.total_view ?: 0)
     b.statBookmarks.text = numbers.format(novel.total_bookmarks ?: 0)
-    b.statComments.text = numbers.format(novel.total_comments ?: 0)
+    val commentsDisabled = novel.isCommentsDisabled
+    b.statComments.text = if (commentsDisabled) "—" else numbers.format(novel.total_comments ?: 0)
+    b.statComments.setTextColor(
+        ctx.color(if (commentsDisabled) R.color.v3_text_3 else R.color.v3_text_1),
+    )
+    b.statCommentsLabel.text = ctx.getString(
+        if (commentsDisabled) R.string.comments_disabled_short else R.string.v3_label_comments,
+    )
+    val commentChevron = if (commentsDisabled) {
+        null
+    } else {
+        chevron(ctx, ctx.color(R.color.v3_text_2))?.apply {
+            setBounds(0, 0, ctx.dp(12), ctx.dp(12))
+        }
+    }
+    b.statCommentsLabel.setCompoundDrawablesRelative(null, null, commentChevron, null)
 }
 
 /**

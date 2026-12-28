@@ -23,8 +23,8 @@ import kotlin.math.roundToInt
  */
 internal class WitLiquidGlassShadow {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val destRect = RectF()
     private var image: Bitmap? = null
-    private var padding = 0f
     private var cachedWidth = 0
     private var cachedHeight = 0
     private var cachedRadius = -1f
@@ -45,9 +45,16 @@ internal class WitLiquidGlassShadow {
         if (width <= 0 || height <= 0 || density <= 0f) return
         if (WitLiquidGlassBudget.patchPixels(width, height, density, MAX_BITMAP_EDGE) == 0L) return
 
-        val pad = ceil(PADDING_DP * density).toInt()
-        val bw = width + pad * 2
-        val bh = height + pad * 2
+        // A 14dp Gaussian halo is low-frequency; rendering at ~1.5px/dp (0.5x on 3x phones)
+        // cuts CPU BlurMaskFilter time ~8x and shadow bitmap RAM 4x while keeping the interior
+        // punch-out precision within 0.5dp (strictly under the glass specular rim).
+        val scale = (TARGET_SHADOW_DENSITY / density).coerceIn(MIN_SHADOW_SCALE, 1f)
+        val scaledDensity = density * scale
+        val scaledPad = ceil(PADDING_DP * scaledDensity).toInt().coerceAtLeast(2)
+        val scaledW = ceil(width * scale).toInt().coerceAtLeast(1)
+        val scaledH = ceil(height * scale).toInt().coerceAtLeast(1)
+        val bw = scaledW + scaledPad * 2
+        val bh = scaledH + scaledPad * 2
         if (bw > MAX_BITMAP_EDGE || bh > MAX_BITMAP_EDGE || bw.toLong() * bh.toLong() > MAX_BITMAP_PIXELS) {
             return
         }
@@ -55,15 +62,21 @@ internal class WitLiquidGlassShadow {
         val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         bitmap.density = Bitmap.DENSITY_NONE
         val canvas = Canvas(bitmap)
-        val bounds = RectF(pad.toFloat(), pad.toFloat(), (pad + width).toFloat(), (pad + height).toFloat())
+        val scaledRadius = radius * scale
+        val bounds = RectF(
+            scaledPad.toFloat(),
+            scaledPad.toFloat(),
+            scaledPad + width * scale,
+            scaledPad + height * scale,
+        )
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         fun drawHalo(offsetYDp: Float, sigmaDp: Float, color: Int) {
             shadowPaint.color = color
-            shadowPaint.maskFilter = BlurMaskFilter(blurRadiusForSigma(sigmaDp * density), BlurMaskFilter.Blur.NORMAL)
+            shadowPaint.maskFilter = BlurMaskFilter(blurRadiusForSigma(sigmaDp * scaledDensity), BlurMaskFilter.Blur.NORMAL)
             canvas.save()
-            canvas.translate(0f, offsetYDp * density)
-            canvas.drawRoundRect(bounds, radius, radius, shadowPaint)
+            canvas.translate(0f, offsetYDp * scaledDensity)
+            canvas.drawRoundRect(bounds, scaledRadius, scaledRadius, shadowPaint)
             canvas.restore()
         }
 
@@ -81,10 +94,16 @@ internal class WitLiquidGlassShadow {
             color = Color.TRANSPARENT
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
-        canvas.drawRoundRect(bounds, radius, radius, clearPaint)
+        canvas.drawRoundRect(bounds, scaledRadius, scaledRadius, clearPaint)
 
+        val unscaledPad = scaledPad / scale
+        destRect.set(
+            -unscaledPad,
+            -unscaledPad,
+            (scaledW + scaledPad) / scale,
+            (scaledH + scaledPad) / scale,
+        )
         image = bitmap
-        padding = pad.toFloat()
         cachedWidth = width
         cachedHeight = height
         cachedRadius = radius
@@ -97,7 +116,7 @@ internal class WitLiquidGlassShadow {
         val a = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
         if (a <= 0) return
         paint.alpha = a
-        canvas.drawBitmap(bitmap, -padding, -padding, paint)
+        canvas.drawBitmap(bitmap, null, destRect, paint)
         paint.alpha = 255
     }
 
@@ -112,6 +131,8 @@ internal class WitLiquidGlassShadow {
 
     private companion object {
         const val PADDING_DP = 38f
+        const val TARGET_SHADOW_DENSITY = 1.5f
+        const val MIN_SHADOW_SCALE = 0.35f
         const val MAX_BITMAP_EDGE = 2_048
         const val MAX_BITMAP_PIXELS = 1_600_000L
 

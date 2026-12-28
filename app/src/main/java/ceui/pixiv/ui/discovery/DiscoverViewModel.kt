@@ -33,6 +33,7 @@ import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.prime.CorpusTopicCursor
 import ceui.pixiv.ui.prime.CorpusTopicMultiTagPager
 import ceui.pixiv.ui.prime.CorpusTopicSupport
+import ceui.pixiv.ui.prime.FirstPartyApiSupport
 import ceui.pixiv.ui.prime.PersonalTopicSource
 import ceui.pixiv.ui.prime.PrimeTagIndexItem
 import ceui.pixiv.ui.prime.corpusMaxRestrict
@@ -208,6 +209,7 @@ class DiscoverViewModel @Inject constructor(
     private var topicFetchJob: Job? = null
     private var loadedTopicKey: String? = null
     private var inFlightTopicKey: String? = null
+    private var topicRoamSeed: Int? = null
     private data class ArtlistViewer(val uid: Long, val r18: Int)
     private data class ArtlistLoadKey(val viewer: ArtlistViewer, val revision: Long)
 
@@ -510,6 +512,7 @@ class DiscoverViewModel @Inject constructor(
         topicFetchJob = null
         loadedTopicKey = null
         inFlightTopicKey = null
+        topicRoamSeed = null
         publishTopicUpdates(null)
     }
 
@@ -531,6 +534,12 @@ class DiscoverViewModel @Inject constructor(
             }
             if (!force && (key == loadedTopicKey || (key == inFlightTopicKey && topicFetchJob?.isActive == true))) {
                 return@launch
+            }
+            val currentSeed = topicRoamSeed
+            val roamSeed = if (force || currentSeed == null) {
+                FirstPartyApiSupport.nextRoamSeed(currentSeed).also { topicRoamSeed = it }
+            } else {
+                currentSeed
             }
             topicFetchJob?.cancel()
             inFlightTopicKey = key
@@ -554,7 +563,7 @@ class DiscoverViewModel @Inject constructor(
                         publishTopicUpdates(TopicUpdatesShelf(source, illusts))
                     }
 
-                    var page = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                    var page = fetchTopicUpdatesPage(source.tags, r18, excludeAi, roamSeed)
                     var rawUpdates = page?.illusts.orEmpty()
                     var filtered = filterTopicRailIllusts(rawUpdates).take(TOPIC_RAIL_LIMIT)
 
@@ -564,7 +573,7 @@ class DiscoverViewModel @Inject constructor(
                             emitIfChanged(filtered)
                         }
                         delay(TOPIC_PENDING_RETRY_MS)
-                        val retried = fetchTopicUpdatesPage(source.tags, r18, excludeAi)
+                        val retried = fetchTopicUpdatesPage(source.tags, r18, excludeAi, roamSeed)
                         if (retried != null) {
                             page = retried
                             rawUpdates = retried.illusts
@@ -582,7 +591,11 @@ class DiscoverViewModel @Inject constructor(
                         }
                         val extra = try {
                             CorpusTopicMultiTagPager.collectFiltered(
-                                startCursor = CorpusTopicCursor.initial(source.tags, seenIds),
+                                startCursor = CorpusTopicCursor.initial(
+                                    source.tags,
+                                    seenIds,
+                                    startLaneIndex = roamSeed,
+                                ),
                                 r18 = r18,
                                 excludeAi = excludeAi,
                                 targetCount = TOPIC_RAIL_LIMIT - filtered.size,
@@ -643,6 +656,7 @@ class DiscoverViewModel @Inject constructor(
         tags: List<String>,
         r18: Int,
         excludeAi: Boolean,
+        seed: Int,
     ): CorpusTopicUpdates? = try {
         pixshaftApiProvider.get().corpusTopicUpdates(
             CorpusTopicUpdatesQuery(
@@ -650,6 +664,7 @@ class DiscoverViewModel @Inject constructor(
                 r18 = r18,
                 limit = TOPIC_UPDATES_REQUEST_LIMIT,
                 excludeAi = excludeAi.takeIf { it },
+                seed = seed,
             ),
         )
     } catch (e: CancellationException) {

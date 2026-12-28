@@ -77,6 +77,7 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         bindCronetAlpnRow();
         bindCronetImageReadLogRow();
         bindDebugDbStallRow();
+        bindDebugWebLoginExpiredRow();
         bindDebugFakeInvalidRow();
 
         // 自动快照是本地离线能力，不涉及站外 UGC，所有渠道都显示。
@@ -265,6 +266,21 @@ public class FragmentSettingsExperimental extends SettingsPageFragment<FragmentS
         }
         baseBind.debugDbStallRela.setOnClickListener(v ->
             ceui.pixiv.ui.debug.DebugDbStallTrigger.show(mContext));
+    }
+
+    /**
+     * 仅 debug：让 Web 登录态伪失效，保留内置浏览器 CookieManager 中的真实 Cookie。
+     */
+    private void bindDebugWebLoginExpiredRow() {
+        if (!ceui.lisa.BuildConfig.DEBUG) {
+            baseBind.debugWebLoginExpiredRela.setVisibility(View.GONE);
+            return;
+        }
+        baseBind.debugWebLoginExpiredRela.setOnClickListener(v -> {
+            long uid = ceui.pixiv.session.SessionManager.INSTANCE.getLoggedInUid();
+            ceui.pixiv.session.WebSessionManager.markFailedForTesting(uid);
+            Common.showToast(getString(R.string.debug_web_login_expired_toast));
+        });
     }
 
     private void bindLogFileRow() {

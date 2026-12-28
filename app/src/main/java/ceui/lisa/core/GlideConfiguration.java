@@ -1,6 +1,7 @@
 package ceui.lisa.core;
 
 import android.content.Context;
+import android.os.Build;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.GlideBuilder;
@@ -8,6 +9,8 @@ import com.bumptech.glide.Registry;
 import com.bumptech.glide.annotation.Excludes;
 import com.bumptech.glide.annotation.GlideModule;
 import com.bumptech.glide.load.engine.cache.InternalCacheDiskCacheFactory;
+import com.bumptech.glide.load.engine.cache.MemorySizeCalculator;
+import com.bumptech.glide.load.engine.executor.GlideExecutor;
 import com.bumptech.glide.load.model.GlideUrl;
 import com.bumptech.glide.module.AppGlideModule;
 
@@ -44,6 +47,22 @@ public class GlideConfiguration extends AppGlideModule {
         ImageCacheQuotaState.markApplied(limitMb);
         builder.setDiskCache(new InternalCacheDiskCacheFactory(
                 context, ImageCacheQuota.maxBytesForLimit(limitMb)));
+        // 默认 diskCacheExecutor 只有 1 条线程，冷启首屏快照与快速回滑时 2~4 列瀑布流的本地磁盘读/解码会被
+        // 串行排队。放宽到 2~4 线程并发解码，明显压低冷启与回滑首屏出图延迟。
+        int diskDecodeThreads = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+        builder.setDiskCacheExecutor(
+                GlideExecutor.newDiskCacheBuilder()
+                        .setThreadCount(diskDecodeThreads)
+                        .build());
+        // API 29+ 列表缩略图与详情大图均已走零拷贝 HARDWARE 位图（不进入软件 BitmapPool）：
+        // 保持 2 屏 LruResourceCache（~20MB 即时回滑命中，避免 largeHeap 下未回收 AHardwareBuffer 堆积）
+        // 并把软件 BitmapPool 收紧至 1 屏，显著降低常驻 Native/Graphics 内存。
+        MemorySizeCalculator.Builder calcBuilder = new MemorySizeCalculator.Builder(context)
+                .setMemoryCacheScreens(2.0f);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            calcBuilder.setBitmapPoolScreens(1.0f);
+        }
+        builder.setMemorySizeCalculator(calcBuilder);
         if (context.getApplicationContext() instanceof Shaft) {
             ((Shaft) context.getApplicationContext()).observeImageEdgeDisplay(builder);
         }

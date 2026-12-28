@@ -286,10 +286,16 @@ object SnapshotGenerator {
                 assets[url] = rel
             }
 
+            var resolvedBean = bean
             val commentData = if (includeComments) {
                 progress(R.string.snapshot_progress_comments)
                 val response = Client.appApi.getIllustComments(bean.id)
-                val threads = response.comments.map { comment ->
+                response.comment_access_control?.let { control ->
+                    if (resolvedBean.comment_access_control != control) {
+                        resolvedBean = resolvedBean.copy(comment_access_control = control)
+                    }
+                }
+                val threads = response.visibleComments().map { comment ->
                     val replies = if (comment.has_replies) {
                         runCatching { Client.appApi.getIllustReplyComments("illust", comment.id).comments }
                             .getOrDefault(emptyList())
@@ -311,7 +317,7 @@ object SnapshotGenerator {
             }
 
             progress(R.string.snapshot_progress_writing)
-            writeJson(snapshotDir, SNAPSHOT_ILLUST_JSON, bean)
+            writeJson(snapshotDir, SNAPSHOT_ILLUST_JSON, resolvedBean)
             if (commentData != null) {
                 writeJson(snapshotDir, SNAPSHOT_COMMENTS_JSON, commentData)
             }
@@ -323,7 +329,7 @@ object SnapshotGenerator {
             SnapshotContent(
                 snapshotDir = snapshotDir,
                 snapshotId = snapshotId,
-                bean = bean,
+                bean = resolvedBean,
                 pageCount = pageCount,
                 originalPageCount = pages.count { it.isOriginal },
                 assets = assets,

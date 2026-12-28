@@ -163,6 +163,34 @@ object DiscoverRankPolicy {
             unlockHeadlineRes = R.string.rank_gate_headline_max,
             benefitLineRes = R.string.rank_gate_benefit_gallery_works,
         ),
+        RankAccessSpec(
+            route = TemplateRoute.RISING_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.rising_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_rising_works,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.UGOIRA_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.ugoira_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_ugoira_works,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.SERIES_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.series_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_series_works,
+        ),
+        RankAccessSpec(
+            route = TemplateRoute.NOVEL_WORKS,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.novel_works_rank_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_novel_works,
+        ),
     ).associateBy { it.route }
 
     @JvmStatic

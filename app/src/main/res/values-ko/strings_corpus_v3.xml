@@ -12,9 +12,11 @@
 
     <string name="corpus_kind_illust">일러스트</string>
     <string name="corpus_kind_novel">소설</string>
+    <string name="corpus_sort_roam">랜덤 산책</string>
     <string name="corpus_sort_popular">북마크 인기순</string>
     <string name="corpus_sort_new">최신순</string>
     <string name="corpus_sort_shelf">원래 수록순</string>
+    <string name="corpus_sort_short_roam">산책</string>
     <string name="corpus_sort_short_popular">인기</string>
     <string name="corpus_sort_short_new">최신</string>
     <string name="corpus_sort_short_shelf">수록순</string>

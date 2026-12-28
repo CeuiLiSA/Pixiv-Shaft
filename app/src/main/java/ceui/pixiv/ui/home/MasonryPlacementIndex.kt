@@ -8,10 +8,12 @@ package ceui.pixiv.ui.home
  */
 internal class MasonryPlacementIndex private constructor(
     val columnCount: Int,
+    private val spacePx: Int,
     val top: LongArray,
     val bottom: LongArray,
     val column: IntArray,
     private val prefixMaxBottom: LongArray,
+    private val ends: LongArray,
     val contentBottom: Long,
 ) {
     val size: Int get() = top.size
@@ -25,6 +27,59 @@ internal class MasonryPlacementIndex private constructor(
             if (prefixMaxBottom[middle] > viewportTop) high = middle else low = middle + 1
         }
         return low
+    }
+
+    /**
+     * 尾部增量追加 [size]..[newCount - 1] 的条目，O(追加条数) 完成，不重算前缀排布。
+     * 结果与从 0 全量 [build] 逐像素一致。
+     */
+    fun append(
+        newCount: Int,
+        fullSpan: BooleanArray,
+        heightAt: (position: Int, column: Int) -> Int,
+    ): MasonryPlacementIndex {
+        require(newCount == fullSpan.size)
+        require(newCount >= size)
+        if (newCount == size) return this
+        val nextTop = top.copyOf(newCount)
+        val nextBottom = bottom.copyOf(newCount)
+        val nextColumn = column.copyOf(newCount)
+        val nextPrefixMaxBottom = prefixMaxBottom.copyOf(newCount)
+        val nextEnds = ends.copyOf()
+        var furthestBottom = contentBottom
+        for (position in size until newCount) {
+            if (fullSpan[position]) {
+                val start = if (position == 0) 0L else nextEnds.max()
+                val end = start + heightAt(position, -1).coerceAtLeast(0)
+                nextTop[position] = start
+                nextBottom[position] = end
+                nextColumn[position] = -1
+                nextEnds.fill(end + if (position == 0) 2L * spacePx else spacePx.toLong())
+            } else {
+                var target = 0
+                for (candidate in 1 until columnCount) {
+                    if (nextEnds[candidate] < nextEnds[target]) target = candidate
+                }
+                val start = nextEnds[target]
+                val end = start + heightAt(position, target).coerceAtLeast(0)
+                nextTop[position] = start
+                nextBottom[position] = end
+                nextColumn[position] = target
+                nextEnds[target] = end + spacePx
+            }
+            furthestBottom = maxOf(furthestBottom, nextBottom[position])
+            nextPrefixMaxBottom[position] = furthestBottom
+        }
+        return MasonryPlacementIndex(
+            columnCount,
+            spacePx,
+            nextTop,
+            nextBottom,
+            nextColumn,
+            nextPrefixMaxBottom,
+            nextEnds,
+            furthestBottom,
+        )
     }
 
     companion object {
@@ -85,10 +140,12 @@ internal class MasonryPlacementIndex private constructor(
             }
             return MasonryPlacementIndex(
                 columnCount,
+                spacePx,
                 top,
                 bottom,
                 column,
                 prefixMaxBottom,
+                ends,
                 furthestBottom
             )
         }

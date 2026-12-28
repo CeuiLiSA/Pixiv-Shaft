@@ -54,7 +54,9 @@ object LocalMangaViewer {
         data object Done : SaveState
     }
 
-    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val saveScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
 
     private val _saveStates = MutableStateFlow<Map<String, SaveState>>(emptyMap())
     val saveStates: StateFlow<Map<String, SaveState>> = _saveStates.asStateFlow()

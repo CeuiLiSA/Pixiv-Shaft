@@ -478,6 +478,13 @@ abstract class FeedFragment(
         get() = getString(R.string.empty_list_1)
 
     /**
+     * 空列表时的自定义插画资源 id；0 表示沿用宿主默认的 [FeedHost.emptyStateImage]。
+     * 同样使用宿主强调色 60% alpha SRC_IN 着色（与默认空态 / 错误态一致）。
+     */
+    protected open val emptyStateImageRes: Int
+        get() = 0
+
+    /**
      * 空态下可选的动作按钮：`标题 to 点击动作`，返回 null 就只显示文案（默认）。
      *
      * 给那些「空是有原因、而且原因能一键去修」的页面用——光把原因写成一段话、再让用户自己
@@ -924,7 +931,8 @@ abstract class FeedFragment(
         // imageTintList(onViewCreated 设的派生色)在 setImageResource 后保留,两张图共用同一 tint。
         val stateImage = when {
             state.showFullscreenError -> R.drawable.ic_feed_error
-            state.showEmptyState -> FeedFramework.host.emptyStateImage(requireContext())
+            state.showEmptyState -> emptyStateImageRes.takeIf { it != 0 }
+                ?: FeedFramework.host.emptyStateImage(requireContext())
             else -> 0
         }
         if (stateImage != 0) {

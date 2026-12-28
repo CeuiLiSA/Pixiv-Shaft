@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">급상승 작품</string>
+    <string name="rising_works_rank_title">급상승 작품</string>
+    <string name="rising_works_tab_30d">최근 30일</string>
+    <string name="rising_works_tab_90d">최근 90일</string>
+    <string name="discover_rank_desc_rising_works">최근 30·90일 북마크 증가 속도가 빠른 인기 신작</string>
+    <string name="rank_gate_benefit_rising_works">최근 30일과 90일 급상승 랭킹을 무제한으로 탐색할 수 있습니다.</string>
+
+    <string name="ugoira_works_rank">엄선 우고이라</string>
+    <string name="ugoira_works_rank_title">엄선 우고이라</string>
+    <string name="ugoira_works_tab_all">전체</string>
+    <string name="ugoira_works_tab_recent">최근 6개월</string>
+    <string name="discover_rank_desc_ugoira_works">반응도와 최신성으로 엄선한 고품질 애니메이션 작품</string>
+    <string name="rank_gate_benefit_ugoira_works">전체 및 최근 6개월 엄선 우고이라 랭킹을 무제한으로 탐색할 수 있습니다.</string>
+
+    <string name="series_works_rank">엄선 시리즈</string>
+    <string name="series_works_rank_title">엄선 시리즈</string>
+    <string name="series_works_tab_manga">만화 연재</string>
+    <string name="series_works_tab_novel">소설 연재</string>
+    <string name="series_works_sort_popular">인기순</string>
+    <string name="series_works_sort_recent">최신순</string>
+    <string name="discover_rank_desc_series_works">누적 북마크 상위 만화 및 소설 연재 시리즈</string>
+    <string name="rank_gate_benefit_series_works">만화와 소설 연재 랭킹을 인기순과 최신순으로 무제한 탐색할 수 있습니다.</string>
+
+    <string name="novel_works_rank">엄선 소설</string>
+    <string name="novel_works_rank_title">엄선 소설</string>
+    <string name="novel_works_tab_all">전체</string>
+    <string name="novel_works_tab_short">단편</string>
+    <string name="novel_works_tab_medium">중편</string>
+    <string name="novel_works_tab_long">장편</string>
+    <string name="discover_rank_desc_novel_works">분량별로 엄선한 고평점 인기 소설</string>
+    <string name="rank_gate_benefit_novel_works">단편, 중편, 장편 엄선 소설 랭킹을 무제한으로 탐색할 수 있습니다.</string>
+
+    <string name="corpus_tag_detail_related_heading">관련 태그</string>
+    <string name="corpus_archive_artist_recovered">PixShaft 아카이브에서 작가 정보를 불러왔습니다</string>
+    <string name="corpus_archive_work_title">PixShaft 아카이브 복원</string>
+    <string name="corpus_archive_work_subtitle">원본 작품이 Pixiv에서 삭제·제한되어 아카이브 스냅샷을 표시합니다</string>
+    <string name="corpus_archive_artist_works_cta">작가 아카이브</string>
+    <string name="harvest_rank_eyebrow_max">MAX · 엄선</string>
+    <string name="harvest_rank_total_count">총 %1$s건</string>
+</resources>

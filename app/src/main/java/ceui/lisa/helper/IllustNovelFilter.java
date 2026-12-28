@@ -148,12 +148,27 @@ public class IllustNovelFilter {
      * {@link #shouldBlurAi(Illust, boolean, boolean)}。
      */
     public static boolean isAiWork(Illust illust) {
-        return isAiWork(illust.isCreatedByAI(), illust.getTagNames());
+        if (illust.isCreatedByAI()) {
+            return true;
+        }
+        return hasAiTagInTags(illust.getTags());
     }
 
     /** 小说版 {@link #isAiWork(Illust)}。 */
     public static boolean isAiWork(Novel novel) {
-        return isAiWork(novel.isCreatedByAI(), novel.getTagNames());
+        if (novel.isCreatedByAI()) {
+            return true;
+        }
+        return hasAiTagInTags(novel.getTags());
+    }
+
+    private static boolean hasAiTagInTags(List<Tag> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return false;
+        }
+        Set<String> disabled = Shaft.sSettings.getAiTagDisabledTags();
+        Set<String> userTags = Shaft.sSettings.getAiTagUserTags();
+        return AiTagRules.hasAiTagInTags(tags, disabled, userTags);
     }
 
     /**

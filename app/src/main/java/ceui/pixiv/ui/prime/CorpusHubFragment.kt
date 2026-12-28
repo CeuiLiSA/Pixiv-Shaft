@@ -150,15 +150,15 @@ class CorpusHubViewModel @Inject constructor(
 
     fun resetExploreFilters() {
         _exploreQuery.value = _exploreQuery.value.copy(
-            sort = CorpusWorkSort.POPULAR,
+            sort = CorpusWorkSort.ROAM,
             minBookmarks = 0,
             excludeAi = false,
         )
     }
 
-    fun offerHeroCover(url: String?) {
+    fun offerHeroCover(url: String?, replace: Boolean = false) {
         val clean = url?.trim().takeIf { !it.isNullOrEmpty() } ?: return
-        if (_heroCoverUrl.value == null) {
+        if (replace || _heroCoverUrl.value == null) {
             _heroCoverUrl.value = clean
         }
     }
@@ -370,6 +370,10 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
 
     override fun onCorpusHeroCoverCandidate(url: String) {
         hubModel.offerHeroCover(url)
+    }
+
+    override fun onCorpusHeroCoverCandidate(url: String, replace: Boolean) {
+        hubModel.offerHeroCover(url, replace = replace)
     }
 
     private fun setupChrome(b: FragmentCorpusHubBinding) {
