@@ -217,7 +217,7 @@ class KtlintStandaloneRunnerTest(unittest.TestCase):
             version = checker.read_ktlint_version(toml)
         self.assertEqual("1.8.0", version)
         urls = checker.ktlint_download_urls(version)
-        self.assertTrue(any("maven.apache.org" in u for u in urls))
+        self.assertIn("repo.maven.apache.org", urls[0])
         self.assertTrue(any("googleapis.com" in u for u in urls))
         self.assertTrue(any("aliyun.com" in u for u in urls))
         self.assertTrue(any("github.com/pinterest/ktlint/releases/download/1.8.0/ktlint" in u for u in urls))
@@ -251,6 +251,32 @@ class KtlintStandaloneRunnerTest(unittest.TestCase):
             self.assertEqual(dest, result)
             self.assertEqual(valid_jar_bytes, dest.read_bytes())
             self.assertEqual(3, mocked.call_count)
+
+    def test_download_ktlint_jar_falls_back_when_mirror_exceeds_time_budget(self):
+        jar = io.BytesIO()
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+        jar.seek(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "ktlint.jar"
+            with (
+                mock.patch("ktlint_changed.time.monotonic", side_effect=[0, 2, 2, 2]),
+                mock.patch(
+                    "ktlint_changed.urllib.request.urlopen",
+                    side_effect=[io.BytesIO(b"partial response"), jar],
+                ) as urlopen,
+            ):
+                checker.download_ktlint_jar(
+                    version="1.8.0",
+                    dest=dest,
+                    urls=["https://slow.example/ktlint.jar", "https://ok.example/ktlint.jar"],
+                    timeout=1,
+                )
+
+            self.assertEqual(2, urlopen.call_count)
+            self.assertTrue(zipfile.is_zipfile(dest))
+            self.assertFalse(dest.with_suffix(".jar.part").exists())
 
     def test_run_standalone_ktlint_accepts_exit_code_1_and_batches_files(self):
         with tempfile.TemporaryDirectory() as tmp:

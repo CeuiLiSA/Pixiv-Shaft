@@ -26,10 +26,10 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -41,6 +41,7 @@ KOTLIN_SUFFIXES = (".kt", ".kts")
 LIBS_VERSIONS_TOML = ROOT / "gradle" / "libs.versions.toml"
 KTLINT_VERSION_RE = re.compile(r'^\s*ktlint\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 KTLINT_BATCH_SIZE = 200
+KTLINT_SOCKET_TIMEOUT = 30
 
 
 def is_checked_kotlin_path(rel_path: str) -> bool:
@@ -292,8 +293,8 @@ def read_ktlint_version(libs_toml: Path = LIBS_VERSIONS_TOML) -> str:
 def ktlint_download_urls(version: str) -> list[str]:
     jar_path = f"com/pinterest/ktlint/ktlint-cli/{version}/ktlint-cli-{version}-all.jar"
     return [
-        f"https://maven-central.storage-download.googleapis.com/maven2/{jar_path}",
         f"https://repo.maven.apache.org/maven2/{jar_path}",
+        f"https://maven-central.storage-download.googleapis.com/maven2/{jar_path}",
         f"https://maven.aliyun.com/repository/public/{jar_path}",
         f"https://github.com/pinterest/ktlint/releases/download/{version}/ktlint",
     ]
@@ -303,7 +304,7 @@ def download_ktlint_jar(
     version: str,
     dest: Path,
     urls: list[str] | None = None,
-    timeout: int = 30,
+    timeout: int = 60,
 ) -> Path:
     candidates = urls if urls is not None else ktlint_download_urls(version)
     if not candidates:
@@ -315,8 +316,14 @@ def download_ktlint_jar(
         tmp_path = dest.with_suffix(dest.suffix + ".part")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Pixiv-Shaft-ktlint-ci/1.0"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out:
-                shutil.copyfileobj(resp, out)
+            deadline = time.monotonic() + timeout
+            socket_timeout = min(timeout, KTLINT_SOCKET_TIMEOUT)
+            with urllib.request.urlopen(req, timeout=socket_timeout) as resp, tmp_path.open("wb") as out:
+                # read1 returns available data so a trickling response cannot keep read(size) waiting.
+                while chunk := resp.read1(64 * 1024):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"download exceeded {timeout} seconds")
+                    out.write(chunk)
             if tmp_path.stat().st_size == 0 or not zipfile.is_zipfile(tmp_path):
                 raise ValueError("downloaded file is empty or not a valid JAR/ZIP archive")
             tmp_path.replace(dest)
