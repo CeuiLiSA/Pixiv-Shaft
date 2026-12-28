@@ -105,7 +105,8 @@ class MainBottomBarHideLabelsTest {
             binding.root.layout(0, 0, 1080, 1920)
         }
 
-        // 1. 液态玻璃默认开启文字：AUTO 模式且量到英文长标题宽度
+        // 1. 液态玻璃默认开启文字：先布局让 coordinatorLayout 拿到 1080px 宿主宽度，再应用样式测算
+        layoutRoot()
         ReflectionHelpers.callInstanceMethod<Void>(activity, "applyBottomBarStyle")
         layoutRoot()
         assertEquals(NavigationBarView.LABEL_VISIBILITY_AUTO, binding.navigationView.labelVisibilityMode)

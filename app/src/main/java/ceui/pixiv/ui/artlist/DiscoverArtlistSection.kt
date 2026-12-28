@@ -804,6 +804,7 @@ internal class DiscoverArtlistCardView(
         get() = glide ?: Glide.with(this)
 
     private var targetWidthPx: Int = context.dp(282)
+
     @Volatile
     private var boundCoverBindKey: String? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY

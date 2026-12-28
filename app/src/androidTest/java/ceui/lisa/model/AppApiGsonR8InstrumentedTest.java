@@ -277,7 +277,7 @@ public final class AppApiGsonR8InstrumentedTest {
         return new Illust(
                 null, null, 800, id, null, false, 0, false, null, null,
                 1, null, null, null, null, null, "r8-object-pool", null, 10, 20,
-                "illust", null, true, 1200, null, false, null, false);
+                "illust", null, true, 1200, null, null, false, null, false);
     }
 
     /**

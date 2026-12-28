@@ -292,7 +292,7 @@ class AccountSwitchShaderTransitionTest {
 
     @Test
     fun `reveal controller waits via layout listener when host is not yet laid out without spinning`() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = Robolectric.buildActivity(Activity::class.java).create()
         try {
             val activity = controller.get()
             val host = FrameLayout(activity)
@@ -322,7 +322,7 @@ class AccountSwitchShaderTransitionTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AccountSwitchMotionMath.REVEAL_DURATION_MS + 200L))
             assertEquals("Overlay must detach after layout-triggered reveal completes", 1, host.childCount)
         } finally {
-            controller.pause().stop().destroy()
+            controller.destroy()
         }
     }
 

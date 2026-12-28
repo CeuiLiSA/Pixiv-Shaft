@@ -391,8 +391,9 @@ class ApkDownloadManager @Inject constructor(private val app: Application) {
             if (hasId) {
                 val legacyId = mmkv.decodeLong(LEGACY_KEY_DOWNLOAD_ID, -1L)
                 if (legacyId != -1L) {
-                    (app.getSystemService(android.content.Context.DOWNLOAD_SERVICE)
-                            as? android.app.DownloadManager)?.remove(legacyId)
+                    val manager = app.getSystemService(android.content.Context.DOWNLOAD_SERVICE)
+                        as? android.app.DownloadManager
+                    manager?.remove(legacyId)
                     Timber.tag(TAG).i("已移除遗留的系统下载任务 %d", legacyId)
                 }
                 mmkv.removeValueForKey(LEGACY_KEY_DOWNLOAD_ID)
