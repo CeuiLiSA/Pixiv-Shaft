@@ -23,6 +23,7 @@ object AuthRoutes {
             path == "/v2/history/changes" || path == "/v2/history/windows" ||
             (path == "/v2/history/search" && request.method == "POST") ||
             path == "/v2/history/details" || path == "/v2/history/mutations" ||
+            path == "/v2/history/work-meta/check" || path == "/v2/history/work-meta/submit" ||
             // 跨端云同步 V2（免费全量开放，走标准账号 Bearer，零配对门槛，不含第三方密钥）。
             path.startsWith("/v2/sync/") ||
             // 跨端扫码登录：已登录扫描端动作（扫码认领/授权/拒绝）严格走标准账号 Bearer；

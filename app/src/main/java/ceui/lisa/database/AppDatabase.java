@@ -29,8 +29,10 @@ import ceui.pixiv.db.HistoryCloudDeleteMark;
 import ceui.pixiv.db.HistoryCloudMember;
 import ceui.pixiv.db.HistoryCloudSyncState;
 import ceui.pixiv.db.HistoryCloudVisitAck;
+import ceui.pixiv.db.HistoryDeadLetter;
 import ceui.pixiv.db.HistoryOperation;
 import ceui.pixiv.db.HistoryRecord;
+import ceui.pixiv.db.HistoryWorkMetaTask;
 import ceui.pixiv.db.LocalHistoryDao;
 import ceui.pixiv.db.HistoryImportDao;
 import ceui.pixiv.db.HistoryImportGuideChoice;
@@ -94,6 +96,8 @@ import timber.log.Timber;
                 HistoryImportGuideChoice.class,
                 HistoryImportSkip.class,
                 HistoryOperation.class,
+                HistoryDeadLetter.class,
+                HistoryWorkMetaTask.class,
                 HistoryCloudAttempt.class,
                 HistoryCloudCoverage.class,
                 HistoryCloudDeleteMark.class,
@@ -106,7 +110,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 53;
+    public static final int VERSION = 54;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -1010,6 +1014,38 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static boolean hasColumn(SupportSQLiteDatabase db, String table, String column) {
+        try (Cursor columns = db.query("PRAGMA table_info(`" + table + "`)")) {
+            int name = columns.getColumnIndexOrThrow("name");
+            while (columns.moveToNext()) {
+                if (column.equalsIgnoreCase(columns.getString(name))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static final Migration MIGRATION_53_54 = new Migration(53, 54) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            if (!hasColumn(db, "browse_history_cloud_attempt", "payload_mode")) {
+                db.execSQL("ALTER TABLE browse_history_cloud_attempt ADD COLUMN payload_mode TEXT");
+            }
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_dead_letter (" +
+                    "viewer_uid INTEGER NOT NULL, operation_id TEXT NOT NULL, op TEXT NOT NULL, " +
+                    "target_type TEXT, target_id INTEGER, viewed_at INTEGER, stage TEXT NOT NULL, " +
+                    "error TEXT NOT NULL, rejected_at INTEGER NOT NULL, PRIMARY KEY (viewer_uid, operation_id))");
+            db.execSQL("CREATE TABLE IF NOT EXISTS browse_history_work_meta_queue (" +
+                    "viewer_uid INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, " +
+                    "operation_id TEXT NOT NULL, order_id INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
+                    "viewed_at INTEGER NOT NULL, payload TEXT NOT NULL, needs_submit INTEGER NOT NULL, " +
+                    "PRIMARY KEY (viewer_uid, target_type, target_id))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_browse_history_work_meta_queue_viewer_uid_order_id " +
+                    "ON browse_history_work_meta_queue (viewer_uid, order_id)");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -1041,6 +1077,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_50_51,
             MIGRATION_51_52,
             MIGRATION_52_53,
+            MIGRATION_53_54,
     };
 
     /**

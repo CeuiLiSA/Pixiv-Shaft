@@ -129,13 +129,47 @@ data class HistoryCloudAttempt(
     val base: String,
     @ColumnInfo(name = "bound_through") val boundThrough: Long,
     val attempted: Boolean,
+    @ColumnInfo(name = "payload_mode") val payloadMode: String? = null,
+)
+
+@Entity(
+    tableName = "browse_history_work_meta_queue",
+    primaryKeys = ["viewer_uid", "target_type", "target_id"],
+    indices = [Index(value = ["viewer_uid", "order_id"])],
+)
+data class HistoryWorkMetaTask(
+    @ColumnInfo(name = "viewer_uid") val viewerUid: Long,
+    @ColumnInfo(name = "target_type") val targetType: String,
+    @ColumnInfo(name = "target_id") val targetId: Long,
+    @ColumnInfo(name = "operation_id") val operationId: String,
+    @ColumnInfo(name = "order_id") val orderId: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "viewed_at") val viewedAt: Long,
+    val payload: String,
+    @ColumnInfo(name = "needs_submit") val needsSubmit: Boolean = false,
 )
 
 sealed interface HistoryOperationPreparation {
-    data class Ready(val operation: HistoryOperation, val base: String, val generation: String) :
-        HistoryOperationPreparation
+    data class Ready(
+        val operation: HistoryOperation,
+        val base: String,
+        val generation: String,
+        val payloadMode: String? = null,
+    ) : HistoryOperationPreparation
 
     data class Expired(val operation: HistoryOperation) : HistoryOperationPreparation
+
+    data object Quarantined : HistoryOperationPreparation
+}
+
+internal sealed interface HistoryQueueHead {
+    data class Ready(val prepared: HistoryOperationPreparation.Ready) : HistoryQueueHead
+
+    data class NeedsPrecheck(val operation: HistoryOperation) : HistoryQueueHead
+
+    data class Expired(val operation: HistoryOperation) : HistoryQueueHead
+
+    data object Quarantined : HistoryQueueHead
 }
 
 internal const val CLOUD_KEY_VISIBLE = """
@@ -218,6 +252,51 @@ abstract class HistoryCloudDao {
 
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND order_id = :orderId AND operation_id = :operationId")
     abstract fun discardOperation(uid: Long, operationId: String, orderId: Long): Int
+
+    @Query("UPDATE browse_history_operation SET payload = :payload WHERE order_id = :orderId")
+    protected abstract fun updateUnsentPayload(orderId: Long, payload: String?)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract fun insertDeadLetter(deadLetter: HistoryDeadLetter)
+
+    @Transaction
+    open fun quarantineOperation(uid: Long, operationId: String, orderId: Long, stage: String, error: String) {
+        val operation = matchingOperation(uid, operationId, orderId) ?: return
+        insertDeadLetter(operation.toDeadLetter(stage, error))
+        discardOperation(uid, operationId, orderId)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract fun putWorkMeta(task: HistoryWorkMetaTask)
+
+    @Query("SELECT * FROM browse_history_work_meta_queue WHERE viewer_uid = :uid ORDER BY order_id LIMIT 1")
+    abstract fun nextWorkMeta(uid: Long): HistoryWorkMetaTask?
+
+    @Query("UPDATE browse_history_work_meta_queue SET needs_submit = 1 WHERE viewer_uid = :uid AND order_id = :orderId")
+    abstract fun markWorkMetaNeeded(uid: Long, orderId: Long): Int
+
+    @Query("DELETE FROM browse_history_work_meta_queue WHERE viewer_uid = :uid AND order_id = :orderId")
+    abstract fun discardWorkMeta(uid: Long, orderId: Long): Int
+
+    @Query("DELETE FROM browse_history_work_meta_queue WHERE viewer_uid = :uid AND created_at < :notBefore")
+    abstract fun expireWorkMeta(uid: Long, notBefore: Long)
+
+    @Query("DELETE FROM browse_history_work_meta_queue WHERE viewer_uid = :uid")
+    abstract fun clearWorkMeta(uid: Long)
+
+    @Query("DELETE FROM browse_history_work_meta_queue WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
+    abstract fun eraseWorkMetaKey(uid: Long, type: String, id: Long)
+
+    @Transaction
+    open fun quarantineWorkMeta(task: HistoryWorkMetaTask, stage: String, error: String) {
+        if (discardWorkMeta(task.viewerUid, task.orderId) == 0) return
+        insertDeadLetter(
+            HistoryDeadLetter(
+                task.viewerUid, task.operationId, "upsert", task.targetType, task.targetId,
+                task.viewedAt, stage, error, System.currentTimeMillis(),
+            ),
+        )
+    }
 
     @Query("DELETE FROM browse_history_cloud_member WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
     abstract fun eraseCloudKey(uid: Long, type: String, id: Long)
@@ -508,29 +587,97 @@ abstract class HistoryCloudDao {
     }
 
     @Transaction
-    open fun prepareNextOperation(
+    internal open fun inspectNextOperation(
         uid: Long,
         notBefore: Long,
         allowVisits: Boolean = true,
-    ): HistoryOperationPreparation? {
+    ): HistoryQueueHead? {
         val operation = nextOperation(uid, allowVisits) ?: return null
         val baseline = attempt(operation.orderId)
         if (operation.createdAt < notBefore || (operation.op == "upsert" && baseline == null)) {
-            return HistoryOperationPreparation.Expired(operation)
+            return HistoryQueueHead.Expired(operation)
         }
         val state = syncState(uid) ?: return null
-        if (baseline != null && baseline.generation != state.generation) return HistoryOperationPreparation.Expired(operation)
+        if (baseline != null && baseline.generation != state.generation) return HistoryQueueHead.Expired(operation)
+        // Also clean rows queued before this upgrade. A possibly committed request must replay unchanged.
+        val readyOperation = if (operation.payload != null && baseline?.attempted != true) {
+            when (val upload = cleanHistoryUploadPayload(operation.payload)) {
+                is HistoryUploadPayload.Rejected -> {
+                    quarantineOperation(uid, operation.operationId, operation.orderId, "prepare", upload.error)
+                    return HistoryQueueHead.Quarantined
+                }
+                is HistoryUploadPayload.Cleaned -> {
+                    if (upload.json != operation.payload) updateUnsentPayload(operation.orderId, upload.json)
+                    operation.copy(payload = upload.json)
+                }
+            }
+        } else {
+            operation
+        }
+        if (baseline != null && !baseline.attempted &&
+            readyOperation.op == "upsert" && readyOperation.payload != null &&
+            readyOperation.targetType != null && readyOperation.targetId != null
+        ) {
+            return HistoryQueueHead.NeedsPrecheck(readyOperation)
+        }
         // A visit's first attempt uses the sequence known when it was queued.
         // Persist the exact cursor so a lost receipt can be recovered with the same request.
         val ready = baseline ?: HistoryCloudAttempt(
-            operation.orderId,
+            readyOperation.orderId,
             state.generation,
             state.mutationBase,
             state.mutationThrough,
             attempted = true,
         )
         if (baseline == null || !baseline.attempted) putAttempt(ready.copy(attempted = true))
-        return HistoryOperationPreparation.Ready(operation, ready.base, ready.generation)
+        return HistoryQueueHead.Ready(
+            HistoryOperationPreparation.Ready(readyOperation, ready.base, ready.generation, ready.payloadMode),
+        )
+    }
+
+    @Transaction
+    internal open fun commitPrecheckedOperation(
+        uid: Long,
+        operationId: String,
+        orderId: Long,
+        viewerStatePayload: String?,
+        useViewerState: Boolean,
+    ): HistoryOperationPreparation.Ready? {
+        val operation = matchingOperation(uid, operationId, orderId) ?: return null
+        val baseline = attempt(orderId) ?: return null
+        val state = syncState(uid) ?: return null
+        if (baseline.generation != state.generation) return null
+        if (baseline.attempted) {
+            return HistoryOperationPreparation.Ready(operation, baseline.base, baseline.generation, baseline.payloadMode)
+        }
+        val finalOperation = if (useViewerState) {
+            if (viewerStatePayload != operation.payload) updateUnsentPayload(orderId, viewerStatePayload)
+            operation.copy(payload = viewerStatePayload)
+        } else {
+            operation
+        }
+        val mode = if (useViewerState) "viewer_state" else null
+        putAttempt(baseline.copy(attempted = true, payloadMode = mode))
+        return HistoryOperationPreparation.Ready(finalOperation, baseline.base, baseline.generation, mode)
+    }
+
+    @Transaction
+    open fun prepareNextOperation(
+        uid: Long,
+        notBefore: Long,
+        allowVisits: Boolean = true,
+    ): HistoryOperationPreparation? = when (val head = inspectNextOperation(uid, notBefore, allowVisits)) {
+        null -> null
+        is HistoryQueueHead.Ready -> head.prepared
+        is HistoryQueueHead.Expired -> HistoryOperationPreparation.Expired(head.operation)
+        HistoryQueueHead.Quarantined -> HistoryOperationPreparation.Quarantined
+        is HistoryQueueHead.NeedsPrecheck -> commitPrecheckedOperation(
+            uid,
+            head.operation.operationId,
+            head.operation.orderId,
+            viewerStatePayload = null,
+            useViewerState = false,
+        )
     }
 
     @Transaction
@@ -542,6 +689,8 @@ abstract class HistoryCloudDao {
         through: Long?,
         base: String?,
         accepted: Boolean,
+        workMetaPayload: String? = null,
+        workMetaNeedsSubmit: Boolean = false,
     ): Boolean {
         val operation = matchingOperation(uid, operationId, orderId) ?: return false
         if (attempt(orderId)?.takeIf { it.attempted }?.generation != generation) return false
@@ -556,13 +705,26 @@ abstract class HistoryCloudDao {
                     val type = requireNotNull(operation.targetType)
                     val id = requireNotNull(operation.targetId)
                     val viewedAt = requireNotNull(operation.viewedAt)
-                    if (hasExactLocalVisit(uid, type, id, viewedAt)) {
-                        putAck(HistoryCloudVisitAck(uid, type, id, viewedAt, through))
-                    }
+                    val hasLocalVisit = hasExactLocalVisit(uid, type, id, viewedAt)
+                    if (hasLocalVisit) putAck(HistoryCloudVisitAck(uid, type, id, viewedAt, through))
                     val deletedAt = newestDelete(uid, type, id)
                     if (deletedAt != null && deletedAt >= through) {
                         eraseConfirmedLocal(uid, type, id, deletedAt)
                         eraseDeletedAcks(uid, type, id, deletedAt)
+                    } else if (hasLocalVisit && workMetaPayload != null) {
+                        putWorkMeta(
+                            HistoryWorkMetaTask(
+                                viewerUid = uid,
+                                targetType = type,
+                                targetId = id,
+                                operationId = operationId,
+                                orderId = orderId,
+                                createdAt = operation.createdAt,
+                                viewedAt = viewedAt,
+                                payload = workMetaPayload,
+                                needsSubmit = workMetaNeedsSubmit,
+                            ),
+                        )
                     }
                     dirtyCoverage(uid, type, through)
                 }
