@@ -1,10 +1,12 @@
 package ceui.lisa.activities
 
+import android.view.Gravity
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.view.children
 import androidx.core.view.isVisible
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.MutableLiveData
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.BuildConfig
@@ -29,6 +31,8 @@ import ceui.pixiv.ui.navigation.drawer.DrawerMenuStore
 import ceui.pixiv.ui.navigation.drawer.DrawerMenuViewModel
 import ceui.pixiv.ui.navigation.drawer.DrawerRowView
 import ceui.pixiv.ui.navigation.drawer.DrawerSection
+import ceui.pixiv.ui.navigation.drawer.DrawerSheetLayout
+import ceui.pixiv.ui.navigation.drawer.DrawerTileView
 import ceui.pixiv.ui.navigation.drawer.toItems
 import ceui.pixiv.witstudio.theme.dp
 import org.junit.After
@@ -142,7 +146,22 @@ class DrawerFeedbackTest {
             logIn(123L)
             for (editing in listOf(false, true)) {
                 viewModel.setEditing(editing)
-                val rows = render().children.filterIsInstance<DrawerRowView>().toList()
+                val list = render()
+                val tiles = list.children.filterIsInstance<DrawerTileView>().toList()
+                assertEquals(DrawerCustomization.DEFAULT_QUICK.size, tiles.size)
+                tiles.forEach { tile ->
+                    assertEquals("大字体下常用快捷卡应退回单列", list.width, tile.width)
+                    tile.texts().filter { it.isVisible && it.text.isNotEmpty() }.forEach { title ->
+                        for (line in 0 until title.lineCount) {
+                            assertEquals(title.text.toString(), 0, title.layout.getEllipsisCount(line))
+                        }
+                        assertTrue(title.bottom <= tile.height)
+                    }
+                    tile.children.filter { it.isVisible }.forEach {
+                        assertTrue(it.left >= 0 && it.right <= tile.width)
+                    }
+                }
+                val rows = list.children.filterIsInstance<DrawerRowView>().toList()
                 assertTrue(rows.size > 15)
                 rows.forEach { row ->
                     row.texts().filter { it.isVisible && it.text.isNotEmpty() }.forEach { title ->
@@ -301,5 +320,52 @@ class DrawerFeedbackTest {
         assertTrue(fired)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(viewModel.uiState.value.toItems().size, list.adapter?.itemCount)
+    }
+
+    @Test
+    fun `抽屉容器保证 64dp 最小留白且大屏封顶 296dp`() {
+        fun measureDrawer(screenWidthDp: Int, startCutoutDp: Int = 0): Int {
+            val drawer = DrawerLayout(context)
+            val content = View(context)
+            drawer.addView(content, DrawerLayout.LayoutParams(DrawerLayout.LayoutParams.MATCH_PARENT, DrawerLayout.LayoutParams.MATCH_PARENT))
+            val sheet = DrawerSheetLayout(context).apply {
+                startCutoutPx = context.dp(startCutoutDp)
+            }
+            drawer.addView(
+                sheet,
+                DrawerLayout.LayoutParams(
+                    DrawerLayout.LayoutParams.MATCH_PARENT,
+                    DrawerLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.START,
+                ),
+            )
+            drawer.measure(
+                View.MeasureSpec.makeMeasureSpec(context.dp(screenWidthDp), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(context.dp(800), View.MeasureSpec.EXACTLY),
+            )
+            return sheet.measuredWidth
+        }
+
+        assertEquals("320dp 屏应留出 64dp 主页", context.dp(256), measureDrawer(320))
+        assertEquals("360dp 屏应留出 64dp 主页而非占满 93%", context.dp(296), measureDrawer(360))
+        assertEquals("412dp 屏应封顶 296dp", context.dp(296), measureDrawer(412))
+        assertEquals("横屏挖孔补足宽度且不越界", context.dp(332), measureDrawer(800, startCutoutDp = 36))
+    }
+
+    @Test
+    fun `常用快捷卡在 296dp 抽屉内排成 2 列并齐高，右列左缘在中线左侧`() {
+        logIn(123L)
+        // 296dp 抽屉减去两侧各 12dp padding = 272dp 内容宽
+        val list = render(widthDp = 272)
+        val tiles = list.children.filterIsInstance<DrawerTileView>().toList()
+        assertEquals(4, tiles.size)
+        val (t0, t1, t2, t3) = tiles
+        assertEquals(0, t0.left)
+        assertEquals(context.dp(8), t1.left - t0.right)
+        assertEquals(list.width, t1.right)
+        assertEquals("同行两张卡应齐高", t0.height, t1.height)
+        assertEquals("两行之间应保留 8dp 竖向间距", context.dp(8), t2.top - t0.bottom)
+        assertEquals(t2.height, t3.height)
+        assertTrue("360dp 屏上右列左缘应在屏幕中线 180dp 左侧", t1.left + context.dp(12) < context.dp(180))
     }
 }

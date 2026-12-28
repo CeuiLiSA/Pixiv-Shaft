@@ -112,7 +112,7 @@ data class DrawerCustomization(
             DrawerEntry.SETTINGS,
         )
 
-        /** 两行四列。再多就挤掉下面的列表，「常用」也失去意义。 */
+        /** 最多 8 个（默认 2 列共 4 行）。再多就挤掉下面的列表，「常用」也失去意义。 */
         const val MAX_QUICK = 8
 
         private const val KEY_QUICK = "quick"

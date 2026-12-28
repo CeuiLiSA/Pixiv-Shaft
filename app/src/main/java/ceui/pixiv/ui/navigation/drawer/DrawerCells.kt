@@ -32,12 +32,11 @@ import ceui.pixiv.ui.navigation.DrawerIconCatalog
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.IconButton
 import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.card
+import ceui.pixiv.witstudio.theme.cardSurface
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
 import ceui.pixiv.witstudio.theme.hairlinePx
-import ceui.pixiv.witstudio.theme.iconTile
 import ceui.pixiv.witstudio.theme.label
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.pressScale
@@ -376,56 +375,86 @@ internal class DrawerRowView(
     }
 }
 
-/** 常用磁贴：异形图标容器 + 两行以内的标题。编辑态右上角长出减号，整块点按即移出常用。 */
+/**
+ * 常用快捷卡（2 列 Bento 布局）：左 30dp V3 异形图标块 + 右标题，整卡 52dp 起可点。
+ * 相比四列纵向小磁贴，抽屉可收窄至 296dp 且右列左缘落在屏幕中线左侧，兼顾单手可达与首屏密度；
+ * 编辑态行尾长出减号，整块点按即移出常用，长按拖动排序。
+ */
 @SuppressLint("ViewConstructor")
 internal class DrawerTileView(
     context: Context,
-    palette: V3Palette,
+    private val palette: V3Palette,
     private val actions: DrawerCellActions,
 ) : FrameLayout(context) {
 
-    private val tile = context.iconTile(R.drawable.ic_help_outline_black_24dp, 48)
-    private val icon = tile.getChildAt(0) as ImageView
-    private val badge = DrawerBadgeView(context, palette)
+    private val icon = ImageView(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val tile = FrameLayout(context).apply {
+        val r = context.dpF(10f)
+        val cut = context.dpF(4f)
+        background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(r, r, r, r, r, r, cut, cut)
+            setColor(palette.alpha15)
+        }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(icon, LayoutParams(context.dp(17), context.dp(17), Gravity.CENTER))
+    }
 
-    /** 磁贴只有 48dp，放不下「NEW」胶囊，用一枚带底色描边的圆点代替。 */
+    /** 紧凑卡里不塞「NEW」胶囊，沿用图标块右上带底色描边的圆点。 */
     private val newDot = View(context).apply {
-        background = shape(context.dpF(99f), palette.primary, context.color(R.color.v3_bg), context.dp(2))
+        background = shape(context.dpF(99f), palette.primary, palette.cardFill, context.dp(2))
         isVisible = false
     }
-    private val removeMark = ImageView(context).apply {
-        setImageResource(R.drawable.ic_drawer_hide_24)
-        imageTintList = tint(palette.textAccent)
-        background = shape(context.dpF(99f), context.color(R.color.v3_bg))
-        isVisible = false
+    private val iconStage = FrameLayout(context).apply {
+        clipChildren = false
+        clipToPadding = false
+        addView(tile, LayoutParams(context.dp(30), context.dp(30), Gravity.CENTER))
+        addView(
+            newDot,
+            LayoutParams(context.dp(10), context.dp(10), Gravity.TOP or Gravity.END).apply {
+                translationX = context.dpF(2f)
+                translationY = -context.dpF(2f)
+            }
+        )
     }
-    private val title = context.label("", 12f, 500).apply {
-        gravity = Gravity.CENTER_HORIZONTAL
+    private val title = context.label("", 13f, 500).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }
+    private val badge = DrawerBadgeView(context, palette)
+    private val removeMark = ImageView(context).apply {
+        setImageResource(R.drawable.ic_drawer_hide_24)
+        imageTintList = tint(palette.textAccent)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        isVisible = false
+    }
     private val content = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(context.dp(2), context.dp(6), context.dp(2), context.dp(8))
-        background = context.ripple(null, shape(context.dpF(17f), Color.WHITE))
-        val stage = FrameLayout(context).apply {
-            addView(tile, LayoutParams(context.dp(48), context.dp(48), Gravity.CENTER))
-            addView(
-                newDot,
-                LayoutParams(context.dp(13), context.dp(13), Gravity.TOP or Gravity.END).apply {
-                    topMargin = context.dp(1)
-                    marginEnd = context.dp(4)
-                }
-            )
-            addView(removeMark, LayoutParams(context.dp(22), context.dp(22), Gravity.TOP or Gravity.END))
-            addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
-        }
-        addView(stage, LinearLayout.LayoutParams(context.dp(60), context.dp(54)))
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = context.dp(52)
+        clipChildren = false
+        clipToPadding = false
+        setPaddingRelative(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+        background = context.cardSurface(16)
         addView(
-            title,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = context.dp(4)
+            iconStage,
+            LinearLayout.LayoutParams(context.dp(30), context.dp(30)).apply {
+                marginEnd = context.dp(7)
+            }
+        )
+        addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(
+            badge,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = context.dp(4)
+            }
+        )
+        addView(
+            removeMark,
+            LinearLayout.LayoutParams(context.dp(20), context.dp(20)).apply {
+                marginStart = context.dp(4)
             }
         )
         isClickable = true
@@ -434,23 +463,43 @@ internal class DrawerTileView(
     }
 
     private var item: DrawerItem.Tile? = null
-    private val lift = LiftAnimator(this, 1.08f)
+    private var singleColumn = false
+    private val lift = LiftAnimator(this, 1.04f)
 
     init {
-        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        clipChildren = false
+        clipToPadding = false
+        // MATCH_PARENT 高度配合 GridLayoutManager 同行二轮测量，同行两张卡自动齐高
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         ViewCompat.setAccessibilityDelegate(
             content,
             MoveActionsDelegate({ item?.takeIf { it.editing }?.entry }, actions)
         )
     }
 
-    fun bind(next: DrawerItem.Tile, animate: Boolean) {
+    fun setSingleColumn(value: Boolean) {
+        if (singleColumn == value) return
+        singleColumn = value
+        if (value) {
+            title.maxLines = Int.MAX_VALUE
+            title.ellipsize = null
+        } else {
+            title.maxLines = 2
+            title.ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+
+    fun bind(next: DrawerItem.Tile, animate: Boolean, singleColumn: Boolean) {
         val previous = item
         item = next
+        setSingleColumn(singleColumn)
         val entry = next.entry
         val name = context.getString(entry.titleRes)
-        icon.setImageResource(DrawerIconCatalog.iconFor(entry.actionId))
-        title.text = name
+        if (previous?.entry != entry) {
+            icon.setImageResource(DrawerIconCatalog.iconFor(entry.actionId))
+            icon.imageTintList = tint(palette.textAccent)
+            title.text = name
+        }
         badge.show(next.badge as? DrawerBadge.Unread)
         newDot.isVisible = next.badge == DrawerBadge.New
 
@@ -475,8 +524,12 @@ internal class DrawerTileView(
     }
 
     fun setDragging(dragging: Boolean) {
-        // 磁贴平时没有底，拖起来垫一张卡，免得和压在下面的那枚文字叠在一起
-        background = if (dragging) context.card(17) else null
+        content.background = if (dragging) {
+            shape(context.dpF(16f), palette.cardFill, palette.alpha30, context.hairlinePx())
+        } else {
+            context.cardSurface(16)
+        }
+        content.elevation = if (dragging) context.dpF(6f) else 0f
         lift.setLifted(dragging)
     }
 }

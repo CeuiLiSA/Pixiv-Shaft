@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.navigation.drawer
 
 import android.content.Context
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -46,7 +47,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
     private val palette = V3Palette.from(context)
     private val menuAdapter = MenuAdapter()
     private var items = mutableListOf<DrawerItem>()
-    private var tileColumns = 4
+    private var tileColumns = SPAN_COUNT
 
     /** 手里正拖着的那一条。上一条的归位动画没走完就又拖起一条时，以最新这条为准。 */
     private var dragged: ViewHolder? = null
@@ -93,6 +94,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
             removeDuration = 120
             moveDuration = 280
         }
+        addItemDecoration(TileGapDecoration())
         touchHelper.attachToRecyclerView(this)
     }
 
@@ -111,6 +113,8 @@ internal class DrawerMenuListView @JvmOverloads constructor(
         pending = null
         val old = items.toList()
         if (old == next) return
+        val oldTileCount = old.count { it is DrawerItem.Tile }
+        val newTileCount = next.count { it is DrawerItem.Tile }
         items = next.toMutableList()
         DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = old.size
@@ -121,6 +125,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
             // 带 payload 才会原地复用 ViewHolder，浏览 ↔ 编辑的形变动画靠它
             override fun getChangePayload(o: Int, n: Int): Any = PAYLOAD_MORPH
         }).dispatchUpdatesTo(menuAdapter)
+        if (oldTileCount != newTileCount) invalidateItemDecorations()
     }
 
     /**
@@ -144,15 +149,45 @@ internal class DrawerMenuListView @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        // 磁贴每行 4 枚；字体放大或抽屉太窄时退到 2 枚。不用 3：默认四枚会剩一个孤零零的
+        // 常用快捷卡默认每行 2 列（左图标右文字）；窄抽屉或字体放大时退回 1 列，保住单行可读
         val content = View.MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
         val wanted = context.dp(TILE_MIN_WIDTH_DP) * resources.configuration.fontScale.coerceAtLeast(1f)
-        val columns = if (content >= wanted * 4) 4 else 2
+        val columns = if (content >= wanted * 2) 2 else 1
         if (columns != tileColumns) {
             tileColumns = columns
             grid.spanSizeLookup.invalidateSpanIndexCache()
+            invalidateItemDecorations()
+            for (i in 0 until childCount) {
+                (getChildAt(i) as? DrawerTileView)?.setSingleColumn(columns == 1)
+            }
         }
         super.onMeasure(widthSpec, heightSpec)
+    }
+
+    /** 2 列 Bento 快捷卡内侧留 8dp 缝、外侧与下方分段行齐平；末行底距交回下方 SectionHeader。 */
+    private inner class TileGapDecoration : ItemDecoration() {
+        override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: State) {
+            if (view !is DrawerTileView) return
+            val gap = context.dp(TILE_GAP_DP)
+            val lp = view.layoutParams as? GridLayoutManager.LayoutParams ?: return
+            if (tileColumns > 1 && lp.spanSize < SPAN_COUNT) {
+                val half = gap / 2
+                val isStart = lp.spanIndex == 0
+                val rtl = parent.layoutDirection == LAYOUT_DIRECTION_RTL
+                if (isStart) {
+                    if (rtl) outRect.left = half else outRect.right = half
+                } else {
+                    if (rtl) outRect.right = half else outRect.left = half
+                }
+            }
+            val pos = parent.getChildAdapterPosition(view)
+            if (pos != NO_POSITION) {
+                val nextRowStart = pos + (tileColumns - lp.spanIndex)
+                if (items.getOrNull(nextRowStart) is DrawerItem.Tile) {
+                    outRect.bottom = gap
+                }
+            }
+        }
     }
 
     // ── 拖动 ──────────────────────────────────────────────────────────
@@ -182,7 +217,11 @@ internal class DrawerMenuListView @JvmOverloads constructor(
         val moved = items.removeAt(from)
         items.add(to, moved)
         menuAdapter.notifyItemMoved(from, to)
-        if (moved is DrawerItem.Row) renumber(moved.entry.section)
+        when (moved) {
+            is DrawerItem.Row -> renumber(moved.entry.section)
+            is DrawerItem.Tile -> invalidateItemDecorations()
+            else -> Unit
+        }
     }
 
     /** 换位后邻居的分段圆角立刻跟上，不等松手；缓存在屏外的那几行改为重新绑定。 */
@@ -235,7 +274,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
 
         /**
          * 过半就换位：挑中心离手里这块最近的那个，且要比它自己原来的格子更近。
-         * 平台默认要整块越过目标才算，四列磁贴之间拖起来明显迟钝。
+         * 平台默认要整块越过目标才算，网格磁贴之间拖起来明显迟钝。
          */
         override fun chooseDropTarget(
             selected: ViewHolder,
@@ -315,7 +354,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
             val context = parent.context
             return when (viewType) {
-                TYPE_QUICK_HEADER -> PlainHolder(DrawerQuickHeaderView(context, palette, cellActions).full(topDp = 8, bottomDp = 2))
+                TYPE_QUICK_HEADER -> PlainHolder(DrawerQuickHeaderView(context, palette, cellActions).full(topDp = 4, bottomDp = 0))
                 TYPE_TILE -> TileHolder(DrawerTileView(context, palette, cellActions).full())
                 TYPE_ROW -> {
                     val row = DrawerRowView(context, palette, cellActions).full(bottomDp = 2)
@@ -343,7 +382,7 @@ internal class DrawerMenuListView @JvmOverloads constructor(
         private fun bind(holder: ViewHolder, position: Int, animate: Boolean) {
             when (val item = items[position]) {
                 is DrawerItem.QuickHeader -> (holder.itemView as DrawerQuickHeaderView).bind(item)
-                is DrawerItem.Tile -> (holder as TileHolder).tile.bind(item, animate)
+                is DrawerItem.Tile -> (holder as TileHolder).tile.bind(item, animate, singleColumn = tileColumns == 1)
                 is DrawerItem.Row -> (holder as RowHolder).row.bind(item, animate)
                 is DrawerItem.SectionHeader -> (holder.itemView as TextView).setText(item.section.titleRes)
                 is DrawerItem.HiddenHeader -> {
@@ -375,8 +414,9 @@ internal class DrawerMenuListView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val SPAN_COUNT = 4
-        const val TILE_MIN_WIDTH_DP = 56
+        const val SPAN_COUNT = 2
+        const val TILE_MIN_WIDTH_DP = 110
+        const val TILE_GAP_DP = 8
         const val REVEAL_BASE_DP = 10
         const val REVEAL_DEPTH_DP = 44
         const val PAYLOAD_MORPH = "morph"

@@ -145,7 +145,9 @@ class HomeDrawerMenu(
             )
             val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
             val side = activity.dp(12)
-            val start = side + if (rtl) bars.right else bars.left
+            val startInset = if (rtl) bars.right else bars.left
+            binding.navView.startCutoutPx = startInset
+            val start = side + startInset
             header.setPaddingRelative(start, bars.top + activity.dp(12), side, activity.dp(8))
             list.setPaddingRelative(start, 0, side, bars.bottom + activity.dp(24))
             insets

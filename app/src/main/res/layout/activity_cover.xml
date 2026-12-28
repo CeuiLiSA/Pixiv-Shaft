@@ -75,12 +75,12 @@
 
     </LinearLayout>
 
-    <!-- 侧边栏（#1482）：头部固定，账号卡与编辑栏叠在同一格里互换；下面是可自定义的入口列表。
+    <!-- 侧边栏（#1482 / #1496）：头部固定，账号卡与编辑栏叠在同一格里互换；下面是可自定义的入口列表。
          外观、安全区与编辑态由 HomeDrawerMenu 负责，条目见 DrawerCatalog。
-         DrawerLayout 会给抽屉留出至少 64dp 的主页，窄屏上宽度自动收窄。 -->
-    <LinearLayout
+         layout_width 必须为 match_parent，DrawerLayout 的 64dp 最小留白才会生效；上限由 DrawerSheetLayout 封顶到 296dp。 -->
+    <ceui.pixiv.ui.navigation.drawer.DrawerSheetLayout
         android:id="@+id/nav_view"
-        android:layout_width="336dp"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@drawable/bg_drawer_sheet"
@@ -118,18 +118,16 @@
                     app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle" />
 
                 <!--
-                    文字区右边界压在切换按钮的盒子里（marginEnd 8 → 2），换 6dp 给邮箱。
-                    按钮盒 40dp 而图标只有 24dp，左右各 8dp 是空气，文字推进 6dp 后与图标
-                    之间仍有 10dp 视觉间隔；不推这一下，12sp Montserrat 下 19 个字符的
-                    邮箱要 141.3dp，而原来只有 138dp —— 差 3.3dp，正好够丢最后一个字符
-                    再补一个省略号，看着像「省了但没完全省」。
+                    文字区紧贴切换按钮左缘（marginEnd=0）：48dp 按钮盒里图标占 24dp，左右各有 12dp 透明沿，
+                    文字与图标之间仍保留 12dp 视觉间隔；在 296dp 抽屉宽下为 12sp Montserrat 邮箱留出 142dp，
+                    19 个字符的邮箱（~141.3dp）不至于只省最后一个字符。
                 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_centerVertical="true"
                     android:layout_marginStart="14dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_marginEnd="0dp"
                     android:layout_toStartOf="@+id/drawer_switch_account"
                     android:layout_toEndOf="@id/user_head"
                     android:orientation="vertical">
@@ -203,11 +201,11 @@
                 -->
                 <ImageButton
                     android:id="@+id/drawer_switch_account"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
-                    android:layout_marginEnd="-8dp"
+                    android:layout_marginEnd="-12dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/drawer_switch_account"
                     android:scaleType="centerInside"
@@ -283,6 +281,6 @@
             android:paddingHorizontal="12dp"
             android:paddingBottom="24dp" />
 
-    </LinearLayout>
+    </ceui.pixiv.ui.navigation.drawer.DrawerSheetLayout>
 
 </androidx.drawerlayout.widget.DrawerLayout>
