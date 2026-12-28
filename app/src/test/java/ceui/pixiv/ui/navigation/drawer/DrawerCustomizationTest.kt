@@ -144,7 +144,7 @@ class DrawerCustomizationTest {
                 "usage", "login_invite", "referral",
                 "history", "downloads", "snapshots", "notifications", "muted", "event_history",
                 "settings", "qr_login", "ai_upscale", "local_manga_translate", "reverse_search", "about",
-                "discovery", "local_novel", "network_test", "liquid_glass_debug",
+                "discovery", "local_novel", "network_test",
                 "developer_feedback",
             ),
             DrawerEntry.entries.map { it.key },

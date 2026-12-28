@@ -63,7 +63,6 @@ enum class DrawerEntry(
     DISCOVERY("discovery", DrawerSection.EXPERIMENTAL, R.id.nav_discovery, R.string.string_discovery),
     LOCAL_NOVEL("local_novel", DrawerSection.EXPERIMENTAL, R.id.nav_local_novel, R.string.local_novel_entry),
     NETWORK_TEST("network_test", DrawerSection.EXPERIMENTAL, R.id.nav_network_test, R.string.nav_network_test_entry),
-    LIQUID_GLASS_DEBUG("liquid_glass_debug", DrawerSection.EXPERIMENTAL, R.id.nav_liquid_glass_debug, R.string.nav_liquid_glass_debug),
 
     DEVELOPER_FEEDBACK("developer_feedback", DrawerSection.CONTACT, R.id.nav_developer_feedback, R.string.drawer_developer_feedback),
     ;

@@ -35,7 +35,6 @@ data class DrawerGates(
         DrawerEntry.LOCAL_NOVEL,
         DrawerEntry.NETWORK_TEST -> experimentalAllowed
         DrawerEntry.DISCOVERY -> experimentalAllowed && discoveryReady
-        DrawerEntry.LIQUID_GLASS_DEBUG -> isDebug
         DrawerEntry.DEVELOPER_FEEDBACK -> feedbackEnabled
         else -> true
     }
