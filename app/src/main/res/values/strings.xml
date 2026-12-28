@@ -3439,6 +3439,7 @@
     <string name="cf_preferred_edge_dns_non_cf_ip">解析成功，但 IP 不在 Cloudflare 公开的 IPv4 段中</string>
     <string name="cf_preferred_edge_dns_failed">解析失败（超时 / 域名 IP 无记录）</string>
     <string name="network_test_dns_cf_ip_skipped">已跳过（锁定 CF 优选 IP：%1$s）</string>
+    <string name="network_test_dns_cf_image_edge">已跳过（图片请求首选 CF 边缘：%1$s）</string>
     <string name="network_test_dns_cf_domain_target">已转为检查 CF 优选域名：%1$s</string>
     <string name="comment_emoji_picker">表情</string>
     <string name="comment_emoji_tab_kaomoji">绘文字</string>

@@ -10,8 +10,13 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelStore
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.http.CfPreferredDns
+import ceui.lisa.http.ImageHostManager
 import ceui.lisa.utils.Settings
 import com.hjq.toast.Toaster
+import java.net.Inet4Address
+import java.net.InetAddress
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -61,6 +66,35 @@ class NetworkTestScopeAndPixshaftTest {
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", oldContext)
         Shaft.sSettings = oldSettings
         server.shutdown()
+    }
+
+    @Test
+    fun testNonDirectCloudflareImageHandshakeUsesDownloadDnsOrder() {
+        val host = "i.pximg.net"
+        val configClass = Class.forName("ceui.pixiv.ui.debug.NetworkTestViewModel\$TargetConfig")
+        val kindClass = Class.forName("ceui.pixiv.ui.debug.NetworkTestViewModel\$TargetKind")
+        val kind = java.lang.Enum.valueOf(kindClass.asSubclass(Enum::class.java), "IMAGE")
+        val ctor = configClass.declaredConstructors.first { it.parameterTypes.size == 7 }.apply { isAccessible = true }
+        val config = ctor.newInstance(host, "", null, kind, false, null, null)
+        val tcpProbeAddress = InetAddress.getByName("192.0.2.1") as Inet4Address
+        val oldMode = ImageHostManager.getMode()
+
+        try {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+            val client = ReflectionHelpers.callInstanceMethod<OkHttpClient>(
+                vm,
+                "buildHandshakeClient",
+                ReflectionHelpers.ClassParameter.from(configClass, config),
+                ReflectionHelpers.ClassParameter.from(Inet4Address::class.java, tcpProbeAddress),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true),
+            )
+            val expected = CfPreferredDns.cloudflareImageAddresses(host)
+            assertTrue(expected.size > 1)
+            assertEquals(expected, client.dns.lookup(host))
+        } finally {
+            ImageHostManager.setMode(oldMode)
+        }
     }
 
     @Test

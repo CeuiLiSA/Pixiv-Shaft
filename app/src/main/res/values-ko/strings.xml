@@ -4174,4 +4174,5 @@
     <string name="detail_page_transform_luma_bloom_desc">하이라이트 우선 노출과 필름 빛샘</string>
     <string name="detail_page_transform_none">기본 슬라이드</string>
     <string name="detail_page_transform_none_desc">셰이더 없는 기본 좌우 슬라이드</string>
+    <string name="network_test_dns_cf_image_edge">건너뜀(이미지 요청에 우선 사용하는 Cloudflare 엣지: %1$s)</string>
 </resources>
