@@ -53,7 +53,11 @@ import javax.inject.Singleton
  * 构造不做任何 IO，真正的读缓存 / 拉取从 [start] 开始。
  */
 @Singleton
-class RemoteAppConfig @Inject constructor() {
+class RemoteAppConfig @Inject constructor(
+    private val gsonProvider: dagger.Lazy<Gson>,
+) {
+
+    internal constructor() : this(dagger.Lazy { Gson() })
 
     private val initialized = AtomicBoolean(false)
     private val fetching = AtomicBoolean(false)
@@ -664,7 +668,7 @@ class RemoteAppConfig @Inject constructor() {
 
     private fun rankGateKey(uid: Long) = KEY_RANK_GATE_PREFIX + uid
 
-    private val gson by lazy { Gson() }
+    private val gson: Gson get() = gsonProvider.get()
 
     private companion object {
         const val TAG = "RemoteAppConfig"

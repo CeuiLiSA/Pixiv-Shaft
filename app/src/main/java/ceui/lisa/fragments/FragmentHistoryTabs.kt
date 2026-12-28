@@ -23,8 +23,8 @@ import androidx.fragment.app.FragmentPagerAdapter
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewpager.widget.ViewPager
 import ceui.lisa.R
 import ceui.lisa.activities.BaseActivity
@@ -37,22 +37,23 @@ import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.BrowseHistoryImport
 import ceui.pixiv.db.HistoryViewer
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.history.BrowseHistoryBackup
+import ceui.pixiv.ui.history.HISTORY_ONLINE_SEARCH_QUERY_MAX
 import ceui.pixiv.ui.history.HistoryDeviceAccess
 import ceui.pixiv.ui.history.HistoryDeviceCapabilities
-import ceui.pixiv.ui.history.HISTORY_ONLINE_SEARCH_QUERY_MAX
 import ceui.pixiv.ui.history.HistoryDeviceDialog
 import ceui.pixiv.ui.history.HistoryOnlineSearchResult
 import ceui.pixiv.ui.history.HistorySync
-import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
-import ceui.pixiv.ui.common.viewBinding
-import ceui.pixiv.ui.history.BrowseHistoryBackup
-import timber.log.Timber
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.v3Font
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,8 +64,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
+import timber.log.Timber
 
 @AndroidEntryPoint
 class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
@@ -125,9 +125,9 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         }
 
         val tabs = listOf(
-            getString(R.string.string_246) to 0,    // 插画/漫画
-            getString(R.string.string_237) to 1,    // 小说
-            getString(R.string.tab_user) to -1,     // 用户
+            getString(R.string.string_246) to 0, // 插画/漫画
+            getString(R.string.string_237) to 1, // 小说
+            getString(R.string.tab_user) to -1, // 用户
         )
 
         val fragments = tabs.map { (_, type) ->
@@ -139,7 +139,8 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         }
 
         binding.viewPager.adapter = object : FragmentPagerAdapter(
-            childFragmentManager, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT
+            childFragmentManager,
+            BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT
         ) {
             override fun getItem(position: Int): Fragment = fragments[position]
             override fun getCount(): Int = tabs.size
@@ -212,14 +213,24 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         }
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                R.id.action_delete -> { showClearAllDialog(); true }
+                R.id.action_delete -> {
+                    showClearAllDialog()
+                    true
+                }
                 R.id.action_more -> {
                     val anchor = binding.toolbar.findViewById<View>(R.id.action_more) ?: binding.toolbar
                     showHistoryMoreMenu(anchor)
                     true
                 }
-                R.id.action_select_all_toggle -> { activeSelectionTab?.toggleSelectAll(); refreshSelectionToolbar(); true }
-                R.id.action_delete_selected -> { confirmDeleteSelected(); true }
+                R.id.action_select_all_toggle -> {
+                    activeSelectionTab?.toggleSelectAll()
+                    refreshSelectionToolbar()
+                    true
+                }
+                R.id.action_delete_selected -> {
+                    confirmDeleteSelected()
+                    true
+                }
                 else -> false
             }
         }
@@ -242,21 +253,24 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
             setHintTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(onBar, 0xB3))
         }
 
-        MenuItemCompat.setOnActionExpandListener(searchItem, object : MenuItemCompat.OnActionExpandListener {
-            override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-                searchVm.setQuery("")
-                backCallback.isEnabled = true
-                return true
-            }
+        MenuItemCompat.setOnActionExpandListener(
+            searchItem,
+            object : MenuItemCompat.OnActionExpandListener {
+                override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                    searchVm.setQuery("")
+                    backCallback.isEnabled = true
+                    return true
+                }
 
-            override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
-                searchDebounceJob?.cancel()
-                onlineSearchJob?.cancel()
-                searchVm.setQuery(null)
-                backCallback.isEnabled = false
-                return true
+                override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                    searchDebounceJob?.cancel()
+                    onlineSearchJob?.cancel()
+                    searchVm.setQuery(null)
+                    backCallback.isEnabled = false
+                    return true
+                }
             }
-        })
+        )
 
         searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
@@ -460,7 +474,7 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
         }
     }
 
-    internal fun openHistoryDeviceDialog(owner: HistoryViewer) {
+    internal fun openHistoryDeviceDialog(owner: HistoryViewer, openEmailRecovery: Boolean = false) {
         val lifecycleOwner = viewLifecycleOwnerLiveData.value ?: return
         lifecycleOwner.lifecycleScope.launch {
             if (!history.isCurrentViewer(owner)) return@launch
@@ -478,8 +492,12 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
             }
             val manager = childFragmentManager
             if (!manager.isStateSaved && manager.findFragmentByTag(HistoryDeviceDialog.TAG) == null) {
-                HistoryDeviceDialog.newInstance(owner, enrollment.recovery, enrollment.emailRecovery)
-                    .show(manager, HistoryDeviceDialog.TAG)
+                HistoryDeviceDialog.newInstance(
+                    owner,
+                    enrollment.recovery,
+                    enrollment.emailRecovery,
+                    openEmailRecovery = openEmailRecovery,
+                ).show(manager, HistoryDeviceDialog.TAG)
             }
         }
     }
@@ -630,7 +648,8 @@ class FragmentHistoryTabs : Fragment(R.layout.viewpager_with_tablayout) {
             // String(大历史库 OOM,#981);落盘链路本身也已在 IO 线程。
             val exported = AtomicInteger()
             IllustDownload.downloadBackupFile(
-                act, BROWSE_HISTORY_FILE_NAME,
+                act,
+                BROWSE_HISTORY_FILE_NAME,
                 Callback<File> { file ->
                     exported.set(BrowseHistoryBackup.exportToFile(history, uid, file))
                 },

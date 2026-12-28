@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ceui.pixiv.feeds.FeedAdapter
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedIndexedLayoutManager
+import ceui.pixiv.ui.common.PAYLOAD_ILLUST_LIKE_CHANGED
 import ceui.pixiv.ui.common.justifiedColumnsFor
 import kotlin.math.max
 
@@ -36,6 +37,7 @@ internal class IndexedMasonryLayoutManager(
     private var index: MasonryPlacementIndex? = null
     private var modelWidth = -1
     private var dirty = true
+    private var pendingAppendStart = -1
     private var scrollY = 0L
     private var pendingPosition = RecyclerView.NO_POSITION
     private var pendingOffset = 0
@@ -123,6 +125,46 @@ internal class IndexedMasonryLayoutManager(
         return consumed
     }
 
+    override fun collectAdjacentPrefetchPositions(
+        dx: Int,
+        dy: Int,
+        state: RecyclerView.State,
+        layoutPrefetchRegistry: LayoutPrefetchRegistry,
+    ) {
+        if (dirty || pendingAppendStart >= 0) return
+        val model = index ?: return
+        if (dy == 0 || childCount == 0 || model.size == 0) return
+        val viewportTop = scrollY + layoutStart - paddingTop
+        val viewportBottom = scrollY + layoutEnd - paddingTop
+        val prefetchSpan = (layoutEnd - layoutStart).coerceAtLeast(1).toLong()
+        val maxPrefetch = (columnCount * 2).coerceAtLeast(4)
+        val validCount = if (state.itemCount > 0) minOf(model.size, state.itemCount) else minOf(model.size, itemCount)
+        var added = 0
+        if (dy > 0) {
+            var pos = model.firstCandidate(viewportBottom)
+            val limitBottom = viewportBottom + prefetchSpan
+            while (pos < validCount && model.top[pos] <= limitBottom && added < maxPrefetch) {
+                val dist = (model.top[pos] - viewportBottom).toInt()
+                if (dist >= 0 && findViewByPosition(pos) == null) {
+                    layoutPrefetchRegistry.addPosition(pos, dist)
+                    added++
+                }
+                pos++
+            }
+        } else {
+            val limitTop = (viewportTop - prefetchSpan).coerceAtLeast(0L)
+            var pos = model.firstCandidate(limitTop)
+            while (pos < validCount && model.top[pos] < viewportTop && added < maxPrefetch) {
+                if (model.bottom[pos] <= viewportTop && findViewByPosition(pos) == null) {
+                    val dist = (viewportTop - model.bottom[pos]).toInt().coerceAtLeast(0)
+                    layoutPrefetchRegistry.addPosition(pos, dist)
+                    added++
+                }
+                pos++
+            }
+        }
+    }
+
     override fun scrollToPosition(position: Int) {
         scrollToFeedPositionWithOffset(position, 0)
     }
@@ -174,8 +216,17 @@ internal class IndexedMasonryLayoutManager(
     }
 
     override fun onItemsChanged(recyclerView: RecyclerView) = invalidateFeedIndex()
-    override fun onItemsAdded(recyclerView: RecyclerView, positionStart: Int, itemCount: Int) =
-        invalidateFeedIndex()
+    override fun onItemsAdded(recyclerView: RecyclerView, positionStart: Int, itemCount: Int) {
+        val existing = index
+        if (!dirty && existing != null && itemCount > 0 && positionStart >= existing.size) {
+            if (pendingAppendStart < 0) {
+                pendingAppendStart = existing.size
+            }
+            requestLayout()
+        } else {
+            invalidateFeedIndex()
+        }
+    }
 
     override fun onItemsRemoved(recyclerView: RecyclerView, positionStart: Int, itemCount: Int) =
         invalidateFeedIndex()
@@ -191,10 +242,25 @@ internal class IndexedMasonryLayoutManager(
         positionStart: Int,
         itemCount: Int,
         payload: Any?
-    ) = invalidateFeedIndex()
+    ) {
+        if (isNonHeightPayload(payload)) return
+        invalidateFeedIndex()
+    }
+
+    private fun isNonHeightPayload(payload: Any?): Boolean = when (payload) {
+        null -> false
+        is List<*> -> payload.isNotEmpty() && payload.all(::isSingleNonHeightPayload)
+        else -> isSingleNonHeightPayload(payload)
+    }
+
+    // 仅放行数学上严格不改变卡片高度的 payload：点赞仅切换已可见 40dp 爱心的图标与着色；
+    // 关注/下载角标变更在 3/4 列窄卡上可能折行撑高 badge_row，必须走正常重排避免重叠。
+    private fun isSingleNonHeightPayload(payload: Any?): Boolean =
+        payload === PAYLOAD_ILLUST_LIKE_CHANGED
 
     override fun invalidateFeedIndex() {
         dirty = true
+        pendingAppendStart = -1
         measuredOverrides.clear()
         requestLayout()
     }
@@ -204,8 +270,21 @@ internal class IndexedMasonryLayoutManager(
         val columns = justifiedColumnsFor(
             requireNotNull(attachedView).resources, contentWidth, baseColumns,
         )
-        if (!dirty && modelWidth == contentWidth && columnCount == columns && index?.size == count) return
-        if (modelWidth != contentWidth || columnCount != columns) measuredOverrides.clear()
+        val existing = index
+        if (!dirty && pendingAppendStart < 0 && modelWidth == contentWidth &&
+            columnCount == columns && existing?.size == count
+        ) {
+            return
+        }
+        val canIncrementalAppend = !dirty &&
+            existing != null &&
+            pendingAppendStart == existing.size &&
+            modelWidth == contentWidth &&
+            columnCount == columns &&
+            count > existing.size
+        if (!canIncrementalAppend && (modelWidth != contentWidth || columnCount != columns)) {
+            measuredOverrides.clear()
+        }
         columnCount = columns
         modelWidth = contentWidth
         val adapter = attachedView?.adapter as? FeedAdapter ?: return
@@ -213,7 +292,7 @@ internal class IndexedMasonryLayoutManager(
         val fullSpan = BooleanArray(count) { position ->
             position < items.size && adapter.spanSizeAt(position, columns) >= columns
         }
-        index = MasonryPlacementIndex.build(count, fullSpan, columns, spacePx) { position, column ->
+        val heightResolver: (Int, Int) -> Int = { position, column ->
             measuredOverrides[position] ?: when {
                 position >= items.size -> 0
                 column < 0 && position == 0 && cachedHeaderWidth == contentWidth && cachedHeaderHeight >= 0 ->
@@ -232,6 +311,12 @@ internal class IndexedMasonryLayoutManager(
                 else -> heightOf(items[position], cardWidth(contentWidth, columns, column))
             }
         }
+        index = if (canIncrementalAppend) {
+            existing!!.append(count, fullSpan, heightResolver)
+        } else {
+            MasonryPlacementIndex.build(count, fullSpan, columns, spacePx, heightResolver)
+        }
+        pendingAppendStart = -1
         dirty = false
     }
 

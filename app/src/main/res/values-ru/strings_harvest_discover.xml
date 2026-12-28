@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">Взлёт популярности</string>
+    <string name="rising_works_rank_title">Взлёт популярности</string>
+    <string name="rising_works_tab_30d">За 30 дней</string>
+    <string name="rising_works_tab_90d">За 90 дней</string>
+    <string name="discover_rank_desc_rising_works">Новые работы с самым быстрым ростом закладок за 30 и 90 дней</string>
+    <string name="rank_gate_benefit_rising_works">Безлимитный доступ к рейтингам быстрорастущих работ за 30 и 90 дней.</string>
+
+    <string name="ugoira_works_rank">Отборная анимация</string>
+    <string name="ugoira_works_rank_title">Отборная анимация</string>
+    <string name="ugoira_works_tab_all">Все отборные</string>
+    <string name="ugoira_works_tab_recent">За полгода</string>
+    <string name="discover_rank_desc_ugoira_works">Лучшие работы ugoira по вовлечённости и свежести</string>
+    <string name="rank_gate_benefit_ugoira_works">Безлимитный просмотр отборных анимаций за всё время и последние полгода.</string>
+
+    <string name="series_works_rank">Отборные серии</string>
+    <string name="series_works_rank_title">Отборные серии</string>
+    <string name="series_works_tab_manga">Серии манги</string>
+    <string name="series_works_tab_novel">Серии новелл</string>
+    <string name="series_works_sort_popular">Популярные</string>
+    <string name="series_works_sort_recent">Новые</string>
+    <string name="discover_rank_desc_series_works">Лучшие многоглавные серии манги и новелл по сумме закладок</string>
+    <string name="rank_gate_benefit_series_works">Безлимитный доступ к популярным и недавно обновлённым сериям манги и новелл.</string>
+
+    <string name="novel_works_rank">Отборные новеллы</string>
+    <string name="novel_works_rank_title">Отборные новеллы</string>
+    <string name="novel_works_tab_all">Все</string>
+    <string name="novel_works_tab_short">Короткие</string>
+    <string name="novel_works_tab_medium">Средние</string>
+    <string name="novel_works_tab_long">Длинные</string>
+    <string name="discover_rank_desc_novel_works">Высоко оценённые новеллы с фильтром по объёму</string>
+    <string name="rank_gate_benefit_novel_works">Безлимитный просмотр коротких, средних и длинных отборных новелл.</string>
+
+    <string name="corpus_tag_detail_related_heading">Связанные теги</string>
+    <string name="corpus_archive_artist_recovered">Профиль автора загружен из архива PixShaft</string>
+    <string name="corpus_archive_work_title">Восстановлено из архива PixShaft</string>
+    <string name="corpus_archive_work_subtitle">Работа удалена или ограничена на Pixiv; показан архивный снимок</string>
+    <string name="corpus_archive_artist_works_cta">Архив автора</string>
+    <string name="harvest_rank_eyebrow_max">MAX · ПОДБОРКА</string>
+    <string name="harvest_rank_total_count">%1$s работ</string>
+</resources>

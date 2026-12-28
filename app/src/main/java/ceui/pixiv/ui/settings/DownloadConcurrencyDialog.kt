@@ -7,13 +7,13 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import ceui.lisa.BuildConfig
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.core.Manager
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.Local
 import ceui.pixiv.download.DownloadConcurrencyOption
 import ceui.pixiv.download.DownloadConcurrencyPolicy
+import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.recommend.TierBadgeSpan
 import ceui.pixiv.ui.usage.MembershipTier
@@ -70,11 +70,13 @@ object DownloadConcurrencyDialog {
     @JvmStatic
     fun show(
         context: Context,
+        settingsProvider: SettingsProvider,
         entitlements: PlanEntitlements,
         onChanged: Runnable,
     ) {
         show(
             context = context,
+            settingsProvider = settingsProvider,
             currentTier = entitlements.currentTier(),
             isLite = BuildConfig.IS_LITE,
             onChanged = onChanged,
@@ -83,12 +85,13 @@ object DownloadConcurrencyDialog {
 
     internal fun show(
         context: Context,
+        settingsProvider: SettingsProvider,
         currentTier: MembershipTier,
         isLite: Boolean = BuildConfig.IS_LITE,
         onChanged: Runnable,
     ): WitDialog {
         val options = DownloadConcurrencyPolicy.options(isLite)
-        val configured = Shaft.sSettings.getMaxConcurrentDownloads()
+        val configured = settingsProvider.current()?.maxConcurrentDownloads ?: 1
         val effective = DownloadConcurrencyPolicy.effectiveConcurrency(configured, currentTier, isLite)
         val checkedIndex = options.indexOfFirst { it.count == effective }.coerceAtLeast(0)
         val labels = Array(options.size) { index ->
@@ -117,8 +120,11 @@ object DownloadConcurrencyDialog {
                 }
                 val chosen = option.count
                 if (chosen != configured) {
-                    Shaft.sSettings.setMaxConcurrentDownloads(chosen)
-                    Local.setSettings(Shaft.sSettings)
+                    // 点击时重读：弹窗开着时还原备份会整份换掉 Settings，拿旧实例保存会把它盖回去
+                    settingsProvider.current()?.let { settings ->
+                        settings.maxConcurrentDownloads = chosen
+                        Local.setSettings(settings)
+                    }
                 }
                 if (chosen != effective) {
                     onChanged.run()

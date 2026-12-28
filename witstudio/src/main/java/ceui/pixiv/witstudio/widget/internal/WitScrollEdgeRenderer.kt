@@ -20,6 +20,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
 import kotlin.math.ceil
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -290,16 +291,43 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
         var allocatedH = 0
         var active = false
 
+        // Cached uniforms to skip redundant RenderEffect chain allocation when unchanged.
+        var lastTotalH = -1f
+        var lastSpanH = -1f
+        var lastTopPadPx = -1
+        var lastScale = -1f
+        var lastIsTop: Boolean? = null
+        var lastIsDark: Boolean? = null
+        var lastScrim = 0
+        var lastStrength = -1f
+        var lastBlur: RenderEffect? = null
+
         fun clear() {
             active = false
             allocatedW = 0
             allocatedH = 0
             blurRadiusPx = -1f
             blurEffect = null
+            lastTotalH = -1f
+            lastSpanH = -1f
+            lastTopPadPx = -1
+            lastScale = -1f
+            lastIsTop = null
+            lastIsDark = null
+            lastScrim = 0
+            lastStrength = -1f
+            lastBlur = null
             node.setRenderEffect(null)
             node.discardDisplayList()
         }
     }
+
+    private val baseCapture = RenderNode("WitScrollEdgeBase")
+    private var baseAllocatedW = 0
+    private var baseAllocatedH = 0
+    private var baseTopPadPx = 0
+    private var baseBottomPadPx = 0
+    private var baseScale = 1f
 
     private val levels = Array(WitScrollEdgeCurve.PYRAMID_LEVELS) { PyramidLevel(it) }
     private val localToBackdrop = Matrix()
@@ -348,6 +376,60 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
         val blurParamChanged = previousMaxBlurDp != maxBlurDp || previousIsTopEdge != isTopEdge
         var anyOpticsInvalidated = backdropChanged || blurParamChanged
 
+        var maxTopPad = 0
+        var maxBottomPad = 0
+        for (i in levels.indices) {
+            val pad = plan.levels[i].padPx
+            val tPad = minOf(pad, viewTopInHost).coerceAtLeast(0)
+            val bPad = minOf(pad, availableBelow).coerceAtLeast(0)
+            if (tPad > maxTopPad) maxTopPad = tPad
+            if (bPad > maxBottomPad) maxBottomPad = bPad
+        }
+
+        // Capture the underlying view hierarchy ONCE into a composited base strip so all 5 pyramid
+        // levels downsample a single GPU texture instead of re-rasterizing the full view tree 5x.
+        val edgeLimit = minOf(2_048, canvasEdge)
+        val totalBaseH = h + maxTopPad + maxBottomPad
+        var captureScale = plan.levels[0].scale
+        if (w * captureScale > edgeLimit) {
+            captureScale = minOf(captureScale, edgeLimit.toFloat() / w.toFloat())
+        }
+        if (totalBaseH * captureScale > edgeLimit) {
+            captureScale = minOf(captureScale, edgeLimit.toFloat() / totalBaseH.toFloat())
+        }
+        val bw = ceil(w * captureScale).toInt().coerceAtLeast(1)
+        val bh = ceil(totalBaseH * captureScale).toInt().coerceAtLeast(1)
+        val baseResized = baseAllocatedW != bw || baseAllocatedH != bh
+        val baseGeometryChanged =
+            baseResized || baseTopPadPx != maxTopPad || baseBottomPadPx != maxBottomPad ||
+                baseScale != captureScale || !baseCapture.hasDisplayList()
+
+        if (baseGeometryChanged || backdropChanged || transformChanged) {
+            if (baseResized) {
+                baseAllocatedW = bw
+                baseAllocatedH = bh
+                baseCapture.setPosition(0, 0, bw, bh)
+            }
+            baseCapture.setUseCompositingLayer(true, null)
+            baseTopPadPx = maxTopPad
+            baseBottomPadPx = maxBottomPad
+            baseScale = captureScale
+
+            val baseRec = baseCapture.beginRecording()
+            try {
+                if (maxTopPad > 0) {
+                    baseRec.translate(0f, maxTopPad * captureScale)
+                }
+                if (captureScale != 1f) {
+                    baseRec.scale(captureScale, captureScale)
+                }
+                baseRec.concat(backdropToLocal)
+                baseRec.drawRenderNode(backdrop.node)
+            } finally {
+                baseCapture.endRecording()
+            }
+        }
+
         for (i in levels.indices) {
             val level = levels[i]
             val spec = plan.levels[i]
@@ -369,7 +451,9 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
                 anyOpticsInvalidated = true
             }
 
-            if (resized || padChanged || scaleChanged || missingList || backdropChanged || transformChanged) {
+            if (resized || padChanged || scaleChanged || missingList || baseGeometryChanged ||
+                backdropChanged || transformChanged
+            ) {
                 if (resized) {
                     level.allocatedW = sw
                     level.allocatedH = sh
@@ -377,16 +461,17 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
                 }
                 level.topPadPx = clampedTopPad
                 level.scale = scale
+                val relScale = scale / captureScale
                 val recording = level.node.beginRecording()
                 try {
-                    if (clampedTopPad > 0) {
-                        recording.translate(0f, clampedTopPad * scale)
+                    val padDelta = clampedTopPad - maxTopPad
+                    if (padDelta != 0) {
+                        recording.translate(0f, padDelta * scale)
                     }
-                    if (scale != 1f) {
-                        recording.scale(scale, scale)
+                    if (relScale != 1f) {
+                        recording.scale(relScale, relScale)
                     }
-                    recording.concat(backdropToLocal)
-                    recording.drawRenderNode(backdrop.node)
+                    recording.drawRenderNode(baseCapture)
                 } finally {
                     level.node.endRecording()
                 }
@@ -431,6 +516,18 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
         for (i in levels.indices) {
             val level = levels[i]
             val blur = level.blurEffect ?: continue
+            if (level.lastTotalH == totalH &&
+                level.lastSpanH == spanH &&
+                level.lastTopPadPx == level.topPadPx &&
+                level.lastScale == level.scale &&
+                level.lastIsTop == isTopEdge &&
+                level.lastIsDark == isDark &&
+                level.lastScrim == opaqueScrim &&
+                level.lastStrength == clampedStrength &&
+                level.lastBlur === blur
+            ) {
+                continue
+            }
             val rLo = if (i == 0) 0f else WitScrollEdgeCurve.PYRAMID_RADIUS_RATIOS[i - 1]
             val rHi = WitScrollEdgeCurve.PYRAMID_RADIUS_RATIOS[i]
             level.shader.setFloatUniform(
@@ -457,24 +554,40 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
             level.shader.setColorUniform("scrimColor", opaqueScrim)
             val maskEffect = RenderEffect.createRuntimeShaderEffect(level.shader, "backdrop")
             level.node.setRenderEffect(RenderEffect.createChainEffect(maskEffect, blur))
+            level.lastTotalH = totalH
+            level.lastSpanH = spanH
+            level.lastTopPadPx = level.topPadPx
+            level.lastScale = level.scale
+            level.lastIsTop = isTopEdge
+            level.lastIsDark = isDark
+            level.lastScrim = opaqueScrim
+            level.lastStrength = clampedStrength
+            level.lastBlur = blur
         }
     }
 
     override fun draw(canvas: Canvas, width: Int, height: Int) {
         if (width <= 0 || height <= 0 || !hasBackdrop) return
+        val wF = width.toFloat()
         val hF = height.toFloat()
         val spanH = activeSpanH.coerceIn(0f, hF)
         if (spanH <= 0.5f) return
         val drawTop = if (activeIsTop) 0f else hF - spanH
         val drawBottom = if (activeIsTop) spanH else hF
-        canvas.withClip(0f, drawTop, width.toFloat(), drawBottom) {
+        canvas.withClip(0f, drawTop, wF, drawBottom) {
             for (i in levels.indices) {
                 val level = levels[i]
                 if (!level.active || !level.node.hasDisplayList()) continue
+                val bandFrac = LEVEL_ACTIVE_SPAN_FRACS[i]
+                val bandH = (spanH * bandFrac + 2f).coerceAtMost(spanH)
+                val levelTop = if (activeIsTop) 0f else hF - bandH
+                val levelBottom = if (activeIsTop) bandH else hF
                 val inv = 1f / level.scale
-                withTranslation(0f, -level.topPadPx.toFloat()) {
-                    withScale(inv, inv) {
-                        drawRenderNode(level.node)
+                withClip(0f, levelTop, wF, levelBottom) {
+                    withTranslation(0f, -level.topPadPx.toFloat()) {
+                        withScale(inv, inv) {
+                            drawRenderNode(level.node)
+                        }
                     }
                 }
             }
@@ -486,6 +599,12 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
         previousBackdrop = null
         previousMaxBlurDp = -1f
         activeSpanH = 0f
+        baseAllocatedW = 0
+        baseAllocatedH = 0
+        baseTopPadPx = 0
+        baseBottomPadPx = 0
+        baseCapture.setUseCompositingLayer(false, null)
+        baseCapture.discardDisplayList()
         for (level in levels) {
             level.clear()
         }
@@ -493,6 +612,16 @@ internal class WitScrollEdgeUltraRenderer : WitScrollEdgeRenderer() {
     }
 
     private companion object {
+        // Exact active fraction of spanH where each pyramid level has non-zero alpha
+        // (blurNorm > rLo <=> distFromEdge / spanH < 1 - rLo^(1 / BLUR_CURVE_EXPONENT)).
+        private val LEVEL_ACTIVE_SPAN_FRACS: FloatArray = FloatArray(WitScrollEdgeCurve.PYRAMID_LEVELS) { i ->
+            if (i == 0) {
+                1f
+            } else {
+                val rLo = WitScrollEdgeCurve.PYRAMID_RADIUS_RATIOS[i - 1]
+                (1f - rLo.pow(1f / WitScrollEdgeCurve.BLUR_CURVE_EXPONENT)).coerceIn(0f, 1f)
+            }
+        }
         private const val SHADER_SOURCE = """
             uniform shader backdrop;
             uniform float4 metrics; // totalH, spanH (anchorH+featherH), topPadPx, isTopEdge (1=top, 0=bottom)

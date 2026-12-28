@@ -141,6 +141,18 @@ internal interface HistoryV2Api {
         @Body body: HistoryV2DetailRequest,
     ): Response<HistoryV2Details>
 
+    @POST("v2/history/work-meta/check")
+    suspend fun checkWorkMeta(
+        @Tag account: SessionProvider,
+        @Body request: HistoryWorkMetaCheck,
+    ): Response<HistoryWorkMetaCheckResult>
+
+    @POST("v2/history/work-meta/submit")
+    suspend fun submitWorkMeta(
+        @Tag account: SessionProvider,
+        @Body request: HistoryWorkMetaSubmit,
+    ): Response<HistoryWorkMetaSubmitResult>
+
     @POST("v2/history/mutations")
     suspend fun mutate(
         @Tag account: SessionProvider,
@@ -243,6 +255,35 @@ data class HistoryV2Details(
 )
 
 @Keep
+internal data class HistoryWorkMetaHint(
+    @SerializedName("x_restrict") val xRestrict: Long?,
+    val digest: String?,
+)
+
+@Keep
+internal data class HistoryWorkMetaCheck(
+    val targetType: String,
+    val targetId: String,
+    val hint: HistoryWorkMetaHint?,
+)
+
+@Keep
+internal data class HistoryWorkMetaCheckResult(
+    val ok: Boolean?,
+    val needMeta: Boolean?,
+)
+
+@Keep
+internal data class HistoryWorkMetaSubmit(
+    val targetType: String,
+    val targetId: String,
+    val payload: JsonObject,
+)
+
+@Keep
+internal data class HistoryWorkMetaSubmitResult(val ok: Boolean?)
+
+@Keep
 data class HistoryV2Mutation(
     val operationId: String,
     val base: String,
@@ -252,6 +293,7 @@ data class HistoryV2Mutation(
     val viewedAt: String? = null,
     val payload: JsonObject? = null,
     val enabled: Boolean? = null,
+    val payloadMode: String? = null,
 )
 
 @Keep
@@ -352,6 +394,12 @@ class HistoryV2Transport @Inject constructor(
     suspend fun details(viewer: HistoryViewer, keys: List<HistoryV2Key>): Response<HistoryV2Details> = authorized(viewer) { account ->
         api.details(account, HistoryV2DetailRequest(keys))
     }
+
+    internal suspend fun checkWorkMeta(viewer: HistoryViewer, request: HistoryWorkMetaCheck) =
+        authorized(viewer) { account -> api.checkWorkMeta(account, request) }
+
+    internal suspend fun submitWorkMeta(viewer: HistoryViewer, request: HistoryWorkMetaSubmit) =
+        authorized(viewer) { account -> api.submitWorkMeta(account, request) }
 
     suspend fun mutate(viewer: HistoryViewer, mutation: HistoryV2Mutation): Response<HistoryV2Receipt> = authorized(viewer) { account ->
         api.mutate(account, mutation)

@@ -94,17 +94,7 @@ class WebDiscoveryFragment : Fragment(R.layout.fragment_web_discovery) {
     }
 
     fun openWebLogin() {
-        webLogin.launch(Intent(requireContext(), TemplateActivity::class.java).apply {
-            if (SessionManager.hasWebCookie) {
-                // Web 首页看到存量 cookie + CSRF 时会直接展示内容；重登必须真正打开登录页。
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_PAGE.key)
-                putExtra(Params.URL, "https://accounts.pixiv.net/login")
-                putExtra("saveCookies", true)
-            } else {
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_HOME.key)
-                putExtra(Params.AUTO_WEB_LOGIN, true)
-            }
-        })
+        webLogin.launch(SessionManager.createWebLoginIntent(requireContext()))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

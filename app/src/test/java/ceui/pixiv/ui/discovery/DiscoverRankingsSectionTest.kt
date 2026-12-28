@@ -94,8 +94,12 @@ class DiscoverRankingsSectionTest {
             TemplateRoute.YEAR_RANK,
             TemplateRoute.CONSISTENT_ARTISTS,
             TemplateRoute.CONVERSION_WORKS,
+            TemplateRoute.RISING_WORKS,
             TemplateRoute.SINGLE_WORKS,
             TemplateRoute.GALLERY_WORKS,
+            TemplateRoute.UGOIRA_WORKS,
+            TemplateRoute.SERIES_WORKS,
+            TemplateRoute.NOVEL_WORKS,
         )
         assertEquals(expectedShaftRoutes, allCovered)
         assertFalse(TemplateRoute.RECENT_RECOMMEND in allCovered)
@@ -109,6 +113,38 @@ class DiscoverRankingsSectionTest {
                 TemplateRoute.SFW_RANK,
             ),
             quickRoutes,
+        )
+
+        val byCategory = DiscoverRankingsCatalog.categoryTabs { true }.associate { tab ->
+            tab.category to tab.items.map { it.route }
+        }
+        assertEquals(
+            listOf(
+                TemplateRoute.CONVERSION_WORKS,
+                TemplateRoute.UGOIRA_WORKS,
+                TemplateRoute.SERIES_WORKS,
+                TemplateRoute.NOVEL_WORKS,
+            ),
+            byCategory[DiscoverRankCategory.FEATURED],
+        )
+        assertTrue(TemplateRoute.CONSISTENT_ARTISTS in byCategory[DiscoverRankCategory.ARTISTS].orEmpty())
+        assertFalse(TemplateRoute.CONSISTENT_ARTISTS in byCategory[DiscoverRankCategory.FEATURED].orEmpty())
+        assertEquals(
+            listOf(
+                TemplateRoute.TAG_RANK,
+                TemplateRoute.CORPUS_LIBRARY,
+                TemplateRoute.SINGLE_WORKS,
+                TemplateRoute.GALLERY_WORKS,
+            ),
+            byCategory[DiscoverRankCategory.TAGS],
+        )
+        assertEquals(
+            listOf(
+                TemplateRoute.RISING_WORKS,
+                TemplateRoute.MONTH_RANK,
+                TemplateRoute.YEAR_RANK,
+            ),
+            byCategory[DiscoverRankCategory.TIME],
         )
     }
 
@@ -310,8 +346,12 @@ class DiscoverRankingsSectionTest {
     fun `cover key mapping covers every L4 ranking card route and rank-covers URLs stay outside RankTicketRoutes`() {
         val expectedKeys = listOf(
             "conversion_works" to TemplateRoute.CONVERSION_WORKS,
+            "rising_works" to TemplateRoute.RISING_WORKS,
             "single_works" to TemplateRoute.SINGLE_WORKS,
             "gallery_works" to TemplateRoute.GALLERY_WORKS,
+            "ugoira_works" to TemplateRoute.UGOIRA_WORKS,
+            "series_works" to TemplateRoute.SERIES_WORKS,
+            "novel_works" to TemplateRoute.NOVEL_WORKS,
             "consistent_artists" to TemplateRoute.CONSISTENT_ARTISTS,
             "wallpaper_rank" to TemplateRoute.WALLPAPER_RANK,
             "ugoira_rank" to TemplateRoute.UGOIRA_RANK,

@@ -3,9 +3,11 @@ package ceui.lisa.helper
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.drawerlayout.widget.DrawerLayout
@@ -17,7 +19,8 @@ import androidx.drawerlayout.widget.DrawerLayout
  * started / progressed / cancelled / pressed 四个阶段翻译成抽屉 view 的 translationX:
  * 手势拖多少,抽屉就跟着往屏幕边缘缩多少;松手取消弹回原位;提交则从当前位置一口气滑出,
  * 滑完再调 [DrawerLayout.closeDrawer]`(view, false)` 瞬时落实关闭态,并把 translationX 归零,
- * 保证下一次 openDrawer 的布局不受影响。抽屉遮罩由 MainActivity 设成透明,这里不用管。
+ * 保证下一次 openDrawer 的布局不受影响。遮罩由 DrawerLayout 按抽屉的**布局**位置算浓淡,
+ * 感知不到 translationX,所以跟手期间由这里同步调淡 [SCRIM_COLOR],收尾时还原。
  *
  * ⚠️ 别把 drawerlayout 升到 1.2.0:它会在抽屉打开时直接向系统 OnBackInvokedDispatcher
  * 注册 PRIORITY_OVERLAY 回调(无跟手动画),压在 AndroidX dispatcher 之上,这套动画就被截胡了。
@@ -107,12 +110,16 @@ class DrawerPredictiveBack(
 
     private fun apply(value: Float) {
         progress = value.coerceIn(0f, 1f)
-        drawerView.translationX = drawerView.width * interpolator.getInterpolation(progress) * edgeSign()
+        val shift = interpolator.getInterpolation(progress)
+        drawerView.translationX = drawerView.width * shift * edgeSign()
+        val alpha = (Color.alpha(SCRIM_COLOR) * (1f - shift)).toInt()
+        drawerLayout.setScrimColor(ColorUtils.setAlphaComponent(SCRIM_COLOR, alpha))
     }
 
     private fun reset() {
         progress = 0f
         drawerView.translationX = 0f
+        drawerLayout.setScrimColor(SCRIM_COLOR)
     }
 
     /** 抽屉贴哪边就往哪边滑出(START 在 RTL 下是右边)。 */
@@ -144,20 +151,23 @@ class DrawerPredictiveBack(
         animator = null
     }
 
-    private companion object {
-        const val ANIM_DURATION = 220f
-        const val MIN_ANIM_DURATION = 80L
+    companion object {
+        /** 抽屉后面首页的压暗,让一屏作品图退到背景里;32% 黑,日夜通用。 */
+        const val SCRIM_COLOR: Int = 0x52000000
+
+        private const val ANIM_DURATION = 220f
+        private const val MIN_ANIM_DURATION = 80L
 
         /** 兜底比例:拿不到进度时固定把抽屉推到这里。纯观感参数,按手感调。 */
-        const val FALLBACK_PROGRESS = 0.35f
+        private const val FALLBACK_PROGRESS = 0.35f
 
         /**
          * 兜底前先等真实进度的时间。实测已 primed 时首个真实进度约在手势开始后 56ms 到达,
          * 取其两倍左右留余量;再长,收不到进度的 ROM 上反馈就显得迟钝。
          */
-        const val FALLBACK_DELAY_MS = 120L
+        private const val FALLBACK_DELAY_MS = 120L
 
         /** 小于它就算「没有有效进度」。 */
-        const val EPSILON = 1e-3f
+        private const val EPSILON = 1e-3f
     }
 }

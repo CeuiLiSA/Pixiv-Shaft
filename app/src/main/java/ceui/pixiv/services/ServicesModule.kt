@@ -29,6 +29,8 @@ import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.communication.EventPublisher
 import ceui.pixiv.communication.EventSource
 import ceui.pixiv.communication.EventTopic
+import ceui.pixiv.community.CommunityApi
+import ceui.pixiv.community.CommunityPlazaApi
 import ceui.pixiv.db.DiscoveryDao
 import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.GeneralDao
@@ -46,8 +48,6 @@ import ceui.pixiv.events.DownloadFinished
 import ceui.pixiv.events.FeedDetailSyncEvent
 import ceui.pixiv.events.R18FilterChanged
 import ceui.pixiv.events.WatchLaterChanged
-import ceui.pixiv.community.CommunityApi
-import ceui.pixiv.community.CommunityPlazaApi
 import ceui.pixiv.plaza.PlazaApi
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.MediaApi
@@ -55,6 +55,7 @@ import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.artlist.ArtlistApi
 import ceui.pixiv.ui.bulk.UgoiraVariantChanged
 import ceui.pixiv.ui.bulk.ugoiraVariantChangeTopic
+import com.google.gson.Gson
 import com.tencent.mmkv.MMKV
 import dagger.Module
 import dagger.Provides
@@ -173,6 +174,10 @@ object ServicesModule {
     @Provides
     @Singleton
     fun settingsProvider(): SettingsProvider = SettingsProvider { Shaft.sSettings }
+
+    @Provides
+    @Singleton
+    fun gson(): Gson = Shaft.sGson ?: Gson()
 
     // ── AppEventBus 类型化事件收发能力（按读 / 写最小权限注入） ────────────────────
 

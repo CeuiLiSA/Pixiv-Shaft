@@ -112,12 +112,16 @@ import ceui.pixiv.ui.recommend.FragmentSiteRecommend
 import ceui.pixiv.ui.recommend.GalleryWorksRankFragment
 import ceui.pixiv.ui.recommend.MonthRankFragment
 import ceui.pixiv.ui.recommend.NovelLengthRankFragment
+import ceui.pixiv.ui.recommend.NovelWorksRankFragment
 import ceui.pixiv.ui.recommend.RESTRICT_SFW
+import ceui.pixiv.ui.recommend.RisingWorksRankFragment
 import ceui.pixiv.ui.recommend.SeriesRankFragment
+import ceui.pixiv.ui.recommend.SeriesWorksRankFragment
 import ceui.pixiv.ui.recommend.SingleWorksRankFragment
 import ceui.pixiv.ui.recommend.TagRankFragment
 import ceui.pixiv.ui.recommend.TrendingArtistsFragment
 import ceui.pixiv.ui.recommend.UgoiraRankFragment
+import ceui.pixiv.ui.recommend.UgoiraWorksRankFragment
 import ceui.pixiv.ui.recommend.ViewRankFragment
 import ceui.pixiv.ui.recommend.WallpaperRankFragment
 import ceui.pixiv.ui.recommend.YearRankFragment
@@ -582,6 +586,10 @@ object TemplateRouteFactory {
             TemplateRoute.CONVERSION_WORKS -> ConversionWorksRankFragment.newInstance()
             TemplateRoute.SINGLE_WORKS -> SingleWorksRankFragment.newInstance()
             TemplateRoute.GALLERY_WORKS -> GalleryWorksRankFragment.newInstance()
+            TemplateRoute.RISING_WORKS -> RisingWorksRankFragment.newInstance()
+            TemplateRoute.UGOIRA_WORKS -> UgoiraWorksRankFragment.newInstance()
+            TemplateRoute.SERIES_WORKS -> SeriesWorksRankFragment.newInstance()
+            TemplateRoute.NOVEL_WORKS -> NovelWorksRankFragment.newInstance()
             TemplateRoute.VIEW_RANK -> ViewRankFragment.newInstance()
             TemplateRoute.PIXIV_COMIC -> ComicTopFeedFragment()
             TemplateRoute.FANBOX_HOME -> FanboxHomeFragment()
@@ -625,7 +633,6 @@ object TemplateRouteFactory {
                 )
             TemplateRoute.EVENT_HISTORY -> FragmentEventHistory()
             TemplateRoute.DEBUG_NETWORK_TEST -> NetworkTestFragment()
-            TemplateRoute.DEBUG_LIQUID_GLASS -> ceui.pixiv.ui.debug.LiquidGlassDebugFragment()
             // 同义词词典管理页（issue #904 按标签收藏优化）
             TemplateRoute.SYNONYM_DICT -> SynonymDictFragment()
             // peer_uid > 0 → 与该 pixiv 用户 1v1；否则 → 会话列表（全员公屏 + 本地碰过的 1v1）。
@@ -703,6 +710,7 @@ object TemplateRouteFactory {
             TemplateRoute.PUBLISH_ILLUST -> PublishIllustFragment()
             TemplateRoute.DB_STALL_RECORDS -> ceui.pixiv.db.DbStallRecordsFragment()
             TemplateRoute.DEVELOPER_BADGE -> ceui.pixiv.ui.developer.DeveloperBadgeFragment()
+            TemplateRoute.DRAWER_CUSTOMIZE -> ceui.pixiv.ui.navigation.drawer.DrawerCustomizeFragment()
             TemplateRoute.SNAPSHOT_VIEW ->
                 ArtworkV3Fragment.newInstanceSnapshot(
                     intent.requireString(SnapshotManagerFragment.ARG_SNAPSHOT_ID),

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">맞춤 설정</string>
+    <string name="drawer_customize_title">사이드바 맞춤 설정</string>
+    <string name="drawer_customize_desc">쓰지 않는 항목을 숨기고, 순서를 바꾸고, 자주 쓰는 기능을 위에 고정합니다</string>
+    <string name="drawer_customize_done">완료</string>
+    <string name="drawer_customize_hint">길게 눌러 끌어서 정렬, 핀으로 자주 쓰는 항목에 고정</string>
+    <string name="drawer_quick_empty">항목 오른쪽의 핀을 누르면 여기에 고정됩니다</string>
+    <string name="drawer_quick_full">최대 %d개까지 고정할 수 있습니다</string>
+    <string name="drawer_section_hidden">숨김</string>
+    <string name="drawer_hidden_empty">빼기 기호를 누르면 항목을 숨길 수 있습니다. 언제든지 여기에서 되돌릴 수 있습니다.</string>
+    <string name="drawer_reset_message">고정한 항목, 순서, 표시 설정이 기본값으로 돌아갑니다.</string>
+    <string name="drawer_cd_hide">%s 숨기기</string>
+    <string name="drawer_cd_show">%s 표시</string>
+    <string name="drawer_cd_pin">%s 항목을 자주 쓰는 항목에 고정</string>
+    <string name="drawer_cd_unpin">%s 항목을 자주 쓰는 항목에서 제거</string>
+</resources>

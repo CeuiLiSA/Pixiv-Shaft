@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">Özelleştir</string>
+    <string name="drawer_customize_title">Kenar çubuğunu özelleştir</string>
+    <string name="drawer_customize_desc">Kullanmadığınız girişleri gizleyin, sıralayın ve sık kullandıklarınızı üste sabitleyin</string>
+    <string name="drawer_customize_done">Bitti</string>
+    <string name="drawer_customize_hint">Sıralamak için basılı tutup sürükleyin, sabitlemek için iğneye dokunun</string>
+    <string name="drawer_quick_empty">Buraya sabitlemek için girişin sağındaki iğneye dokunun</string>
+    <string name="drawer_quick_full">En fazla %d giriş sabitleyebilirsiniz</string>
+    <string name="drawer_section_hidden">Gizli</string>
+    <string name="drawer_hidden_empty">Bir girişi gizlemek için eksi işaretine dokunun. İstediğiniz zaman buradan geri getirebilirsiniz.</string>
+    <string name="drawer_reset_message">Sabitlenen girişler, sıralama ve görünürlük varsayılana döner.</string>
+    <string name="drawer_cd_hide">%s girişini gizle</string>
+    <string name="drawer_cd_show">%s girişini göster</string>
+    <string name="drawer_cd_pin">%s girişini sık kullanılanlara sabitle</string>
+    <string name="drawer_cd_unpin">%s girişini sık kullanılanlardan kaldır</string>
+</resources>

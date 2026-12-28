@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">新锐黑马榜</string>
+    <string name="rising_works_rank_title">新锐黑马榜</string>
+    <string name="rising_works_tab_30d">近 30 天飙升</string>
+    <string name="rising_works_tab_90d">近 90 天飙升</string>
+    <string name="discover_rank_desc_rising_works">近 30 / 90 天日均收藏增速最高的新晋人气作品</string>
+    <string name="rank_gate_benefit_rising_works">无限翻页并切换近 30 天与 90 天新锐黑马榜，抢先发现爆发期新作。</string>
+
+    <string name="ugoira_works_rank">精选动图榜</string>
+    <string name="ugoira_works_rank_title">精选动图榜</string>
+    <string name="ugoira_works_tab_all">全部精选</string>
+    <string name="ugoira_works_tab_recent">半年新作</string>
+    <string name="discover_rank_desc_ugoira_works">按收藏转化与新鲜度精选的高品质动图佳作</string>
+    <string name="rank_gate_benefit_ugoira_works">无限翻页并切换全部精选与近半年动图新作，高效发掘丝滑动画作品。</string>
+
+    <string name="series_works_rank">精选连载榜</string>
+    <string name="series_works_rank_title">精选连载榜</string>
+    <string name="series_works_tab_manga">漫画连载</string>
+    <string name="series_works_tab_novel">小说连载</string>
+    <string name="series_works_sort_popular">按热度</string>
+    <string name="series_works_sort_recent">最近更新</string>
+    <string name="discover_rank_desc_series_works">多话漫画与长篇小说连载的累计高藏精选</string>
+    <string name="rank_gate_benefit_series_works">无限翻页并切换漫画与小说连载榜及最近更新排序，一口气追完高口碑连载。</string>
+
+    <string name="novel_works_rank">精选小说榜</string>
+    <string name="novel_works_rank_title">精选小说榜</string>
+    <string name="novel_works_tab_all">全部精选</string>
+    <string name="novel_works_tab_short">短篇</string>
+    <string name="novel_works_tab_medium">中篇</string>
+    <string name="novel_works_tab_long">长篇</string>
+    <string name="discover_rank_desc_novel_works">按字数篇幅精选的高收藏口碑小说</string>
+    <string name="rank_gate_benefit_novel_works">无限翻页并按短篇、中篇与长篇切换精选小说榜，发掘高口碑文字佳作。</string>
+
+    <string name="corpus_tag_detail_related_heading">相关标签</string>
+    <string name="corpus_archive_artist_recovered">已从 PixShaft 归档加载画师资料</string>
+    <string name="corpus_archive_work_title">PixShaft 归档恢复</string>
+    <string name="corpus_archive_work_subtitle">原作品已在 Pixiv 下架或受限，当前展示站点归档快照</string>
+    <string name="corpus_archive_artist_works_cta">画师归档</string>
+    <string name="harvest_rank_eyebrow_max">MAX · 精选快照</string>
+    <string name="harvest_rank_total_count">共 %1$s 项</string>
+</resources>

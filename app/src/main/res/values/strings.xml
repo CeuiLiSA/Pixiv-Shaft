@@ -147,6 +147,8 @@
     <string name="bottom_bar_style_classic">固定（旧版）</string>
     <string name="bottom_bar_scroll_hide">底栏跟随滚动收起</string>
     <string name="bottom_bar_scroll_hide_desc">向下滑动时收起底栏、上滑恢复显示；关闭后底栏固定在底部，始终可见</string>
+    <string name="bottom_bar_hide_labels">隐藏底栏文字</string>
+    <string name="bottom_bar_hide_labels_desc">首页底部导航栏仅显示图标，不显示页签名称</string>
     <string name="top_bar_scroll_hide">顶栏跟随滚动收起</string>
     <string name="top_bar_scroll_hide_desc">推荐页顶部的标题栏向下滑动时收起、上滑恢复显示；关闭后固定在顶部，始终可见</string>
     <string name="use_account_avatar_as_drawer_icon">侧边栏图标显示为账号头像</string>
@@ -2075,6 +2077,26 @@
     <string name="street_web_login_toolbar">登录 Pixiv 网页版</string>
     <string name="street_web_login_success">登录成功</string>
     <string name="street_csrf_failed">没能取到网页会话凭据，请重新登录一次。</string>
+    <string name="web_login_redirect_loop_title">检测到无限重定向</string>
+    <string name="web_login_redirect_loop_message">检测到页面反复重定向，清空本应用内置浏览器中保存的所有 Cookie 和站点数据（包括 FANBOX 等其他站点）可能能解决。是否清空？</string>
+    <string name="web_login_redirect_loop_clear">清空</string>
+    <string name="web_login_account_mismatch_title">账号不一致</string>
+    <string name="web_login_account_mismatch_message">登录成功了，但该账号与当前 Shaft 登录的账号不一致。</string>
+    <string name="web_login_account_mismatch_cancel">取消登录</string>
+    <string name="web_login_account_mismatch_relogin">重新登录</string>
+    <string name="web_login_verify_unavailable_title">无法确认登录状态</string>
+    <string name="web_login_verify_unavailable_message">当前无法确认登录是否有效，是否强制继续以保存登录？</string>
+    <string name="web_login_verify_unavailable_reject">否</string>
+    <string name="web_login_verify_unavailable_force">强制继续</string>
+    <string name="web_login_ready_verifying">正在确认登录状态…</string>
+    <string name="web_login_ready_finishing">正在完成登录…</string>
+    <string name="web_login_ready_message">登录似乎已成功，但有些流程没有走完</string>
+    <string name="web_login_ready_collapse">收起</string>
+    <string name="web_login_ready_return">下一步</string>
+    <string name="web_login_ready_expand">显示登录完成提示</string>
+    <string name="debug_web_login_expired_title" translatable="false">让 Web 登录态伪失效</string>
+    <string name="debug_web_login_expired_desc" translatable="false">仅将 App 内 Web 登录状态标为失效并清 MMKV，不动内置浏览器 Cookie，用于测试防无限重定向</string>
+    <string name="debug_web_login_expired_toast" translatable="false">已将 Web 登录态置为伪失效（未动浏览器 Cookie）</string>
     <string name="street_title">Web 首页</string>
     <string name="street_label_trending_tags">热门标签</string>
     <!-- pickup：某条内容是被谁的哪句评论捞上首页的 -->
@@ -2699,7 +2721,6 @@
 
     <!-- 网络测试-->
     <string name="nav_network_test_entry">网络测试</string>
-    <string name="nav_liquid_glass_debug" translatable="false">液态玻璃调试</string>
     <string name="network_test_subtitle">连通性 · DNS 污染 · TLS 握手诊断</string>
     <string name="network_test_run">开始测试</string>
     <string name="network_test_running">测试中…</string>
@@ -3539,7 +3560,7 @@
     <string name="account_switch_web_expired">Web（网页）登录状态失效</string>
     <string name="account_switch_web_logged_in">Web（网页）已登录</string>
     <string name="account_switch_web_clear_title">清除Web登录状态</string>
-    <string name="account_switch_web_clear_confirm">确定要清除当前账号的Web（网页）登录状态吗？清除后将退出网页端会话。</string>
+    <string name="account_switch_web_clear_confirm">确定要清除当前账号的Web（网页）登录状态吗？清除后将不再持有网页端会话。</string>
     <string name="account_switch_web_clear_action">清除</string>
     <string name="account_switch_web_cleared">已清除Web登录状态</string>
     <string name="account_switch_others">其他账号</string>
@@ -3785,7 +3806,7 @@
     <string name="setting_haptic_item_scroll_edge">列表边缘撞边</string>
     <string name="setting_haptic_item_scroll_edge_desc">列表滑到首尾端与小说翻页撞边</string>
     <string name="setting_haptic_item_like">收藏与关注</string>
-    <string name="setting_haptic_item_like_desc">收藏按压段落感与取关轻震</string>
+    <string name="setting_haptic_item_like_desc">收藏、关注时触控板式的按下与松手两段触感，取消时更轻</string>
     <string name="setting_log_file_desc">可能影响性能\n日志文件在%1$s</string>
     <string name="setting_log_file_no_file">尚未生成</string>
     <string name="setting_log_file_share">分享日志文件</string>
@@ -4546,4 +4567,20 @@
     <string name="developer_badge_finish_glossy">光泽</string>
     <string name="developer_badge_finish_metallic">金属</string>
     <string name="developer_badge_finish_matte">哑光</string>
+    <string name="detail_page_transform_title">作品一级详情翻页动画</string>
+    <string name="detail_page_transform_menu">翻页动画 · %1$s</string>
+    <string name="detail_page_transform_hint">Android 13 及以上由 GPU AGSL 着色器实时渲染，静止看图零额外开销；旧系统或开启「减少动态效果」时自动切换为平滑融解。</string>
+    <string name="detail_page_transform_help_desc">查看翻页动画说明</string>
+    <string name="detail_page_transform_melt">液态溶变</string>
+    <string name="detail_page_transform_melt_desc">流体有机溶变与峰值色散</string>
+    <string name="detail_page_transform_prism">棱镜折光</string>
+    <string name="detail_page_transform_prism_desc">斜向光学玻璃百叶与光谱折射</string>
+    <string name="detail_page_transform_ripple">水波涟漪</string>
+    <string name="detail_page_transform_ripple_desc">圆形液面波纹与波峰焦散光环</string>
+    <string name="detail_page_transform_page_curl">仿真卷页</string>
+    <string name="detail_page_transform_page_curl_desc">3D 柱面画册卷曲与弧形投影</string>
+    <string name="detail_page_transform_luma_bloom">胶片光融</string>
+    <string name="detail_page_transform_luma_bloom_desc">画面高光优先显影与宽银幕漏光</string>
+    <string name="detail_page_transform_none">默认平移</string>
+    <string name="detail_page_transform_none_desc">原生左右滑动，不使用着色器</string>
 </resources>

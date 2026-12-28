@@ -350,6 +350,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             artworkPageRenderer(),
             artworkPinnedFirstPageRenderer(),
             artworkUgoiraRenderer(),
+            archiveNoticeRenderer(),
             heroRenderer(),
             seriesRenderer(),
             descRenderer(),
@@ -804,6 +805,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             // ViewPager 横滑切到相邻页时当前页只 pause 不销毁视图，必须收起菜单以免离屏拦截返回键。
             if (hostStillResumed) {
                 actions?.dismissMoreMenu(animated = false)
+                actions?.dismissTransitionPicker()
             }
         }
         super.onPause()
@@ -821,6 +823,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         composerHost = null
         muteMask = null
         actions?.dismissMoreMenu(animated = false)
+        actions?.dismissTransitionPicker()
         actions = null
         // 懒 inflate 的标志随视图销毁归零：视图重建后拿到的是新的 ViewStub，
         // 不归零的话 ensure*() 会误判为「已经建过」而跳过，那几块就再也不出现了。
@@ -1197,6 +1200,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         for (i in 0 until listView.childCount) {
             when (items.getOrNull(lm.getPosition(listView.getChildAt(i)))) {
                 is ArtworkPageItem,
+                is ArtworkArchiveNoticeItem,
                 is ArtworkHeroItem,
                 is ArtworkSeriesItem,
                 is ArtworkArtistItem,
@@ -1879,6 +1883,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         syncTopEndPill()
         if (active) {
             actions?.dismissMoreMenu(animated = false)
+            actions?.dismissTransitionPicker()
             hideFabBar(immediate = true)
         } else {
             showFabBar()

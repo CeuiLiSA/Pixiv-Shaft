@@ -62,6 +62,31 @@ data class HistoryOperation(
     @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "order_id") val orderId: Long = 0,
 )
 
+@Entity(tableName = "browse_history_dead_letter", primaryKeys = ["viewer_uid", "operation_id"])
+data class HistoryDeadLetter(
+    @ColumnInfo(name = "viewer_uid") val viewerUid: Long,
+    @ColumnInfo(name = "operation_id") val operationId: String,
+    val op: String,
+    @ColumnInfo(name = "target_type") val targetType: String?,
+    @ColumnInfo(name = "target_id") val targetId: Long?,
+    @ColumnInfo(name = "viewed_at") val viewedAt: Long?,
+    val stage: String,
+    val error: String,
+    @ColumnInfo(name = "rejected_at") val rejectedAt: Long,
+)
+
+internal fun HistoryOperation.toDeadLetter(stage: String, error: String) = HistoryDeadLetter(
+    viewerUid = viewerUid,
+    operationId = operationId,
+    op = op,
+    targetType = targetType,
+    targetId = targetId,
+    viewedAt = viewedAt,
+    stage = stage,
+    error = error,
+    rejectedAt = System.currentTimeMillis(),
+)
+
 internal const val LEGACY_WORK_TYPE = """
     CASE WHEN type = 1 THEN 'novel'
          WHEN illustJson LIKE '%"type":"manga"%' THEN 'manga'
@@ -253,6 +278,9 @@ abstract class LocalHistoryDao {
     @Insert
     protected abstract fun insertOperation(operation: HistoryOperation): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract fun insertDeadLetter(deadLetter: HistoryDeadLetter)
+
     @Query(
         """
         INSERT INTO browse_history_cloud_attempt (order_id, generation, base, bound_through, attempted)
@@ -264,8 +292,13 @@ abstract class LocalHistoryDao {
 
     @Transaction
     open fun enqueue(operation: HistoryOperation) {
-        val orderId = insertOperation(operation)
-        captureCloudBase(operation.viewerUid, orderId)
+        when (val upload = cleanHistoryUploadPayload(operation.payload)) {
+            is HistoryUploadPayload.Cleaned -> {
+                val orderId = insertOperation(operation.copy(payload = upload.json))
+                captureCloudBase(operation.viewerUid, orderId)
+            }
+            is HistoryUploadPayload.Rejected -> insertDeadLetter(operation.toDeadLetter("enqueue", upload.error))
+        }
     }
 
     @Transaction

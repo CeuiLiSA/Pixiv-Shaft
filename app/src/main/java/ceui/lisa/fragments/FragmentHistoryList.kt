@@ -160,6 +160,7 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
             historySync,
             historyType,
             onRestorePermission = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it) },
+            onEmailRecovery = { (parentFragment as? FragmentHistoryTabs)?.openHistoryDeviceDialog(it, openEmailRecovery = true) },
             readSyncedLocalSeq = { syncedLocalSeq },
             writeSyncedLocalSeq = { syncedLocalSeq = it },
         )
@@ -245,9 +246,11 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
     internal fun toggleHistorySelect(entity: HistoryRecord) = selectionVm.toggle(entity.target)
 
     internal fun openHistoryUser(uid: Long) {
-        startActivity(Intent(requireContext(), UActivity::class.java).apply {
-            putExtra(Params.USER_ID, uid)
-        })
+        startActivity(
+            Intent(requireContext(), UActivity::class.java).apply {
+                putExtra(Params.USER_ID, uid)
+            }
+        )
     }
 
     /** 卡片上的快照标记 → 离线详情页；与瀑布流卡共用 [ceui.pixiv.snapshot.openSnapshotViewer]。 */
@@ -261,10 +264,12 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
         val pageData = PageData(all)
         Container.get().addPageToMap(pageData)
         val index = all.indexOfFirst { it.id == illust.id && it.type == illust.type }.coerceAtLeast(0)
-        startActivity(Intent(requireContext(), VActivity::class.java).apply {
-            putExtra(Params.POSITION, index)
-            putExtra(Params.PAGE_UUID, pageData.uuid)
-        })
+        startActivity(
+            Intent(requireContext(), VActivity::class.java).apply {
+                putExtra(Params.POSITION, index)
+                putExtra(Params.PAGE_UUID, pageData.uuid)
+            }
+        )
     }
 
     internal fun confirmDeleteHistory(entity: HistoryRecord) {
@@ -281,7 +286,10 @@ class FragmentHistoryList : FeedFragment(ceui.pixiv.feeds.R.layout.fragment_feed
     }
 
     private fun deleteHistory(entities: List<HistoryRecord>, onComplete: (Int) -> Unit = {}) {
-        if (entities.isEmpty()) { onComplete(0); return }
+        if (entities.isEmpty()) {
+            onComplete(0)
+            return
+        }
         val ids = entities.map { it.target }.toSet()
         viewLifecycleOwner.lifecycleScope.launch {
             // 删除本体不随 view 生死：点完删除立刻退出页面会取消本协程，把逐条删除拦腰斩断，

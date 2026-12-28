@@ -1126,7 +1126,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
                             Object model, String guardUrl, boolean isFinal) {
         cancelPendingBaseClear(holder.baseBind);
         String shortUrl = guardUrl.substring(guardUrl.lastIndexOf('/') + 1);
-        RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
+        RequestManager requestManager = fragmentRequestManager != null ? fragmentRequestManager : Glide.with(mContext);
         // 首显 crossFade、重绑 dontAnimate(#963):首次显示从深色占位淡入,避免暗环境下亮图硬切闪眼;
         // 滑走再滑回的回收重绑(shownPages 已记录)直接贴图,保住 d66956e3 消掉的「重绑从灰底淡入一闪」。
         // 内存缓存命中时 Glide 的 crossFade 工厂本就返回 NoTransition(同帧出图、无闪),秒显不受影响。
@@ -1303,7 +1303,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (!alreadyShowing) {
             holder.baseBind.illustHd.setVisibility(View.INVISIBLE);
         }
-        RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
+        RequestManager requestManager = fragmentRequestManager != null ? fragmentRequestManager : Glide.with(mContext);
         RequestBuilder<Bitmap> overlayReq = configureDetailRequest(
                 requestManager.asBitmap().load(file),
                 position,
@@ -1408,7 +1408,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         if (!alreadyShowing) {
             holder.baseBind.illustHd.setVisibility(View.INVISIBLE);
         }
-        RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
+        RequestManager requestManager = fragmentRequestManager != null ? fragmentRequestManager : Glide.with(mContext);
         // 上面的校准可能刚把这一页改判成全景(bean 宽高不准),解码尺寸按当下的判定走。
         RequestBuilder<Bitmap> cachedReq = configureDetailRequest(
                 requestManager.asBitmap().load(file),
@@ -1496,7 +1496,7 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
         holder.baseBind.progressLayout.donutProgress.setVisibility(View.GONE);
         holder.baseBind.reload.setOnClickListener(v -> loadIllust(holder, position, changeSize));
 
-        RequestManager requestManager = mFragment != null ? Glide.with(mFragment) : Glide.with(mContext);
+        RequestManager requestManager = fragmentRequestManager != null ? fragmentRequestManager : Glide.with(mContext);
         // 与 renderBase 同一口径(#963):首显 crossFade 淡入(硬盘直读等待期间眼睛已适应暗底,
         // 硬切最刺眼的正是本路径),回收重绑 dontAnimate 直接贴图不从灰底淡入。
         boolean firstShow = !shownPages.contains(position);

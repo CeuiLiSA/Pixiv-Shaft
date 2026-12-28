@@ -162,7 +162,7 @@ class ArtworkV3ViewModel @AssistedInject constructor(
         if (!pageVisible || captionBackfillRequested) return
         if (!bean.isFullDetail() || bean.hasTrustedCaption()) return
         captionBackfillRequested = true
-        viewModelScope.launch { fetchFullIllustDetail(illustId) }
+        viewModelScope.launch { fetchFullIllustDetail(illustId, allowArchiveFallback = false) }
     }
 
     // ── download FAB state machine ──

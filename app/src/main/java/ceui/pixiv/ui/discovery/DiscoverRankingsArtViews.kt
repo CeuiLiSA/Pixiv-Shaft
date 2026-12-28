@@ -327,7 +327,7 @@ internal class RankingBadgeArtView(
                 }
             }
 
-            RankArtStyle.CONSISTENT_STEPS, RankArtStyle.TRENDING_FLAME -> {
+            RankArtStyle.CONSISTENT_STEPS, RankArtStyle.TRENDING_FLAME, RankArtStyle.RISING_SURGE -> {
                 val barW = 6f * unit
                 motifPaint.style = Paint.Style.FILL
                 motifPaint.color = Color.argb(28, 255, 255, 255)
@@ -420,6 +420,7 @@ internal class RankingBadgeArtView(
     private fun colorsForStyle(style: RankArtStyle, isDark: Boolean): BadgeGradient {
         val raw = when (style) {
             RankArtStyle.EYE_SPARK -> Triple(0xFF1E56D9.toInt(), 0xFF00B4D8.toInt(), 0xFF90E0EF.toInt())
+            RankArtStyle.RISING_SURGE -> Triple(0xFFE11D48.toInt(), 0xFFF97316.toInt(), 0xFFFDE68A.toInt())
             RankArtStyle.SINGLE_FRAME -> Triple(0xFFD94862.toInt(), 0xFFF59E42.toInt(), 0xFFFFD8A8.toInt())
             RankArtStyle.GALLERY_STACK -> Triple(0xFF6C4CE0.toInt(), 0xFFA855F7.toInt(), 0xFFE9D5FF.toInt())
             RankArtStyle.CONSISTENT_STEPS -> Triple(0xFF0F766E.toInt(), 0xFF10B981.toInt(), 0xFFA7F3D0.toInt())

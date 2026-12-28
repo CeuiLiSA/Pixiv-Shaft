@@ -12,10 +12,32 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
     private val shader = RuntimeShader(SOURCE)
     private var blur: RenderEffect? = null
     private var blurRadius = -1f
+    private var opticsValid = false
+    private var lastCx = 0f
+    private var lastCy = 0f
+    private var lastHw = 0f
+    private var lastHh = 0f
+    private var lastInset = -1
+    private var lastRadius = 0f
+    private var lastScaledDensity = 0f
+    private var lastDark = false
+    private var lastClear = false
+    private var lastLargeSurface = false
+    private var lastTint = 0
+    private var lastClearDimming = 0f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var lastPress = 0f
+    private var lastStretch = 0f
+    private var lastOrbX = 0f
+    private var lastOrbY = 0f
+    private var lastOrbR = 0f
+    private var lastOrbBlend = 0f
 
     override fun onBackdropCleared() {
         blurRadius = -1f
         blur = null
+        opticsValid = false
     }
 
     override fun updateOptics(
@@ -36,8 +58,29 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
         val hw = ((right - left) * 0.5f).coerceAtLeast(0f) * s
         val hh = ((bottom - top) * 0.5f).coerceAtLeast(0f) * s
         val maxRadius = minOf(hw, hh)
+        val clampedRadius = (radius * s).coerceIn(0f, maxRadius)
+        val scaledTouchX = touchX * s
+        val scaledTouchY = touchY * s
+        val tailActive = tail != null && tail.active
+        val orbX = if (tailActive) tail!!.orbX * s else 0f
+        val orbY = if (tailActive) tail!!.orbY * s else 0f
+        val orbR = if (tailActive) tail!!.orbRadius * s else 0f
+        val orbBlend = if (tailActive) tail!!.blendPx * s else 0f
+
+        if (opticsValid &&
+            lastCx == cx && lastCy == cy && lastHw == hw && lastHh == hh &&
+            lastInset == inset && lastRadius == clampedRadius && lastScaledDensity == scaledDensity &&
+            lastDark == dark && lastClear == clear && lastLargeSurface == largeSurface &&
+            lastTint == tint && lastClearDimming == clearDimming &&
+            lastTouchX == scaledTouchX && lastTouchY == scaledTouchY &&
+            lastPress == press && lastStretch == stretch &&
+            lastOrbX == orbX && lastOrbY == orbY && lastOrbR == orbR && lastOrbBlend == orbBlend
+        ) {
+            return
+        }
+
         shader.setFloatUniform("bounds", cx, cy, hw, hh)
-        shader.setFloatUniform("geometry", inset.toFloat(), (radius * s).coerceIn(0f, maxRadius), scaledDensity)
+        shader.setFloatUniform("geometry", inset.toFloat(), clampedRadius, scaledDensity)
         shader.setFloatUniform(
             "material",
             if (clear) 1f else 0f,
@@ -45,12 +88,8 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
             clearDimming,
             if (largeSurface) 1f else 0f,
         )
-        shader.setFloatUniform("touch", touchX * s, touchY * s, press, stretch)
-        if (tail != null && tail.active) {
-            shader.setFloatUniform("morphOrb", tail.orbX * s, tail.orbY * s, tail.orbRadius * s, tail.blendPx * s)
-        } else {
-            shader.setFloatUniform("morphOrb", 0f, 0f, 0f, 0f)
-        }
+        shader.setFloatUniform("touch", scaledTouchX, scaledTouchY, press, stretch)
+        shader.setFloatUniform("morphOrb", orbX, orbY, orbR, orbBlend)
         shader.setColorUniform("tint", tint)
         // A RuntimeShader effect snapshots its current uniforms. Rebuild only on a material,
         // geometry or touch change. Backdrop updates flow through the same display list.
@@ -66,6 +105,27 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
             blurRadius = 0f
             patch.setRenderEffect(lens)
         }
+        opticsValid = true
+        lastCx = cx
+        lastCy = cy
+        lastHw = hw
+        lastHh = hh
+        lastInset = inset
+        lastRadius = clampedRadius
+        lastScaledDensity = scaledDensity
+        lastDark = dark
+        lastClear = clear
+        lastLargeSurface = largeSurface
+        lastTint = tint
+        lastClearDimming = clearDimming
+        lastTouchX = scaledTouchX
+        lastTouchY = scaledTouchY
+        lastPress = press
+        lastStretch = stretch
+        lastOrbX = orbX
+        lastOrbY = orbY
+        lastOrbR = orbR
+        lastOrbBlend = orbBlend
     }
 
     override fun draw(

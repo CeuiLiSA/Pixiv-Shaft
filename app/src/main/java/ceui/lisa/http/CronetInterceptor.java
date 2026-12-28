@@ -385,6 +385,19 @@ public class CronetInterceptor implements Interceptor {
         return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
     }
 
+    private static boolean isCfEdgeIpRestrictedResponse(Response response) {
+        if (response == null
+                || !CfBlockDetector.mayBeCfEdgeIpRestricted(response.code(), response.headers())) {
+            return false;
+        }
+        try {
+            String snippet = response.peekBody(CfBlockDetector.EDGE_RESTRICTED_BODY_PEEK_BYTES).string();
+            return CfBlockDetector.isCfEdgeIpRestricted(response.code(), response.headers(), snippet);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
     /** Local request metadata propagated from the original GET to its Range requests. */
     public static final class ImageEdgeAffinity {
         public final String ip;
@@ -452,10 +465,11 @@ public class CronetInterceptor implements Interceptor {
             return chain.proceed(request);
         }
 
+        boolean technicalProbe = request.tag(TechnicalEdgeProbe.class) != null;
         boolean image = activeRouter.isImageLoadingRouter() && isStreamingImageRequest(request);
         ImageEdgeAffinity affinity = image ? request.tag(ImageEdgeAffinity.class) : null;
         boolean recoverImageHeaders = image && affinity == null && request.header("Range") == null
-                && request.tag(TechnicalEdgeProbe.class) == null && activeRouter.allowsImageHeaderFailover();
+                && !technicalProbe && activeRouter.allowsImageHeaderFailover();
         String imageIp = affinity != null ? affinity.ip
                 : image ? activeRouter.selectImageEdge(request.url().toString(), recoverImageHeaders) : null;
         if (imageIp != null) {
@@ -464,9 +478,21 @@ public class CronetInterceptor implements Interceptor {
             if (handle != null) {
                 try {
                     Request routed = affinity != null ? request : withImageEdge(request, imageIp);
-                    return recoverImageHeaders
+                    Response imageResponse = recoverImageHeaders
                             ? executeWithImageHeaderFailover(chain, activeRouter, request, handle)
                             : executeWithEngine(chain, routed, handle.getEngine(), imageIp, handle);
+                    if (!technicalProbe && isCfEdgeIpRestrictedResponse(imageResponse)) {
+                        ImageEdgeAffinity used = imageResponse.request().tag(ImageEdgeAffinity.class);
+                        String restrictedIp = used != null ? used.ip : imageIp;
+                        activeRouter.onEdgeIpRestricted(restrictedIp, () -> chain.call().isCanceled());
+                        if (affinity == null && !chain.call().isCanceled()) {
+                            imageResponse.close();
+                        } else {
+                            return imageResponse;
+                        }
+                    } else {
+                        return imageResponse;
+                    }
                 } catch (IOException failure) {
                     if (affinity != null || failure instanceof ImageHeaderRetryFailure
                             || chain.call().isCanceled() || !CronetEdgeRouter.isFailoverTrigger(failure)) {
@@ -480,6 +506,7 @@ public class CronetInterceptor implements Interceptor {
 
         int recoveryRetries = 0;
         boolean usedEchHop = false;
+        boolean retriedRestrictedEdge = false;
         while (true) {
             CronetEdgeRouter.ManagedEngine handle = activeRouter.acquireActiveEngine();
             if (handle == null) {
@@ -504,7 +531,34 @@ public class CronetInterceptor implements Interceptor {
 
             if (attemptError == null) {
                 ImageEdgeAffinity usedEdge = response.request().tag(ImageEdgeAffinity.class);
-                activeRouter.onRequestSucceeded(usedEdge != null ? usedEdge.ip : edgeIp,
+                String effectiveEdgeIp = usedEdge != null ? usedEdge.ip : edgeIp;
+                if (!technicalProbe && isCfEdgeIpRestrictedResponse(response)) {
+                    CronetEdgeRouter.FailoverOutcome failover = activeRouter.onEdgeIpRestricted(
+                            effectiveEdgeIp,
+                            () -> chain.call().isCanceled()
+                    );
+                    RequestBody reqBody = request.body();
+                    boolean canRetryBody = reqBody == null || !reqBody.isOneShot();
+                    if (!retriedRestrictedEdge
+                            && failover.getShouldRetryIdempotent()
+                            && !effectiveEdgeIp.equals(failover.getActiveIp())
+                            && canRetryBody
+                            && !chain.call().isCanceled()) {
+                        retriedRestrictedEdge = true;
+                        recoveryRetries++;
+                        Timber.tag(TAG).w(
+                                "↻ CF Error 1034 on edge %s, evicted and retrying %s %s via %s",
+                                effectiveEdgeIp,
+                                request.method(),
+                                request.url().encodedPath(),
+                                failover.getActiveIp()
+                        );
+                        response.close();
+                        continue;
+                    }
+                    return response;
+                }
+                activeRouter.onRequestSucceeded(effectiveEdgeIp,
                         response.protocol() != Protocol.QUIC);
                 return response;
             }

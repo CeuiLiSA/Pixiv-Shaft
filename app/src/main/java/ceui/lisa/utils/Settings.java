@@ -453,6 +453,8 @@ public class Settings {
 
     private boolean filterComment = false; // 过滤垃圾评论，默认不开启
 
+    private int detailPageTransformerType = 0; // 一级详情左右翻页动画，默认 0 = 液态溶变（AGSL Shader）
+
     private int transformerType = 5; // 二级详情转场动画，默认是3D盒子
 
     private boolean showRelatedWhenStar = true; // 收藏作品时展示关联作品
@@ -576,11 +578,17 @@ public class Settings {
     /** 首页底栏是否跟随列表滚动收起（false = 固定常显），见 BottomBarAutoHide.setEnabled。默认开启。 */
     private boolean bottomBarHideOnScroll = true;
 
+    /** 是否隐藏首页底栏页签文字，仅显示图标（#1491），见 MainActivity#applyBottomBarStyle。默认关闭。 */
+    private boolean bottomBarHideLabels = false;
+
     /** 推荐页顶栏是否跟随列表滚动收起（false = 固定常显），见 FragmentLeft#applyTopBarScrollSetting。默认开启。 */
     private boolean topBarHideOnScroll = true;
 
     /** 是否将首页左上角侧边栏按钮展示为当前账号头像。默认关闭。 */
     private boolean useAccountAvatarAsDrawerIcon = false;
+
+    /** 侧边栏自定义（#1482）：隐藏 / 固定 / 排序的 JSON，空串 = 默认。读写一律经 DrawerMenuStore。 */
+    private String drawerCustomization = "";
 
     /** 隐藏小组件上浮在封面之上的收藏按钮（#1013：挡画面） */
     private boolean widgetHideBookmarkButton = false;
@@ -1467,6 +1475,15 @@ public class Settings {
         this.filterComment = filterComment;
     }
 
+    public int getDetailPageTransformerType() {
+        return ceui.lisa.transformer.IllustDetailTransitionStyle.fromId(detailPageTransformerType).getId();
+    }
+
+    public void setDetailPageTransformerType(int detailPageTransformerType) {
+        this.detailPageTransformerType =
+                ceui.lisa.transformer.IllustDetailTransitionStyle.fromId(detailPageTransformerType).getId();
+    }
+
     public int getTransformerType() {
         return transformerType;
     }
@@ -1817,6 +1834,14 @@ public class Settings {
         this.bottomBarHideOnScroll = hide;
     }
 
+    public boolean isBottomBarHideLabels() {
+        return bottomBarHideLabels;
+    }
+
+    public void setBottomBarHideLabels(boolean hide) {
+        this.bottomBarHideLabels = hide;
+    }
+
     public boolean isTopBarHideOnScroll() {
         return topBarHideOnScroll;
     }
@@ -1831,6 +1856,14 @@ public class Settings {
 
     public void setUseAccountAvatarAsDrawerIcon(boolean useAccountAvatarAsDrawerIcon) {
         this.useAccountAvatarAsDrawerIcon = useAccountAvatarAsDrawerIcon;
+    }
+
+    public String getDrawerCustomization() {
+        return drawerCustomization;
+    }
+
+    public void setDrawerCustomization(String drawerCustomization) {
+        this.drawerCustomization = drawerCustomization;
     }
 
     public boolean isWidgetHideBookmarkButton() {

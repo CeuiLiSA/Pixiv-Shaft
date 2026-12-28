@@ -14,8 +14,11 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.viewpager.widget.ViewPager
 import ceui.lisa.R
+import ceui.lisa.activities.Shaft
 import ceui.pixiv.witstudio.theme.motionEnabled
 import java.util.Collections
+import java.util.EnumMap
+import java.util.EnumSet
 import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -23,30 +26,32 @@ import kotlin.math.sin
 import timber.log.Timber
 
 /**
- * 移植自 React Bits `MorphSlider`（`https://reactbits.dev/components/morph-slider`，默认 `melt` 模式）
- * 的 Android [ViewPager.PageTransformer]，用于插画一级详情页 [ceui.lisa.activities.VActivity] 的左右切页。
+ * 插画一级详情页（[ceui.lisa.activities.VActivity]）的多风格 GPU Shader 左右翻页转场引擎。
  *
  * 视觉与合成策略：
- * - 两页在视口内原位叠加（`translationX = -width * position`），左页 `L` 居底（`translationZ = 0`）、
- *   右页 `R` 居顶（`translationZ = 1`）。
- * - Android 13+（API 33+）：使用 AGSL [RuntimeShader] 对两页实时施加反向 fbm 流体位移、峰值 RGB
- *   色散（chromatic aberration）与微弱暗角，并由顶层页输出预乘 alpha 的有机噪声融解遮罩 `m`；
- *   经 HWUI `SRC_OVER` 合成后严格等价于原版双纹理 GLSL 的 `mix(colC, colN, m)`，零底色漏透。
- * - Android 12（API 31–32）：无 AGSL，降级为原位峰值微模糊（[RenderEffect.createBlurEffect]）+
+ * - 非 [IllustDetailTransitionStyle.NONE] 模式下，两页在视口内原位叠加（`translationX = -width * position`），
+ *   按风格设定的层序（默认右页居顶，[IllustDetailTransitionStyle.PAGE_CURL] 左页居顶）分配 `translationZ`。
+ * - Android 13+（API 33+）：按所选风格懒编译并缓存对应 AGSL [RuntimeShader]，单帧内先后为底层页与顶层页
+ *   快照 uniform 并挂到 `RenderEffect`，经 HWUI `SRC_OVER` 完成零底色漏透的双页合成。
+ * - Android 12（API 31–32）：无 AGSL，自动降级为原位峰值微模糊（[RenderEffect.createBlurEffect]）+
  *   smoothstep 交叉融解与轻微呼吸缩放。
- * - Android 7–11（API 24–30）及减少动态效果（`!motionEnabled()`）：纯原位 smoothstep 融解，
- *   保持零崩溃、零离屏误拦截触摸。
+ * - Android 7–11（API 24–30）及系统减少动态效果（`!motionEnabled()`）：纯原位 smoothstep 融解，
+ *   零崩溃、零离屏误拦截触摸。
  * - 静止态与离屏页立即清空 [RenderEffect] 与 Z 偏移，保证静止看图 100% 锐利且零额外 GPU 开销。
  */
-class MorphSliderPageTransformer @JvmOverloads constructor(
+class IllustDetailPageTransformer @JvmOverloads constructor(
     @ColorInt private val backdropColor: Int,
     private val isNightMode: Boolean,
+    initialStyle: IllustDetailTransitionStyle = IllustDetailTransitionStyle.DEFAULT,
     private val intensity: Float = DEFAULT_INTENSITY,
     private val noiseScale: Float = DEFAULT_SCALE,
     private val aberration: Float = DEFAULT_ABERRATION,
     private val motionEnabledProvider: () -> Boolean = ::motionEnabled,
     private val uptimeMillisProvider: () -> Long = SystemClock::uptimeMillis,
 ) : ViewPager.PageTransformer {
+
+    var style: IllustDetailTransitionStyle = initialStyle
+        private set
 
     private val startUptimeMs: Long = uptimeMillisProvider()
     private val viewsWithEffect: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
@@ -59,8 +64,10 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
     private var framePhase: Float = 0f
     private var hasScrollPhase: Boolean = false
 
-    private var agslShader: Any? = null
-    private var agslUnavailable: Boolean = false
+    private val shaderCache: EnumMap<IllustDetailTransitionStyle, Any> =
+        EnumMap(IllustDetailTransitionStyle::class.java)
+    private val unavailableStyles: EnumSet<IllustDetailTransitionStyle> =
+        EnumSet.noneOf(IllustDetailTransitionStyle::class.java)
     private var blurUnavailable: Boolean = false
 
     private val backdropR: Float = Color.red(backdropColor) / 255f
@@ -68,10 +75,26 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
     private val backdropB: Float = Color.blue(backdropColor) / 255f
     private val vignetteStrength: Float =
         if (isNightMode) DARK_VIGNETTE_STRENGTH else LIGHT_VIGNETTE_STRENGTH
+    private val darkFloat: Float = if (isNightMode) 1f else 0f
+
+    /**
+     * 切换当前生效的翻页风格（可在 `VActivity.onResume()` 无缝热切，无需再次调用 `setPageTransformer`）。
+     * 切换后会立即清理所有子页的残留变换，避免跨风格残留 `alpha` / `RenderEffect`。
+     */
+    fun setStyle(newStyle: IllustDetailTransitionStyle) {
+        if (detached || style == newStyle) return
+        style = newStyle
+        clearAllChildrenForStyleChange()
+    }
 
     override fun transformPage(page: View, position: Float) {
         if (detached) {
             resetPage(page, isRestingCurrent = true)
+            return
+        }
+        val activeStyle = style
+        if (!activeStyle.usesShader) {
+            resetPageForNativeSlide(page)
             return
         }
         if (!position.isFinite()) {
@@ -99,36 +122,37 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
             return
         }
 
-        val isTopRightPage = position > 0f
+        val isRightPage = position > 0f
         // progress = 0 表示左页完全显示，progress = 1 表示右页完全显示；左滑 0→1，右滑 1→0，中途折返完全连续。
-        val progress = (if (isTopRightPage) 1f - position else -position).coerceIn(0f, 1f)
+        val progress = (if (isRightPage) 1f - position else -position).coerceIn(0f, 1f)
+        val isTopPage = if (activeStyle.leftOnTop) !isRightPage else isRightPage
         val motion = motionEnabledProvider()
 
         page.translationX = -width * position
         page.translationY = 0f
-        page.translationZ = if (isTopRightPage) TOP_PAGE_TRANSLATION_Z else 0f
+        page.translationZ = if (isTopPage) TOP_PAGE_TRANSLATION_Z else 0f
 
         if (!motion) {
-            applyReducedMotion(page, isTopRightPage, progress)
+            applyReducedMotion(page, activeStyle, isTopPage, progress)
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !agslUnavailable) {
-            if (applyAgslMorph(page, width, height, isTopRightPage, progress)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activeStyle !in unavailableStyles) {
+            if (applyAgslTransition(page, activeStyle, width, height, isTopPage, progress)) {
                 return
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !blurUnavailable) {
-            if (applyBlurMorphFallback(page, width, height, isTopRightPage, progress)) {
+            if (applyBlurFallback(page, activeStyle, width, height, isTopPage, progress)) {
                 return
             }
         }
 
-        applyCrossfadeScaleFallback(page, width, height, isTopRightPage, progress)
+        applyCrossfadeScaleFallback(page, activeStyle, width, height, isTopPage, progress)
     }
 
-    /** 由绑定的 [ViewPager.OnPageChangeListener.onPageScrolled] 同步当前过渡页对的相位，保证左右两页同帧噪声场逐像素对齐。 */
+    /** 由绑定的 [ViewPager.OnPageChangeListener.onPageScrolled] 同步当前过渡页对的相位，保证左右两页同帧场逐像素对齐。 */
     @VisibleForTesting
     internal fun updateScrollPhase(leftPageIndex: Int) {
         currentPairIndex = leftPageIndex.coerceAtLeast(0)
@@ -140,13 +164,18 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
     @VisibleForTesting
     internal fun onScrollIdle() {
         val pager = attachedPager ?: return
+        val nativeSlide = !style.usesShader
         val expectedLeft = pager.scrollX + pager.paddingLeft
         for (i in 0 until pager.childCount) {
             val child = pager.getChildAt(i) ?: continue
             val lp = child.layoutParams as? ViewPager.LayoutParams
             if (lp?.isDecor == true) continue
-            val isRestingCurrent = abs(child.left - expectedLeft) <= 1
-            resetPage(child, isRestingCurrent)
+            if (nativeSlide) {
+                resetPageForNativeSlide(child)
+            } else {
+                val isRestingCurrent = abs(child.left - expectedLeft) <= 1
+                resetPage(child, isRestingCurrent)
+            }
         }
     }
 
@@ -166,19 +195,38 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
             }
             for (i in 0 until pager.childCount) {
                 val child = pager.getChildAt(i) ?: continue
-                clearEffect(child)
-                child.translationX = 0f
-                child.translationY = 0f
-                child.translationZ = 0f
-                child.scaleX = 1f
-                child.scaleY = 1f
-                child.alpha = 1f
+                resetPageForNativeSlide(child)
             }
         }
         attachedPager = null
         pageChangeListener = null
-        agslShader = null
+        shaderCache.clear()
+        unavailableStyles.clear()
         viewsWithEffect.clear()
+    }
+
+    private fun clearAllChildrenForStyleChange() {
+        val pager = attachedPager ?: return
+        val nativeSlide = !style.usesShader
+        val expectedLeft = pager.scrollX + pager.paddingLeft
+        val clientWidth = pager.width - pager.paddingLeft - pager.paddingRight
+        for (i in 0 until pager.childCount) {
+            val child = pager.getChildAt(i) ?: continue
+            val lp = child.layoutParams as? ViewPager.LayoutParams
+            if (lp?.isDecor == true) continue
+            if (nativeSlide) {
+                resetPageForNativeSlide(child)
+            } else if (clientWidth > 0 && child.width >= MIN_SHADER_DIM_PX && child.height >= MIN_SHADER_DIM_PX) {
+                // 静止态下 position 精确为 0 / ±1 会自动走 resetPage；滑动或回弹中热切风格时
+                // 立即按当前偏移以新风格重绘，避免把正在显示的两页同时置 alpha = 0 闪黑屏。
+                clearEffect(child)
+                val position = (child.left - expectedLeft).toFloat() / clientWidth.toFloat()
+                transformPage(child, position)
+            } else {
+                val isRestingCurrent = abs(child.left - expectedLeft) <= 1
+                resetPage(child, isRestingCurrent)
+            }
+        }
     }
 
     private fun computePhase(pairIndex: Int): Float {
@@ -200,34 +248,40 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
         page.alpha = if (isRestingCurrent) 1f else 0f
     }
 
-    private fun applyReducedMotion(page: View, isTopRightPage: Boolean, progress: Float) {
+    private fun resetPageForNativeSlide(page: View) {
+        clearEffect(page)
+        page.translationX = 0f
+        page.translationY = 0f
+        page.translationZ = 0f
+        page.scaleX = 1f
+        page.scaleY = 1f
+        page.alpha = 1f
+    }
+
+    private fun applyReducedMotion(
+        page: View,
+        activeStyle: IllustDetailTransitionStyle,
+        isTopPage: Boolean,
+        progress: Float,
+    ) {
         clearEffect(page)
         page.scaleX = 1f
         page.scaleY = 1f
-        page.alpha = if (isTopRightPage) smoothstep(progress) else 1f
+        page.alpha = if (isTopPage) computeTopCrossfadeAlpha(activeStyle, progress) else 1f
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applyAgslMorph(
+    private fun applyAgslTransition(
         page: View,
+        activeStyle: IllustDetailTransitionStyle,
         width: Int,
         height: Int,
-        isTopRightPage: Boolean,
+        isTopPage: Boolean,
         progress: Float,
     ): Boolean {
-        val shader = ensureAgslShader() ?: return false
+        val shader = ensureAgslShader(activeStyle) ?: return false
         return runCatching {
-            shader.setFloatUniform("uResolution", width.toFloat(), height.toFloat())
-            shader.setFloatUniform("uProgress", progress)
-            shader.setFloatUniform("uRole", if (isTopRightPage) 1f else 0f)
-            shader.setFloatUniform("uPhase", currentPhase())
-            shader.setFloatUniform("uIntensity", intensity)
-            shader.setFloatUniform("uScale", noiseScale)
-            shader.setFloatUniform("uAberration", aberration)
-            shader.setFloatUniform("uVignette", vignetteStrength)
-            shader.setFloatUniform("uOverlay", OVERLAY_R, OVERLAY_G, OVERLAY_B)
-            shader.setFloatUniform("uBackdrop", backdropR, backdropG, backdropB)
-
+            bindUniforms(shader, activeStyle, width, height, isTopPage, progress)
             val effect = RenderEffect.createRuntimeShaderEffect(shader, CONTENT_SHADER_UNIFORM)
             page.scaleX = 1f
             page.scaleY = 1f
@@ -236,30 +290,58 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
             viewsWithEffect.add(page)
             true
         }.onFailure { error ->
-            agslUnavailable = true
-            agslShader = null
-            Timber.w(error, "[morphSlider] AGSL RenderEffect failed; falling back")
+            unavailableStyles.add(activeStyle)
+            shaderCache.remove(activeStyle)
+            Timber.w(error, "[detailTransition] AGSL RenderEffect failed for %s; falling back", activeStyle)
         }.getOrDefault(false)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun ensureAgslShader(): RuntimeShader? {
-        (agslShader as? RuntimeShader)?.let { return it }
-        if (agslUnavailable) return null
+    private fun bindUniforms(
+        shader: RuntimeShader,
+        activeStyle: IllustDetailTransitionStyle,
+        width: Int,
+        height: Int,
+        isTopPage: Boolean,
+        progress: Float,
+    ) {
+        shader.setFloatUniform("uResolution", width.toFloat(), height.toFloat())
+        shader.setFloatUniform("uProgress", progress)
+        shader.setFloatUniform("uRole", if (isTopPage) 1f else 0f)
+        shader.setFloatUniform("uPhase", currentPhase())
+        shader.setFloatUniform("uBackdrop", backdropR, backdropG, backdropB)
+
+        if (activeStyle == IllustDetailTransitionStyle.MELT) {
+            shader.setFloatUniform("uIntensity", intensity)
+            shader.setFloatUniform("uScale", noiseScale)
+            shader.setFloatUniform("uAberration", aberration)
+            shader.setFloatUniform("uVignette", vignetteStrength)
+            shader.setFloatUniform("uOverlay", OVERLAY_R, OVERLAY_G, OVERLAY_B)
+        } else {
+            shader.setFloatUniform("uDark", darkFloat)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun ensureAgslShader(activeStyle: IllustDetailTransitionStyle): RuntimeShader? {
+        (shaderCache[activeStyle] as? RuntimeShader)?.let { return it }
+        if (activeStyle in unavailableStyles) return null
+        val source = IllustDetailShaders.sourceFor(activeStyle) ?: return null
         return runCatching {
-            RuntimeShader(AGSL_SOURCE).also { agslShader = it }
+            RuntimeShader(source).also { shaderCache[activeStyle] = it }
         }.onFailure { error ->
-            agslUnavailable = true
-            Timber.w(error, "[morphSlider] AGSL RuntimeShader unavailable; falling back")
+            unavailableStyles.add(activeStyle)
+            Timber.w(error, "[detailTransition] AGSL RuntimeShader unavailable for %s; falling back", activeStyle)
         }.getOrNull()
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun applyBlurMorphFallback(
+    private fun applyBlurFallback(
         page: View,
+        activeStyle: IllustDetailTransitionStyle,
         width: Int,
         height: Int,
-        isTopRightPage: Boolean,
+        isTopPage: Boolean,
         progress: Float,
     ): Boolean = runCatching {
         val env = sin(progress * PI).toFloat().coerceIn(0f, 1f)
@@ -271,33 +353,36 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
         } else {
             clearEffect(page)
         }
-        applyFallbackAlphaAndScale(page, width, height, isTopRightPage, progress)
+        applyFallbackAlphaAndScale(page, activeStyle, width, height, isTopPage, progress)
         true
     }.onFailure { error ->
         blurUnavailable = true
         clearEffect(page)
-        Timber.w(error, "[morphSlider] Blur RenderEffect fallback failed; using crossfade")
+        Timber.w(error, "[detailTransition] Blur RenderEffect fallback failed; using crossfade")
     }.getOrDefault(false)
 
     private fun applyCrossfadeScaleFallback(
         page: View,
+        activeStyle: IllustDetailTransitionStyle,
         width: Int,
         height: Int,
-        isTopRightPage: Boolean,
+        isTopPage: Boolean,
         progress: Float,
     ) {
         clearEffect(page)
-        applyFallbackAlphaAndScale(page, width, height, isTopRightPage, progress)
+        applyFallbackAlphaAndScale(page, activeStyle, width, height, isTopPage, progress)
     }
 
     private fun applyFallbackAlphaAndScale(
         page: View,
+        activeStyle: IllustDetailTransitionStyle,
         width: Int,
         height: Int,
-        isTopRightPage: Boolean,
+        isTopPage: Boolean,
         progress: Float,
     ) {
-        val scale = if (isTopRightPage) {
+        val isRightPage = if (activeStyle.leftOnTop) !isTopPage else isTopPage
+        val scale = if (isRightPage) {
             1f + FALLBACK_SCALE_BOOST * (1f - progress)
         } else {
             1f + FALLBACK_SCALE_BOOST * progress
@@ -306,7 +391,15 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
         page.pivotY = height * 0.5f
         page.scaleX = scale
         page.scaleY = scale
-        page.alpha = if (isTopRightPage) smoothstep(progress) else 1f
+        page.alpha = if (isTopPage) computeTopCrossfadeAlpha(activeStyle, progress) else 1f
+    }
+
+    private fun computeTopCrossfadeAlpha(
+        activeStyle: IllustDetailTransitionStyle,
+        progress: Float,
+    ): Float {
+        val s = smoothstep(progress)
+        return if (activeStyle.leftOnTop) 1f - s else s
     }
 
     private fun clearEffect(page: View) {
@@ -370,147 +463,32 @@ class MorphSliderPageTransformer @JvmOverloads constructor(
         private const val TIME_DRIFT_SPEED: Float = 0.03f
 
         @JvmStatic
-        fun attachTo(viewPager: ViewPager): MorphSliderPageTransformer {
+        @JvmOverloads
+        fun attachTo(
+            viewPager: ViewPager,
+            style: IllustDetailTransitionStyle = currentConfiguredStyle(),
+        ): IllustDetailPageTransformer {
             val context = viewPager.context
             val backdropColor = ContextCompat.getColor(context, R.color.v3_bg)
             val isNightMode =
                 (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                     Configuration.UI_MODE_NIGHT_YES
-            return MorphSliderPageTransformer(
+            return IllustDetailPageTransformer(
                 backdropColor = backdropColor,
                 isNightMode = isNightMode,
+                initialStyle = style,
             ).also { it.bind(viewPager) }
+        }
+
+        @JvmStatic
+        fun currentConfiguredStyle(): IllustDetailTransitionStyle {
+            val settings = Shaft.sSettings ?: return IllustDetailTransitionStyle.DEFAULT
+            return IllustDetailTransitionStyle.fromId(settings.detailPageTransformerType)
         }
 
         internal fun smoothstep(t: Float): Float {
             val c = t.coerceIn(0f, 1f)
             return c * c * (3f - 2f * c)
         }
-
-        internal const val AGSL_SOURCE: String = """
-/* MIT + Commons Clause License Condition v1.0
-
-Copyright (c) 2026 David Haz
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, and distribute the Software **as part of an application, website, or product**, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-## Commons Clause Restriction
-
-You may use this Software, including for any commercial purpose, **so long as you do not sell, sublicense, or redistribute the components themselves-whether alone, in a bundle, or as a ported version.**
-
-## No Warranty
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
- */
-// React Bits MorphSlider (melt transition), tuned for 120Hz Android AGSL ViewPager compositing.
-uniform shader content;
-uniform float2 uResolution;
-uniform float uProgress;
-uniform float uRole;
-uniform float uPhase;
-uniform float uIntensity;
-uniform float uScale;
-uniform float uAberration;
-uniform float uVignette;
-uniform float3 uOverlay;
-uniform float3 uBackdrop;
-
-const float PI = 3.14159265359;
-const float MELT_EDGE = 0.15;
-const float SWEEP_BIAS = 0.15;
-
-float hash21(float2 p) {
-  float3 p3 = fract(float3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-float noise(float2 p) {
-  float2 i = floor(p);
-  float2 f = fract(p);
-  float2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + float2(1.0, 0.0));
-  float c = hash21(i + float2(0.0, 1.0));
-  float d = hash21(i + float2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm(float2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * noise(p);
-    p *= 2.0;
-    a *= 0.5;
-  }
-  return v * (1.0 / 0.9375);
-}
-
-half3 sampleRgb(float2 coord, float2 maxCoord) {
-  float2 c = clamp(coord, float2(0.5), maxCoord);
-  half4 s = content.eval(c);
-  return s.rgb + half3(uBackdrop) * (half(1.0) - s.a);
-}
-
-half4 main(float2 fragCoord) {
-  float p = clamp(uProgress, 0.0, 1.0);
-  float env = sin(p * PI);
-  float2 safeRes = max(uResolution, float2(1.0));
-  float2 maxCoord = max(safeRes - float2(0.5), float2(0.5));
-  float2 uv = fragCoord / safeRes;
-  float minDim = min(safeRes.x, safeRes.y);
-  float2 isoUv = fragCoord / max(minDim, 1.0);
-
-  float nn = fbm(isoUv * uScale + uPhase);
-  float field = mix(nn, 1.0 - uv.x, SWEEP_BIAS);
-  float pMapped = mix(-MELT_EDGE, 1.0 + MELT_EDGE, p);
-  float m = smoothstep(field - MELT_EDGE, field + MELT_EDGE, pMapped);
-
-  if (uRole > 0.5 && m <= 0.0005) {
-    return half4(0.0);
-  }
-
-  float warp = fbm(isoUv * (uScale * 1.7) - uPhase * 0.67);
-  float2 g = float2(nn, warp) - 0.5;
-  float dispFactor = uRole > 0.5 ? -(1.0 - p) : p;
-  float2 samplePos = fragCoord + g * (minDim * uIntensity * 0.5 * dispFactor);
-
-  float caPx = uAberration * env * 0.03 * minDim;
-  half3 col;
-  if (caPx > 0.25) {
-    col = half3(
-      sampleRgb(samplePos + float2(caPx, 0.0), maxCoord).r,
-      sampleRgb(samplePos, maxCoord).g,
-      sampleRgb(samplePos - float2(caPx, 0.0), maxCoord).b
-    );
-  } else {
-    col = sampleRgb(samplePos, maxCoord);
-  }
-
-  if (uVignette > 0.001 && env > 0.001) {
-    float vig = 1.0 - smoothstep(0.25, 1.25, length(uv - 0.5));
-    col = mix(col, half3(uOverlay), half((1.0 - vig) * uVignette * env));
-  }
-
-  if (uRole > 0.5) {
-    half hm = half(m);
-    return half4(col * hm, hm);
-  }
-  return half4(col, half(1.0));
-}
-"""
     }
 }

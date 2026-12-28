@@ -24,6 +24,8 @@ import ceui.lisa.activities.Shaft;
 import ceui.lisa.activities.TemplateActivity;
 import ceui.lisa.databinding.FragmentSettingsViewingBinding;
 import ceui.lisa.helper.PageTransformerHelper;
+import ceui.lisa.transformer.DetailTransitionPickerDialog;
+import ceui.lisa.transformer.IllustDetailTransitionStyle;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Settings;
@@ -171,6 +173,18 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 Common.showToast(getString(R.string.string_428));
                 Local.setSettings(Shaft.sSettings);
             }
+        });
+
+        // 作品一级详情左右翻页 Shader 动画
+        updateDetailTransformTypeLabel();
+        baseBind.detailTransformType.setOnClickListener(v -> {
+            IllustDetailTransitionStyle current = IllustDetailTransitionStyle.fromId(
+                    Shaft.sSettings.getDetailPageTransformerType());
+            DetailTransitionPickerDialog.show(mActivity, current, selected -> {
+                Shaft.sSettings.setDetailPageTransformerType(selected.getId());
+                Local.setSettings(Shaft.sSettings);
+                updateDetailTransformTypeLabel();
+            });
         });
 
         // 作品二级详情翻页模式
@@ -412,6 +426,12 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
 
         // 初始化缩放增量数值调节
         setupCustomZoomScaleAdjust();
+    }
+
+    private void updateDetailTransformTypeLabel() {
+        IllustDetailTransitionStyle style = IllustDetailTransitionStyle.fromId(
+                Shaft.sSettings.getDetailPageTransformerType());
+        baseBind.detailTransformType.setText(style.getTitleRes());
     }
 
     private void updateArtworkV3FabPositionLabel() {
@@ -669,6 +689,7 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
             rifeSuppressToggleCallback = true;
             baseBind.ugoiraRifeEnable.setChecked(ceui.pixiv.ui.interpolate.RifePrefs.isEnabled());
             rifeSuppressToggleCallback = false;
+            updateDetailTransformTypeLabel();
         }
     }
 

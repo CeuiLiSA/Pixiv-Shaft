@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rising_works_rank">Karya Naik Daun</string>
+    <string name="rising_works_rank_title">Karya Naik Daun</string>
+    <string name="rising_works_tab_30d">Lonjakan 30 Hari</string>
+    <string name="rising_works_tab_90d">Lonjakan 90 Hari</string>
+    <string name="discover_rank_desc_rising_works">Karya baru dengan pertumbuhan marka tercepat dalam 30/90 hari</string>
+    <string name="rank_gate_benefit_rising_works">Jelajahi halaman tak terbatas untuk peringkat naik daun 30 dan 90 hari.</string>
+
+    <string name="ugoira_works_rank">Ugoira Pilihan</string>
+    <string name="ugoira_works_rank_title">Ugoira Pilihan</string>
+    <string name="ugoira_works_tab_all">Semua Pilihan</string>
+    <string name="ugoira_works_tab_recent">6 Bulan Terakhir</string>
+    <string name="discover_rank_desc_ugoira_works">Animasi ugoira pilihan berdasarkan kualitas dan kebaruan</string>
+    <string name="rank_gate_benefit_ugoira_works">Jelajahi peringkat ugoira pilihan tanpa batas untuk semua waktu dan terbaru.</string>
+
+    <string name="series_works_rank">Seri Pilihan</string>
+    <string name="series_works_rank_title">Seri Pilihan</string>
+    <string name="series_works_tab_manga">Seri Manga</string>
+    <string name="series_works_tab_novel">Seri Novel</string>
+    <string name="series_works_sort_popular">Populer</string>
+    <string name="series_works_sort_recent">Terbaru</string>
+    <string name="discover_rank_desc_series_works">Seri manga dan novel teratas berdasarkan total marka</string>
+    <string name="rank_gate_benefit_series_works">Jelajahi seri manga dan novel pilihan tanpa batas berdasarkan popularitas atau pembaruan.</string>
+
+    <string name="novel_works_rank">Novel Pilihan</string>
+    <string name="novel_works_rank_title">Novel Pilihan</string>
+    <string name="novel_works_tab_all">Semua</string>
+    <string name="novel_works_tab_short">Pendek</string>
+    <string name="novel_works_tab_medium">Sedang</string>
+    <string name="novel_works_tab_long">Panjang</string>
+    <string name="discover_rank_desc_novel_works">Novel populer pilihan dikelompokkan menurut panjang bacaan</string>
+    <string name="rank_gate_benefit_novel_works">Jelajahi novel pilihan tanpa batas untuk kategori pendek, sedang, dan panjang.</string>
+
+    <string name="corpus_tag_detail_related_heading">Tag terkait</string>
+    <string name="corpus_archive_artist_recovered">Profil artis dimuat dari arsip PixShaft</string>
+    <string name="corpus_archive_work_title">Dipulihkan dari Arsip PixShaft</string>
+    <string name="corpus_archive_work_subtitle">Karya asli dihapus atau dibatasi di Pixiv; menampilkan cuplikan arsip</string>
+    <string name="corpus_archive_artist_works_cta">Arsip Artis</string>
+    <string name="harvest_rank_eyebrow_max">MAX · PILIHAN</string>
+    <string name="harvest_rank_total_count">%1$s item</string>
+</resources>

@@ -69,6 +69,10 @@ object CfBlockDetector {
     private const val HEADER_CONTENT_TYPE = "content-type"
     private const val HEADER_REFERRER_POLICY = "referrer-policy"
     private const val HEADER_FRAME_OPTIONS = "x-frame-options"
+    private const val ERROR_CODE_1034 = "error code: 1034"
+
+    /** Error 1034 正文固定为 16~17 字节纯文本，64 字节上限足够完整读取且零内存风险。 */
+    const val EDGE_RESTRICTED_BODY_PEEK_BYTES = 64L
 
     /**
      * 拦截页正文标记，任一击中即认定。分两组，因为它们的**位置**差了两个数量级：
@@ -218,8 +222,37 @@ object CfBlockDetector {
      * 这是本方案里唯一的「单条即可定论」信号：实测 6 个源站响应样本无一例外都带
      * [HEADER_ORIGIN_TIME]，而 CF 拦截样本一律不带。
      */
+    @JvmStatic
     fun reachedOrigin(headers: Headers): Boolean =
         headers[HEADER_ORIGIN_TIME] != null || headers[HEADER_CF_CACHE_STATUS] != null
+
+    /**
+     * 快速头预筛：响应是否可能是 Cloudflare Error 1034（Edge IP Restricted）。
+     *
+     * 实测 1034 固定返回 `HTTP 403`、`Content-Type: text/plain; charset=UTF-8` 且不带
+     * 任何源站指纹头；用它挡在流式响应 / 探活读包前面，避免对常规 403/WAF 页做多余读体。
+     */
+    @JvmStatic
+    fun mayBeCfEdgeIpRestricted(code: Int, headers: Headers): Boolean {
+        if (code != 403) return false
+        if (reachedOrigin(headers)) return false
+        val contentType = headers[HEADER_CONTENT_TYPE] ?: return false
+        return contentType.startsWith("text/plain", ignoreCase = true)
+    }
+
+    /**
+     * 精确判定 Cloudflare Error 1034（Edge IP Restricted）。
+     *
+     * 与普通 CF WAF 拦截（出口 IP 被封、返回 374 KB HTML 页）不同，1034 是当前选中的
+     * Cloudflare 边缘 IP 本身无权代理目标域名，切离该边缘 IP 即可立即恢复。
+     */
+    @JvmStatic
+    fun isCfEdgeIpRestricted(code: Int, headers: Headers, body: CharSequence?): Boolean {
+        if (code != 403) return false
+        if (reachedOrigin(headers)) return false
+        if (body.isNullOrBlank()) return false
+        return body.trim().toString().equals(ERROR_CODE_1034, ignoreCase = true)
+    }
 
     /**
      * CF 拦截页的头特征。

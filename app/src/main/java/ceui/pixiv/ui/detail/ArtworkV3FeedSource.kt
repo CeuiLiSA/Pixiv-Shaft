@@ -143,6 +143,9 @@ class ArtworkV3FeedSource(
         /** header 区块条目,顺序对齐 legacy ArtworkV3ViewModel.doBuildHeaderItems。 */
         private fun buildArtworkHeaderItems(illust: Illust, captionSource: Illust): List<FeedItem> {
             val list = mutableListOf<FeedItem>()
+            if (ceui.pixiv.utils.CorpusArchiveFallback.isArchivedIllust(illust.id)) {
+                list.add(ArtworkArchiveNoticeItem(illust))
+            }
             list.add(ArtworkHeroItem(illust, showTranslate = captionSource.caption.isNullOrEmpty()))
             if (illust.series != null && !TextUtils.isEmpty(illust.series.title)) {
                 list.add(ArtworkSeriesItem(illust))

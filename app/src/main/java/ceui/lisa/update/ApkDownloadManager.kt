@@ -286,7 +286,7 @@ class ApkDownloadManager @Inject constructor(private val app: Application) {
 
     private class ProxyChangedException : IOException("GitHub 加速地址已变更")
 
-    private val gson by lazy { Gson() }
+    private val gson by lazy { ceui.lisa.activities.Shaft.sGson ?: Gson() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(State())
@@ -385,14 +385,22 @@ class ApkDownloadManager @Inject constructor(private val app: Application) {
     private fun cancelLegacySystemDownload() {
         runCatching {
             val mmkv = MMKV.defaultMMKV()
-            val legacyId = mmkv.decodeLong(LEGACY_KEY_DOWNLOAD_ID, -1L)
-            if (legacyId != -1L) {
-                (app.getSystemService(android.content.Context.DOWNLOAD_SERVICE)
-                        as? android.app.DownloadManager)?.remove(legacyId)
-                Timber.tag(TAG).i("已移除遗留的系统下载任务 %d", legacyId)
+            val hasId = mmkv.containsKey(LEGACY_KEY_DOWNLOAD_ID)
+            val hasTag = mmkv.containsKey(LEGACY_KEY_DOWNLOAD_TAG)
+            if (!hasId && !hasTag) return
+            if (hasId) {
+                val legacyId = mmkv.decodeLong(LEGACY_KEY_DOWNLOAD_ID, -1L)
+                if (legacyId != -1L) {
+                    val manager = app.getSystemService(android.content.Context.DOWNLOAD_SERVICE)
+                        as? android.app.DownloadManager
+                    manager?.remove(legacyId)
+                    Timber.tag(TAG).i("已移除遗留的系统下载任务 %d", legacyId)
+                }
+                mmkv.removeValueForKey(LEGACY_KEY_DOWNLOAD_ID)
             }
-            mmkv.removeValueForKey(LEGACY_KEY_DOWNLOAD_ID)
-            mmkv.removeValueForKey(LEGACY_KEY_DOWNLOAD_TAG)
+            if (hasTag) {
+                mmkv.removeValueForKey(LEGACY_KEY_DOWNLOAD_TAG)
+            }
         }.onFailure { Timber.tag(TAG).w(it, "清理遗留系统下载任务失败") }
     }
 

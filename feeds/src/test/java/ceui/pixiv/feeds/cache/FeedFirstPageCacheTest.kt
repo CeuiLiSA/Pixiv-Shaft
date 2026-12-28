@@ -200,4 +200,31 @@ class FeedFirstPageCacheTest {
 
             assertEquals(FakeResp(2, "new"), cache.read()!!.payload)
         }
+
+    @Test
+    fun `in-flight prefetch is awaited without duplicate disk load`() = runBlocking {
+        val inner = InMemoryBackend()
+        cache(inner, account = 904L).write(FakeResp(9, "inflight"), "cursor-9")
+        val backend = GatedBackend(inner)
+        val cache = cache(backend, account = 904L)
+
+        val prefetch = launch { FeedFirstPageCache.prefetch(cache) }
+        yield() // prefetch 已进入 load() 但尚未完成
+        assertEquals(1, backend.loads)
+
+        val readResult = CompletableDeferred<CachedFirstPage<FakeResp>?>()
+        val reader = launch { readResult.complete(cache.read()) }
+        yield() // reader 挂起等待在途 prefetch，不发起第二次 load
+        assertEquals(1, backend.loads)
+
+        backend.gate.complete(Unit)
+        prefetch.join()
+        reader.join()
+
+        val got = readResult.await()
+        assertNotNull(got)
+        assertEquals(FakeResp(9, "inflight"), got!!.payload)
+        assertEquals("cursor-9", got.nextCursor)
+        assertEquals(1, backend.loads)
+    }
 }

@@ -37,9 +37,11 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
 import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.UserPreview
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.TagGraphRelatedItem
 import ceui.pixiv.ui.artlist.ARTLIST_SHEET_OVERLAP_DP
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.ui.recommend.RankUpgradeSheet
@@ -69,10 +71,14 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
@@ -83,11 +89,15 @@ class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
     private val _topicAuthors = MutableStateFlow<List<UserPreview>>(emptyList())
     val topicAuthors: StateFlow<List<UserPreview>> = _topicAuthors.asStateFlow()
 
+    private val _relatedTags = MutableStateFlow<List<TagGraphRelatedItem>>(emptyList())
+    val relatedTags: StateFlow<List<TagGraphRelatedItem>> = _relatedTags.asStateFlow()
+
     private val _heroCoverUrl = MutableStateFlow<String?>(null)
     val heroCoverUrl: StateFlow<String?> = _heroCoverUrl.asStateFlow()
 
     private var initialized = false
     private var authorsLoadedForMax: Boolean? = null
+    private var relatedTagsLoadedFor: String? = null
 
     fun initialize(tag: String, initialKind: CorpusWorkKind) {
         if (initialized) return
@@ -114,6 +124,30 @@ class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
     fun offerHeroCover(url: String?) {
         val clean = url?.trim().takeIf { !it.isNullOrEmpty() } ?: return
         if (_heroCoverUrl.value == null) _heroCoverUrl.value = clean
+    }
+
+    fun ensureRelatedTagsLoaded(tag: String) {
+        val clean = tag.trim()
+        if (clean.isEmpty() || relatedTagsLoadedFor == clean) return
+        relatedTagsLoadedFor = clean
+        viewModelScope.launch {
+            val items = try {
+                withTimeoutOrNull(2_000L) {
+                    withContext(Dispatchers.IO) {
+                        Client.pixshaft.tagRelated(
+                            tag = clean,
+                            r18 = corpusMaxRestrict(),
+                            limit = 16,
+                        ).related
+                    }
+                }.orEmpty()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            _relatedTags.value = items
+        }
     }
 
     fun ensureAuthorsLoaded(tag: String, hasMaxAccess: Boolean) {
@@ -226,6 +260,14 @@ class CorpusTagDetailFragment :
                     model.topicAuthors.collect { authors ->
                         heroView?.bindAuthors(authors)
                     }
+                }
+                launch {
+                    model.relatedTags.collect { related ->
+                        heroView?.bindRelatedTags(related)
+                    }
+                }
+                launch {
+                    model.ensureRelatedTagsLoaded(tagName)
                 }
                 launch {
                     entitlements.snapshot.collect { snapshot ->
@@ -401,6 +443,13 @@ class CorpusTagDetailFragment :
                     method = Analytics.CorpusInteractionMethod.HERO,
                 )
                 openTopicAuthorsOrGate(tagName)
+            },
+            onRelatedTagClick = { related ->
+                CorpusNavigation.openTagDetail(
+                    context = ctx,
+                    tag = related.name,
+                    initialKind = model.query.value.kind,
+                )
             },
         ).also { heroView = it }
 
@@ -651,8 +700,17 @@ private class TagDetailHeroView(
     private val onAuthorClick: (Long) -> Unit,
     private val onAuthorLongClick: (ceui.loxia.User) -> Unit,
     onSeeAllAuthors: () -> Unit,
+    private val onRelatedTagClick: (TagGraphRelatedItem) -> Unit,
 ) : CorpusAtmosphericHeroBase(context, glide) {
 
+    private val relatedContainer = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+    }
+    private val relatedStrip = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
     private val authorsContainer = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         isVisible = false
@@ -662,6 +720,7 @@ private class TagDetailHeroView(
         gravity = Gravity.CENTER_VERTICAL
     }
     private val trackedAvatars = ArrayList<ImageView>()
+    private val trackedRelatedThumbs = ArrayList<ImageView>()
 
     init {
         val title = context.label("#$tagName", 24f, 700, Color.WHITE).apply {
@@ -716,6 +775,22 @@ private class TagDetailHeroView(
         }
         heroContent.addView(actionScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
 
+        // Inline Co-occurrence Related Tags Strip (zero Pixiv calls via /v1/tags/related)
+        val relatedHeader = context.label(
+            context.getString(R.string.corpus_tag_detail_related_heading),
+            12f,
+            600,
+            0xD9FFFFFF.toInt(),
+        )
+        val relatedScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(relatedStrip, LayoutParams(-2, -2))
+        }
+        relatedContainer.addView(relatedHeader, LinearLayout.LayoutParams(-1, -2))
+        relatedContainer.addView(relatedScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+        heroContent.addView(relatedContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+
         // Inline Representative Authors Strip inside the Hero
         val authorsHeader = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -755,6 +830,95 @@ private class TagDetailHeroView(
         authorsContainer.addView(authorsHeader, LinearLayout.LayoutParams(-1, -2))
         authorsContainer.addView(stripScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
         heroContent.addView(authorsContainer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(14) })
+    }
+
+    fun bindRelatedTags(items: List<TagGraphRelatedItem>) {
+        trackedRelatedThumbs.forEach { glide.clear(it) }
+        trackedRelatedThumbs.clear()
+        relatedStrip.removeAllViews()
+        relatedContainer.isVisible = items.isNotEmpty()
+        if (items.isEmpty()) return
+
+        items.forEachIndexed { idx, item ->
+            val translated = item.translated_name?.trim()?.takeIf { it.isNotEmpty() && it != item.name }
+            val thumbUrl = item.preview.firstOrNull()?.trim()?.takeIf { it.startsWith("https://") }
+            val pill = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.dp(34)
+                setPadding(
+                    if (thumbUrl != null) context.dp(5) else context.dp(12),
+                    context.dp(4),
+                    context.dp(12),
+                    context.dp(4),
+                )
+                background = context.ripple(
+                    shape(context.dpF(999f), 0x26FFFFFF, 0x3DFFFFFF, context.hairlinePx()),
+                    shape(context.dpF(999f), Color.WHITE),
+                )
+                isClickable = true
+                isFocusable = true
+                pressScale(0.94f)
+                setOnClickListener { v ->
+                    WitHaptics.tick(v)
+                    onRelatedTagClick(item)
+                }
+            }
+
+            if (thumbUrl != null) {
+                val thumb = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = shape(context.dpF(999f), 0x33FFFFFF)
+                    clipToOutline = true
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                trackedRelatedThumbs.add(thumb)
+                glide.load(GlideUtil.getUrl(thumbUrl))
+                    .placeholder(R.color.v3_surface_2)
+                    .into(thumb)
+                pill.addView(
+                    thumb,
+                    LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
+                        marginEnd = context.dp(7)
+                    },
+                )
+            }
+
+            val titleCol = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            titleCol.addView(
+                context.label("#${item.name}", 12f, 700, Color.WHITE).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LinearLayout.LayoutParams(-2, -2),
+            )
+            if (translated != null) {
+                titleCol.addView(
+                    context.label(" · $translated", 11f, 500, 0xCCFFFFFF.toInt()).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(-2, -2),
+                )
+            }
+            pill.addView(titleCol, LinearLayout.LayoutParams(-2, -2))
+
+            // Subtle staggered entrance for the visible first wave of pills
+            if (idx < 8) {
+                pill.alpha = 0f
+                pill.translationX = context.dpF(10f)
+                pill.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setStartDelay((idx * 24L).coerceAtMost(160L))
+                    .setDuration(220L)
+                    .start()
+            }
+            relatedStrip.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) })
+        }
     }
 
     fun bindAuthors(authors: List<UserPreview>) {
@@ -817,6 +981,8 @@ private class TagDetailHeroView(
     override fun onDetachedFromWindow() {
         trackedAvatars.forEach { glide.clear(it) }
         trackedAvatars.clear()
+        trackedRelatedThumbs.forEach { glide.clear(it) }
+        trackedRelatedThumbs.clear()
         super.onDetachedFromWindow()
     }
 }

@@ -39,6 +39,7 @@ import ceui.pixiv.shaftapi.WorkHarvester
 import ceui.pixiv.ui.history.HistoryV2Api
 import ceui.pixiv.ui.usage.MembershipTier
 import ceui.pixiv.ui.usage.effectiveOwnedTier
+import com.google.gson.Gson
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -315,7 +316,7 @@ class ClientManager {
         applyDirectConnect(okhttpClientBuilder)
 
         val converterFactory = WorkHarvestConverterFactory(
-            delegate = GsonConverterFactory.create(),
+            delegate = sharedGsonConverterFactory(),
             onIllusts = { items ->
                 runCatching { Client.workHarvesterOrNull()?.observeIllusts(items) }
             },
@@ -356,23 +357,36 @@ class ClientManager {
 
         return Retrofit.Builder()
             .baseUrl(WEB_API_HOST)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(sharedGsonConverterFactory())
             .client(httpBuilder.build())
             .build()
             .create(service)
     }
 
+    /** 复用进程级共享 Gson，避免为每个 Retrofit 实例冷建独立 TypeAdapter 缓存。 */
+    private fun sharedGsonConverterFactory(): GsonConverterFactory =
+        GsonConverterFactory.create(Shaft.sGson ?: Gson())
+
+    // pixshaft.com 的 7 个业务接口复用同一份 Retrofit / OkHttpClient（共享 HTTP/2 连接池与 Dispatcher），
+    // api.pixshaft.com 的 3 个媒体接口复用另一份，避免 10 个独立客户端各自建连与维护线程池。
+    private val pixshaftRetrofit: Retrofit by lazy {
+        buildFirstPartyRetrofit(PIXSHAFT_API_HOST, AuthSessionManager)
+    }
+
+    private val mediaRetrofit: Retrofit by lazy {
+        buildFirstPartyRetrofit(MEDIA_API_HOST, MediaAuthSessionManager)
+    }
+
     fun <T> createPixshaftService(service: Class<T>): T =
-        createFirstPartyService(service, PIXSHAFT_API_HOST, AuthSessionManager)
+        pixshaftRetrofit.create(service)
 
     fun <T> createMediaService(service: Class<T>): T =
-        createFirstPartyService(service, MEDIA_API_HOST, MediaAuthSessionManager)
+        mediaRetrofit.create(service)
 
-    private fun <T> createFirstPartyService(
-        service: Class<T>,
+    private fun buildFirstPartyRetrofit(
         baseUrl: String,
         sessions: SessionProvider,
-    ): T {
+    ): Retrofit {
         val expectedOrigin = baseUrl.toHttpUrl()
         val firstPartyAuthenticator =
             TokenAuthenticator(sessions) { req ->
@@ -489,10 +503,9 @@ class ClientManager {
         )
         return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(sharedGsonConverterFactory())
             .client(httpBuilder.build())
             .build()
-            .create(service)
     }
 
     /**
@@ -517,7 +530,7 @@ class ClientManager {
 
         return Retrofit.Builder()
             .baseUrl(COMIC_API_HOST)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(sharedGsonConverterFactory())
             .client(httpBuilder.build())
             .build()
             .create(service)
@@ -542,7 +555,7 @@ class ClientManager {
 
         return Retrofit.Builder()
             .baseUrl(FANBOX_API_HOST)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(sharedGsonConverterFactory())
             .client(httpBuilder.build())
             .build()
             .create(service)
@@ -575,7 +588,7 @@ class ClientManager {
         )
         return Retrofit.Builder()
             .baseUrl(MOON_API_HOST)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(sharedGsonConverterFactory())
             .client(httpBuilder.build())
             .build()
             .create(service)

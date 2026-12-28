@@ -34,10 +34,11 @@ import ceui.pixiv.snapshot.SnapshotIndex
 import ceui.pixiv.ui.bookmark.SelectTagBottomSheet
 import ceui.pixiv.ui.debug.DebugInvalidWorks
 import ceui.pixiv.ui.recommend.formatTrendingScore
-import ceui.pixiv.utils.playLikePressHaptic
-import ceui.pixiv.utils.playUnlikeHaptic
+import ceui.pixiv.utils.applyHardwareCenterCropThumbnail
+import ceui.pixiv.utils.playToggleHaptic
 import ceui.pixiv.utils.setOnClick
 import ceui.pixiv.widget.IllustBadgeRowView
+import ceui.pixiv.widgets.LikeBurstView
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.dp
@@ -49,6 +50,7 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.RequestOptions.bitmapTransform
 import com.bumptech.glide.request.target.Target
+import com.bumptech.glide.request.target.ViewTarget
 
 /** 瀑布流卡片高度钳制（对齐 legacy IAdapter）：高 = 宽的 0.6~2.0 倍。 */
 private const val MIN_HEIGHT_RATIO = 0.6f
@@ -172,12 +174,6 @@ internal fun IllustFeedFragment.staggerIllustRenderer(traceImages: Boolean = fal
                     playUnlikeShrink(cell.binding.likeButton)
                 }
             }
-            // 动画播完/被取消都收起爆发层，露出下面已经变红的静态爱心
-            cell.binding.likeAnim.addAnimatorListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    cell.binding.likeAnim.isVisible = false
-                }
-            })
             // 爱心长按 → 按标签收藏（对齐 IAdapter）
             cell.binding.likeButton.setOnLongClickListener {
                 WitHaptics.prepareLongClick(it)
@@ -603,19 +599,20 @@ private fun IllustFeedFragment.loadIllustImage(
         request = request.apply(
             bitmapTransform(CpuBlurTransformation(SPOILER_BLUR_RADIUS, SPOILER_BLUR_SAMPLING))
         )
+    } else {
+        request = request.applyHardwareCenterCropThumbnail(true)
     }
-    request
-        // 占位底色对齐白天骨架图（feed_skeleton_block），未加载卡不再白页糊一片
-        .placeholder(ceui.pixiv.feeds.R.color.feed_skeleton_block)
-        .transition(DrawableTransitionOptions.withCrossFade())
-        .addListener(object : RequestListener<Drawable> {
+    val listener = if (displayTrace == null) {
+        SHARED_STAGGER_IMAGE_LISTENER
+    } else {
+        object : RequestListener<Drawable> {
             override fun onLoadFailed(
                 e: GlideException?,
                 model: Any?,
                 target: Target<Drawable>,
                 isFirstResource: Boolean,
             ): Boolean {
-                displayTrace?.loadFailed()
+                displayTrace.loadFailed()
                 FeedThumbnailFailureNotifier.onThumbnailFailed(binding.root)
                 return false
             }
@@ -627,16 +624,57 @@ private fun IllustFeedFragment.loadIllustImage(
                 dataSource: DataSource,
                 isFirstResource: Boolean,
             ): Boolean {
-                displayTrace?.resourceReady(dataSource)
+                displayTrace.resourceReady(dataSource)
                 binding.root.setTag(R.id.tag_feed_thumbnail_load_failed, false)
                 return false
             }
-        })
+        }
+    }
+    request
+        // 占位底色对齐白天骨架图（feed_skeleton_block），未加载卡不再白页糊一片
+        .placeholder(ceui.pixiv.feeds.R.color.feed_skeleton_block)
+        .transition(DrawableTransitionOptions.withCrossFade())
+        .addListener(listener)
         .into(binding.illustImage)
+}
+
+private fun findStaggerCardRoot(target: Target<Drawable>?): View? {
+    val view = (target as? ViewTarget<*, *>)?.view ?: return null
+    var parent = view.parent
+    while (parent is View) {
+        if (parent is CardView) return parent
+        parent = parent.parent
+    }
+    return null
+}
+
+private val SHARED_STAGGER_IMAGE_LISTENER = object : RequestListener<Drawable> {
+    override fun onLoadFailed(
+        e: GlideException?,
+        model: Any?,
+        target: Target<Drawable>,
+        isFirstResource: Boolean,
+    ): Boolean {
+        findStaggerCardRoot(target)?.let(FeedThumbnailFailureNotifier::onThumbnailFailed)
+        return false
+    }
+
+    override fun onResourceReady(
+        resource: Drawable,
+        model: Any,
+        target: Target<Drawable>?,
+        dataSource: DataSource,
+        isFirstResource: Boolean,
+    ): Boolean {
+        findStaggerCardRoot(target)?.setTag(R.id.tag_feed_thumbnail_load_failed, false)
+        return false
+    }
 }
 
 /** 未收藏 = 白色空心描边爱心，已收藏 = 红色实心爱心（图上永远配深色圆底座）。 */
 internal fun renderLikeState(button: ImageView, liked: Boolean) {
+    if (button.getTag(R.id.like_button) == liked) return
+    button.setTag(R.id.like_button, liked)
     button.setImageResource(
         if (liked) R.drawable.ic_like_heart_fill else R.drawable.ic_like_heart_outline
     )
@@ -663,41 +701,59 @@ private fun buildBadges(
     followedMarked: Boolean = false,
     downloadState: DownloadBadgeState = DownloadBadgeState.NONE,
 ): List<IllustBadgeRowView.Badge> {
-    val out = ArrayList<IllustBadgeRowView.Badge>(6)
+    var out: ArrayList<IllustBadgeRowView.Badge>? = null
+    fun add(badge: IllustBadgeRowView.Badge) {
+        (out ?: ArrayList<IllustBadgeRowView.Badge>(4).also { out = it }).add(badge)
+    }
     // 只有 trending repo 注入 trendingScore，其他页 null 走「不显示」（对齐 IAdapter 复用语义）
     formatTrendingScore(bean.trendingScore)?.let {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_trending_score, it), amber = true)
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_trending_score, it), amber = true))
     }
     if (followedMarked) {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_followed), accent = true)
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_followed), accent = true))
     }
     when (downloadState) {
         DownloadBadgeState.FULL -> {
-            out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_downloaded), accent = true)
+            add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_downloaded), accent = true))
         }
         DownloadBadgeState.PARTIAL -> {
-            out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_partially_downloaded), accent = true)
+            add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_partially_downloaded), accent = true))
         }
         DownloadBadgeState.NONE -> Unit
     }
     if (bean.isR18File()) {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_r18))
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_r18)))
     }
     if (bean.page_count > 1) {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_pages, bean.page_count))
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_pages, bean.page_count)))
     }
     // 宽图角标：详情页会进全景（横向可拖）的图。缩略图按 0.6 钳比例居中裁，两侧内容在卡上看不到
     if (!bean.isGif() && IllustAdapter.isPanoramaSize(res, bean.width, bean.height)) {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_panorama))
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_panorama)))
     }
-    if (bean.isGif()) out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_gif))
+    if (bean.isGif()) add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_gif)))
     // AI 角标：官方 ai_type==2 或标签命中（issue #1252，与屏蔽/详情页同口径）。
     // 判定结果由 bind 传进来，角标这里不再跑一遍标签规则。
     if (aiWork) {
-        out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_ai))
+        add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_ai)))
     }
-    if (bean.isRelated) out += IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_related))
-    return out
+    if (bean.isRelated) add(IllustBadgeRowView.Badge(res.getString(R.string.illust_badge_related)))
+    return out ?: emptyList()
+}
+
+private fun likeAnimOrNull(binding: RecyIllustStaggerBinding): LikeBurstView? =
+    binding.root.getTag(R.id.like_anim) as? LikeBurstView
+
+private fun ensureLikeAnim(binding: RecyIllustStaggerBinding): LikeBurstView {
+    likeAnimOrNull(binding)?.let { return it }
+    val inflated = binding.likeAnimStub.inflate() as LikeBurstView
+    inflated.addAnimatorListener(object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+            inflated.isVisible = false
+        }
+    })
+    binding.root.setTag(R.id.like_anim, inflated)
+    return inflated
 }
 
 /**
@@ -707,13 +763,13 @@ private fun buildBadges(
  * 不打断动画。
  */
 private fun playLikeBurst(binding: RecyIllustStaggerBinding) {
-    playLikePressHaptic(binding.likeButton)
-    binding.likeAnim.playAnimation()
+    playToggleHaptic(binding.likeButton, true)
+    ensureLikeAnim(binding).playAnimation()
 }
 
-/** 取消收藏：静态爱心一个干脆的回弹缩放，不放烟花；触感只给单下轻 tick。 */
+/** 取消收藏：静态爱心一个干脆的回弹缩放，不放烟花；触感同一套两段，轻一档。 */
 private fun playUnlikeShrink(button: ImageView) {
-    playUnlikeHaptic(button)
+    playToggleHaptic(button, false)
     button.animate().cancel()
     button.scaleX = 0.6f
     button.scaleY = 0.6f
@@ -726,8 +782,10 @@ private fun playUnlikeShrink(button: ImageView) {
 }
 
 private fun resetLikeAnim(binding: RecyIllustStaggerBinding) {
-    binding.likeAnim.cancelAnimation()
-    binding.likeAnim.isVisible = false
+    likeAnimOrNull(binding)?.let { anim ->
+        anim.cancelAnimation()
+        anim.isVisible = false
+    }
     binding.likeButton.animate().cancel()
     binding.likeButton.scaleX = 1f
     binding.likeButton.scaleY = 1f

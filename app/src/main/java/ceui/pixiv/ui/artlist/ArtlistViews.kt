@@ -152,6 +152,7 @@ internal class ArtlistCardView(
     private val requestManager: RequestManager
         get() = glide ?: Glide.with(this)
 
+    @Volatile
     private var boundBrowseCoverKey: String? = UNSET_KEY
     private var boundPickerCoverKey: String? = UNSET_KEY
     private var boundAvatarUrl: String? = UNSET_KEY
@@ -792,11 +793,16 @@ internal class ArtlistCardView(
                     dataSource: DataSource,
                     isFirstResource: Boolean,
                 ): Boolean {
-                    val accent = cachedAccent ?: extractCoverAccentColor(resource, palette.primary).also { extracted ->
-                        if (coverKey != null) accentCache?.put(coverKey, extracted)
-                    }
                     if (cachedAccent == null) {
-                        stageScrim.background = artlistCardScrimDrawable(accent)
+                        extractCoverAccentColorAsync(
+                            bitmap = resource,
+                            fallback = palette.primary,
+                            targetView = stageScrim,
+                            isStillValid = { boundBrowseCoverKey == coverKey },
+                        ) { extracted ->
+                            if (coverKey != null) accentCache?.put(coverKey, extracted)
+                            stageScrim.background = artlistCardScrimDrawable(extracted)
+                        }
                     }
                     // Load ultra-lightweight 96px blurred ambient backdrop after cover fetch completes
                     // so Glide reuses the same disk entry with zero duplicate network traffic.

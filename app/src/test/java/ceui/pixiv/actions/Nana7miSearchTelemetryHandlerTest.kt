@@ -9,6 +9,7 @@ import ceui.pixiv.shaftapi.Nana7miSearchTelemetryBatchReq
 import ceui.pixiv.shaftapi.Nana7miSearchTelemetryReq
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
+import com.google.gson.stream.MalformedJsonException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -98,6 +99,17 @@ class Nana7miSearchTelemetryHandlerTest {
         assertEquals("decode_json", nana7miTelemetryFailureType(JsonSyntaxException("bad")))
         assertEquals("unexpected", nana7miTelemetryFailureType(IllegalStateException("bug")))
         assertEquals("http", nana7miTelemetryFailureType(httpError(503)))
+
+        val wrappedHttp = Nana7miSearchTelemetry.classifyFailure(RuntimeException("outer", httpError(429)))
+        assertEquals("http", wrappedHttp.errorType)
+        assertEquals(429, wrappedHttp.httpStatus)
+        assertEquals("http_429", wrappedHttp.defaultReason)
+
+        val decode = Nana7miSearchTelemetry.classifyFailure(
+            MalformedJsonException("truncated"),
+        )
+        assertEquals("decode_json", decode.errorType)
+        assertEquals("invalid_response", decode.defaultReason)
     }
 
     @Test

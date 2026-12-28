@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_customize">Sesuaikan</string>
+    <string name="drawer_customize_title">Sesuaikan bilah samping</string>
+    <string name="drawer_customize_desc">Sembunyikan menu yang jarang dipakai, atur urutannya, dan sematkan yang sering dipakai di atas</string>
+    <string name="drawer_customize_done">Selesai</string>
+    <string name="drawer_customize_hint">Tahan lalu seret untuk mengurutkan, ketuk pin untuk menyematkan</string>
+    <string name="drawer_quick_empty">Ketuk pin di sebelah kanan menu untuk menyematkannya di sini</string>
+    <string name="drawer_quick_full">Maksimal %d menu dapat disematkan</string>
+    <string name="drawer_section_hidden">Disembunyikan</string>
+    <string name="drawer_hidden_empty">Ketuk tanda minus untuk menyembunyikan menu. Anda dapat memulihkannya dari sini kapan saja.</string>
+    <string name="drawer_reset_message">Menu yang disematkan, urutan, dan visibilitas akan kembali ke default.</string>
+    <string name="drawer_cd_hide">Sembunyikan %s</string>
+    <string name="drawer_cd_show">Tampilkan %s</string>
+    <string name="drawer_cd_pin">Sematkan %s ke Sering dipakai</string>
+    <string name="drawer_cd_unpin">Hapus %s dari Sering dipakai</string>
+</resources>
