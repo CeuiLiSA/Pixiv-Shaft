@@ -106,8 +106,14 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Inject ceui.pixiv.community.CommunityCenter communityCenter;
     @Inject ceui.lisa.http.CfEdgeDiscovery cfEdgeDiscovery;
     @Inject DrawerGatesSource drawerGates;
+    @Inject ceui.pixiv.ui.account.AccountSwitchTransitionBridge accountSwitchTransitionBridge;
     /** 抽屉菜单（条目、编辑态、展开动效），见 {@link HomeDrawerMenu}；initView 里建。 */
     private HomeDrawerMenu drawerMenu;
+
+    @Nullable
+    private ceui.pixiv.ui.account.AccountSwitchRevealController accountSwitchRevealController;
+
+    public static final String EXTRA_ACCOUNT_SWITCH_REVEAL = "extra_account_switch_reveal";
 
     public static final String[] ALL_SELECT_WAY = new String[] {"图库选图", "文件管理器选图"};
     private static final int REQUEST_CODE_LOCAL_MANGA = 10087;
@@ -210,8 +216,25 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
-        splashScreen.setKeepOnScreenCondition(() -> !splashResolved);
+        boolean isAccountSwitchReveal = savedInstanceState == null
+                && getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_ACCOUNT_SWITCH_REVEAL, false);
+        if (isAccountSwitchReveal) {
+            // 立即移除一次性标志，防止旋屏或配置变更后重放切号转场；
+            // 同时跳过开屏预绘阻塞，让首帧直接铺上与离场段严丝合缝的跃迁幕布。
+            getIntent().removeExtra(EXTRA_ACCOUNT_SWITCH_REVEAL);
+        } else {
+            splashScreen.setKeepOnScreenCondition(() -> !splashResolved);
+        }
         super.onCreate(savedInstanceState);
+        if (isAccountSwitchReveal && baseBind != null) {
+            accountSwitchRevealController =
+                    ceui.pixiv.ui.account.AccountSwitchRevealController.attachIfPending(
+                            this,
+                            baseBind.getRoot(),
+                            accountSwitchTransitionBridge,
+                            () -> accountSwitchRevealController = null);
+        }
         if (Shaft.sSettings.isRecommendHotTagsFirst()
                 || baseFragments == null
                 || !(baseFragments[getNavigationInitPosition()] instanceof FragmentLeft)) {
@@ -231,6 +254,9 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Override
     public void markSplashResolved() {
         splashResolved = true;
+        if (accountSwitchRevealController != null) {
+            accountSwitchRevealController.notifyHostContentReady();
+        }
         // 不强制 traversal：开屏照常在下一帧自然退场，列表 layout / 首屏图片解码躲在系统淡出动画
         // 后面完成。逐帧队列（放行 tab 页 / 建抽屉）等首页站稳后再跑，见 settleThenStartFirstFrameTasks。
         settleThenStartFirstFrameTasks();
@@ -1592,6 +1618,10 @@ public class MainActivity extends BaseActivity<ActivityCoverBinding>
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (accountSwitchRevealController != null) {
+            accountSwitchRevealController.destroy();
+            accountSwitchRevealController = null;
+        }
         // View.postDelayed 不随 Activity 销毁撤回;handleDrawerAction 里有弹框的分支
         // (以图搜图、敏感内容警示),在已销毁的 Activity 上弹会 BadTokenException。
         if (pendingDrawerLeave != null) {

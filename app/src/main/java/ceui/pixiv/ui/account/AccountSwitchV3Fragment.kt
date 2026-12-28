@@ -3,8 +3,11 @@ package ceui.pixiv.ui.account
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -50,7 +53,10 @@ import ceui.lisa.BuildConfig
 import ceui.pixiv.session.WebSessionManager
 import ceui.pixiv.ui.web.clearPixivCookiesAndSiteData
 import ceui.pixiv.witstudio.theme.WitRowStyle
+import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.ui.navigation.TemplateRoute
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 
 /**
@@ -79,7 +85,11 @@ import kotlinx.coroutines.Job
  * 行为一律与 legacy 对齐（切号 = [Local.saveUser] + [Common.restart]，导出 JSON 前塞
  * [Params.USER_KEY] 以便登录页识别），本次只重做视觉与信息层级，不动账号数据。
  */
+@AndroidEntryPoint
 class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
+
+    @Inject
+    lateinit var transitionBridge: AccountSwitchTransitionBridge
 
     private val binding by viewBinding(FragmentAccountSwitchV3Binding::bind)
 
@@ -93,10 +103,21 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
     /** 已渲染出来的账号，按 uid 索引 —— [AccountActionsSheet] 的回调只带 uid 回来。 */
     private val accountsByUid = mutableMapOf<Long, LocalAccount>()
 
+    /** 已渲染出的「其他账号」头像视图索引，供点击行或 bottom sheet 切号时精准定位 Shader 震源。 */
+    private val rowAvatarViewsByUid = mutableMapOf<Long, View>()
+
     /** 最近一次渲染出来的当前账号；会话刷新时拿它重画 hero 卡（见 [observeSession]）。 */
     private var renderedCurrent: LocalAccount? = null
 
     private var webCheckJob: Job? = null
+
+    private var isSwitchingAccount: Boolean = false
+    private var departureController: AccountSwitchDepartureController? = null
+
+    /** 仅在切号 Shader 播放的 ~560ms 内开启，阻止半途按返回打断切换；平时保持关闭以免影响预测性返回。 */
+    private val switchingBackGuard = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = Unit
+    }
 
     /** 重试时取当前账号，避免监听器携带上一轮检测的 uid / Cookie。 */
     private val retryWebCheck = View.OnClickListener {
@@ -115,6 +136,7 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
         applyInsets()
         applyTheme()
         binding.addAccountRow.setOnClick { openLoginPage() }
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, switchingBackGuard)
         listenSheetResult()
         observeSession()
         loadAccounts()
@@ -238,6 +260,7 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
         bindCurrent(current)
 
         val others = accounts.filter { it.user.id != current?.user?.id }
+        rowAvatarViewsByUid.clear()
         binding.othersContainer.removeAllViews()
         others.forEachIndexed { index, account ->
             binding.othersContainer.addView(buildRow(account, index, others.size))
@@ -292,6 +315,11 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
     }
 
     override fun onDestroyView() {
+        departureController?.cancel()
+        departureController = null
+        isSwitchingAccount = false
+        switchingBackGuard.isEnabled = false
+        rowAvatarViewsByUid.clear()
         super.onDestroyView()
         webCheckJob?.cancel()
         webCheckJob = null
@@ -477,7 +505,8 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
 
         row.accountRow.setBackgroundResource(rowBackground(index, total))
         SettingsCatalog.applyThemedRowBg(row.accountRow)
-        row.accountRow.setOnClick { switchTo(account) }
+        rowAvatarViewsByUid[user.id] = row.rowAvatar
+        row.accountRow.setOnClick { switchTo(account, row.rowAvatar) }
         row.rowMore.setOnClick { showActions(account.user, isCurrent = false) }
         row.rowDelete.setOnClick { confirmDelete(account) }
         return row.root
@@ -510,18 +539,76 @@ class AccountSwitchV3Fragment : Fragment(R.layout.fragment_account_switch_v3) {
     // ── 行为 ────────────────────────────────────────────────────────
 
     /**
-     * 切号：写登录态 → 重启回 MainActivity（CLEAR_TASK）→ 关掉自己，与 legacy 完全一致。
-     * 整个 app 的很多单例（token / cookie / 首页数据）都是按登录用户初始化的，不重启换不干净。
+     * 切号：播放「量子棱镜涟漪跃迁」AGSL Shader 离场段 → 写登录态 → 无缝重启至 MainActivity 展开入场段。
+     * 整个 app 的很多单例（token / cookie / 首页数据）都是按登录用户初始化的，不重启换不干净；
+     * 若系统开启「减少动态效果」，则跳过 Shader 直接按原路径即时切号。
      */
-    private fun switchTo(account: LocalAccount) {
-        // 切换已有本地账号不属于「通过邀请码登录/注册」，清掉未消费的邀请码避免误绑到目标账号。
-        PendingLoginInviteStore.clearPersisted()
-        Local.saveUser(account.model)
-        Common.showToast(
-            getString(R.string.account_switch_switching, account.user.name.orEmpty())
+    private fun switchTo(account: LocalAccount, originAvatarView: View? = rowAvatarViewsByUid[account.user.id]) {
+        if (isSwitchingAccount) return
+        val act = activity ?: return
+        if (act.isFinishing || act.isDestroyed) return
+
+        val displayName = account.user.name.orEmpty()
+        val switchingCaption = getString(R.string.account_switch_switching, displayName)
+        val contentHost = act.findViewById<ViewGroup>(android.R.id.content)
+        val targetRoot = binding.accountRoot
+
+        if (!motionEnabled() || contentHost == null || targetRoot.width < 2 || targetRoot.height < 2) {
+            PendingLoginInviteStore.clearPersisted()
+            Local.saveUser(account.model)
+            Common.showToast(switchingCaption)
+            Common.restart()
+            act.finish()
+            return
+        }
+
+        isSwitchingAccount = true
+        switchingBackGuard.isEnabled = true
+
+        val pageBg = ContextCompat.getColor(requireContext(), R.color.v3_bg)
+        val portalColors = AccountSwitchMotionMath.derivePortalColors(pageBg, palette)
+        val fallbackAvatar = ContextCompat.getDrawable(requireContext(), R.drawable.no_profile)
+        val avatarBitmap = AccountSwitchDepartureController.captureAvatarBitmap(originAvatarView, fallbackAvatar)
+        val handle = account.user.account?.takeIf { it.isNotBlank() }.orEmpty()
+        val isPremium = account.user.is_premium == true
+
+        val controller = AccountSwitchDepartureController(
+            activity = act,
+            targetRoot = targetRoot,
+            contentHost = contentHost,
         )
-        Common.restart()
-        requireActivity().finish()
+        departureController = controller
+        controller.start(
+            displayName = displayName,
+            handle = handle,
+            switchingCaption = switchingCaption,
+            isPremium = isPremium,
+            avatarBitmap = avatarBitmap,
+            portalColors = portalColors,
+            originView = originAvatarView,
+        ) { finalShaderTimeSec ->
+            if (!isAdded || act.isFinishing || act.isDestroyed) return@start
+            // 切换已有本地账号不属于「通过邀请码登录/注册」，清掉未消费的邀请码避免误绑到目标账号。
+            PendingLoginInviteStore.clearPersisted()
+            Local.saveUser(account.model)
+            transitionBridge.stage(
+                AccountSwitchHandoff(
+                    targetUid = account.user.id,
+                    displayName = displayName,
+                    handle = handle,
+                    switchingCaption = switchingCaption,
+                    isPremium = isPremium,
+                    avatarBitmap = avatarBitmap,
+                    accentColor = portalColors.accentColor,
+                    textAccentColor = portalColors.textAccentColor,
+                    veilColor = portalColors.veilColor,
+                    isDark = portalColors.isDark,
+                    shaderTimeSeconds = finalShaderTimeSec,
+                    createdAtUptimeMs = SystemClock.uptimeMillis(),
+                ),
+            )
+            AccountSwitchDepartureController.launchMainActivityForReveal(act)
+        }
     }
 
     /**
