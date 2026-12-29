@@ -42,6 +42,7 @@ import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.widget.WitActionBarScrub
 import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
@@ -171,6 +172,8 @@ class BulkSelectV3Fragment : Fragment() {
         btnConfirm = view.findViewById(R.id.btnConfirm)
         btnBookmarkActions = view.findViewById(R.id.btnBookmarkActions)
         btnBookmarkActions.setOnClickListener { showBookmarkActionsMenu() }
+        val bulkActionBar = view.findViewById<ViewGroup>(R.id.bulkActionBar)
+        WitActionBarScrub.attachGroup(bulkActionBar) { listOf(btnConfirm, btnBookmarkActions) }
 
         val grid = view.findViewById<RecyclerView>(R.id.grid)
         grid.layoutManager = GridLayoutManager(requireContext(), 3)

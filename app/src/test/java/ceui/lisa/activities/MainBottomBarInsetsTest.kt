@@ -187,4 +187,45 @@ class MainBottomBarInsetsTest {
             assertEquals(bottom + 20.ppppx, bottomBar.paddingBottom)
         }
     }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `bottom bar hidden as INVISIBLE preserves content bottom inset while GONE clears it`() {
+        val page = FrameLayout(binding.root.context)
+        binding.viewPager.addView(page)
+        var contentBottom = 0
+        ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->
+            contentBottom = insets.systemWindowInsetBottom
+            insets
+        }
+        val systemBottom = 48
+        val seedInsets = ReflectionHelpers.callConstructor(
+            WindowInsets::class.java,
+            ReflectionHelpers.ClassParameter.from(Rect::class.java, Rect(0, 24, 0, systemBottom)),
+        )
+        val systemInsets = WindowInsetsCompat.Builder(WindowInsetsCompat.toWindowInsetsCompat(seedInsets))
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, systemBottom))
+            .setVisible(WindowInsetsCompat.Type.systemBars(), true)
+            .build()
+
+        binding.root.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+        )
+        binding.root.layout(0, 0, 1080, 1920)
+        binding.root.dispatchApplyWindowInsets(systemInsets.toWindowInsets()!!)
+        val expectedHeight = binding.bottomBarFrame.height
+        assertTrue(expectedHeight > systemBottom)
+
+        // 悬浮底栏滚动收起置 INVISIBLE 后若重发 insets，底部安全区必须保留底栏高度
+        binding.bottomBarFrame.visibility = View.INVISIBLE
+        binding.root.dispatchApplyWindowInsets(systemInsets.toWindowInsets()!!)
+        assertEquals(expectedHeight, contentBottom)
+
+        // 平板侧栏模式置 GONE 后不再为底栏留白
+        binding.bottomBarFrame.visibility = View.GONE
+        binding.root.dispatchApplyWindowInsets(systemInsets.toWindowInsets()!!)
+        assertEquals(systemBottom, contentBottom)
+    }
 }

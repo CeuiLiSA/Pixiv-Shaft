@@ -10,31 +10,36 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
+import ceui.pixiv.witstudio.widget.WitDockMotion
 import com.google.android.material.behavior.HideViewOnScrollBehavior
 import java.util.WeakHashMap
 
 /**
  * 首页底栏「下滑收起 / 上滑恢复」。
  *
- * 动画本身用官方的 [HideViewOnScrollBehavior]（挂在 activity_cover.xml 的底栏上），但**触发**
- * 不能交给 CoordinatorLayout 的嵌套滚动分发：五个 tab 里有三个（推荐 / 动态 / R18）自己就套了
- * 一层 CoordinatorLayout（AppBarLayout、FragmentRight 的两个自定义 behavior），嵌套滚动在内层
- * 就被吃掉——androidx 的 CoordinatorLayout 只实现 NestedScrollingParent3、并不是
- * NestedScrollingChild，内外两层天然不串联，事件永远到不了外层底栏。纯 XML 挂 behavior 的写法
- * 只在「发现 / 我」两个 tab 上生效，另外三个纹丝不动。
+ * 两种底栏样式对应两套收放形态：
+ * - **悬浮模式**（[floatingMode] = true）：摘掉 `HideViewOnScrollBehavior`，改走 [WitDockMotion]，
+ *   以底边中点为轴做 `scale 1.0 ↔ 0.72` + `alpha 1.0 ↔ 0.0` 的近临界阻尼收放，贴合悬浮液态玻璃胶囊；
+ * - **经典贴底模式**（[floatingMode] = false）：沿用官方 [HideViewOnScrollBehavior] 纵向滑出。
  *
- * 所以这里主动喂：给每个 fragment 视图里的竖向滚动容器挂监听，把滚动方向翻译成 behavior 的
- * [HideViewOnScrollBehavior.slideIn] / [HideViewOnScrollBehavior.slideOut]。监听按 fragment
- * 视图创建时机安装（[FragmentManager.registerFragmentLifecycleCallbacks] 带递归，子
- * FragmentManager 里的列表也覆盖到），以后加 tab 不需要再来这里登记。
+ * 触发统一由本类主动喂给底栏：五个 tab 里有三个（推荐 / 动态 / R18）内部自带一层
+ * CoordinatorLayout，嵌套滚动在内层就被吃掉——androidx 的 CoordinatorLayout 只实现
+ * NestedScrollingParent3、不是 NestedScrollingChild，纯 XML 挂 behavior 在那三个 tab 上纹丝不动。
+ * 这里通过递归的 [FragmentManager.FragmentLifecycleCallbacks] 给竖向滚动容器挂监听，
+ * 将滚动方向翻译成收起或恢复。
  *
- * 「底栏固定常显」开关关掉时不必重启：behavior 只是 [CoordinatorLayout.LayoutParams] 上的一个普通
- * 字段，摘掉 / 重新挂上立刻生效，见 [setEnabled]。
+ * 「底栏固定常显」开关切换时无需重启：见 [setEnabled]。
  */
 class BottomBarAutoHide(private val bar: View) {
 
-    /** behavior 该不该挂在底栏上；false = 用户要求底栏固定常显。 */
+    /** 是否开启随滚动自动收起；false = 用户要求底栏固定常显。 */
     private var enabled = true
+
+    /** 当前是否处于悬浮胶囊底栏样式；true 走底边缩放淡出，false 走经典纵向滑出。 */
+    private var floatingMode = false
+
+    /** 悬浮模式下当前是否处于收起态（用于去重，避免同方向滚动反复重启动画）。 */
+    private var dockHidden = false
 
     /** 抖动阈值：手指刚落下的一两像素不该把底栏抽走。 */
     private val slop = ViewConfiguration.get(bar.context).scaledTouchSlop
@@ -48,7 +53,7 @@ class BottomBarAutoHide(private val bar: View) {
     @Suppress("UNCHECKED_CAST")
     private val behavior: HideViewOnScrollBehavior<View>?
         get() = (bar.layoutParams as? CoordinatorLayout.LayoutParams)?.behavior
-                as? HideViewOnScrollBehavior<View>
+            as? HideViewOnScrollBehavior<View>
 
     fun install(activity: FragmentActivity) {
         activity.supportFragmentManager.registerFragmentLifecycleCallbacks(
@@ -62,24 +67,58 @@ class BottomBarAutoHide(private val bar: View) {
                     bindScrollers(v)
                 }
             },
-            /* recursive = */ true,
+            true,
         )
     }
 
     /**
-     * 动态挂载 / 卸载底栏的 [HideViewOnScrollBehavior]：开关一改立刻生效，不用重启。
+     * 切换悬浮胶囊模式 / 经典贴底模式。
      *
-     * 只在 [onScrollDelta] 里提前 return 是不够的——发现 / 我 两个 tab 的外层 CoordinatorLayout
-     * 还会自己把嵌套滚动喂给 behavior（见类注释），所以必须把 behavior 从 layoutParams 上摘掉。
-     * 摘之前先用不带动画的 [HideViewOnScrollBehavior.slideIn] 复位 translationY / visibility /
-     * importantForAccessibility：behavior 一走就没人再负责还原这些状态，底栏会停在屏幕外。
+     * 悬浮模式下必须摘掉 [HideViewOnScrollBehavior]：否则「发现 / 我」两个 tab 的外层
+     * CoordinatorLayout 仍会把嵌套滚动喂给它，与 [WitDockMotion] 的缩放淡出同时打架。
+     */
+    fun setFloatingMode(floating: Boolean) {
+        if (floatingMode == floating) return
+        floatingMode = floating
+        accumulated = 0
+        syncBehaviorAndReset()
+    }
+
+    /**
+     * 动态开关「随滚动自动收起」：开关一改立刻生效，不用重启。
+     *
+     * 关闭时除停止监听外，还必须从 layoutParams 上摘掉 [HideViewOnScrollBehavior] 并把
+     * [WitDockMotion] / behavior 改过的变换与可见性一并复位（侧栏模式下 GONE 不碰）。
      */
     fun setEnabled(enabled: Boolean) {
         if (this.enabled == enabled) return
         this.enabled = enabled
         accumulated = 0
+        syncBehaviorAndReset()
+    }
+
+    /** 底栏必须重新露出的时刻（换 tab 等）：不然收起状态下切过去，新 tab 也没底栏可点。 */
+    fun reveal() {
+        accumulated = 0
+        if (bar.visibility == View.GONE || !bar.isLaidOut) return
+        if (floatingMode) {
+            if (dockHidden || bar.visibility == View.INVISIBLE) {
+                dockHidden = false
+                WitDockMotion.show(bar)
+            }
+            return
+        }
+        val behavior = behavior ?: return
+        // behavior 的滑动距离是 onLayoutChild 里量出来的，没排版过就调用会拿到空的 delegate。
+        behavior.slideIn(bar)
+    }
+
+    private fun syncBehaviorAndReset() {
+        dockHidden = false
+        WitDockMotion.reset(bar)
         val params = bar.layoutParams as? CoordinatorLayout.LayoutParams ?: return
-        if (enabled) {
+        val shouldAttachBehavior = enabled && !floatingMode
+        if (shouldAttachBehavior) {
             if (params.behavior == null) {
                 params.behavior = HideViewOnScrollBehavior<View>()
                 // 新 behavior 的滑动距离在 onLayoutChild 里量，不重排一次 slideIn / slideOut 是空转。
@@ -87,46 +126,55 @@ class BottomBarAutoHide(private val bar: View) {
             }
             return
         }
-        val behavior = params.behavior as? HideViewOnScrollBehavior<View>
-        if (behavior != null && bar.isLaidOut) {
-            behavior.slideIn(bar, /* animate = */ false)
+        val existing = params.behavior as? HideViewOnScrollBehavior<View>
+        if (existing != null && bar.isLaidOut) {
+            existing.slideIn(bar, false)
         }
         bar.translationY = 0f
-        // 收起时 behavior 把底栏标成 INVISIBLE；侧栏模式下 MainActivity 用的是 GONE，不能一起改回来。
+        // 收起时可能被置为 INVISIBLE；侧栏模式下 MainActivity 用的是 GONE，不能一起改回来。
         if (bar.visibility == View.INVISIBLE) {
             bar.visibility = View.VISIBLE
         }
-        params.behavior = null
-        bar.requestLayout()
-    }
-
-    /** 底栏必须重新露出的时刻（换 tab 等）：不然收起状态下切过去，新 tab 也没底栏可点。 */
-    fun reveal() {
-        accumulated = 0
-        val behavior = behavior ?: return
-        // behavior 的滑动距离是 onLayoutChild 里量出来的，没排版过就调用会拿到空的 delegate。
-        if (bar.isLaidOut) {
-            behavior.slideIn(bar)
+        if (params.behavior != null) {
+            params.behavior = null
+            bar.requestLayout()
         }
     }
 
-    private fun onScrollDelta(dy: Int) {
+    internal fun onScrollDelta(dy: Int) {
         if (!enabled || dy == 0) return
-        val behavior = behavior ?: return
-        // 侧栏模式下底栏是 GONE：没东西可收，而且 CoordinatorLayout 不排版 GONE 的子 view——
-        // setEnabled 新挂上的 behavior 一直没走过 onLayoutChild，这时 slideOut 会空指针。
-        // isLaidOut 拦不住：底栏在手机排版时排过一次就一直是 true。
+        // 侧栏模式下底栏是 GONE：没东西可收，而且 CoordinatorLayout 不排版 GONE 的子 view。
         if (bar.visibility == View.GONE || !bar.isLaidOut) return
         if ((accumulated > 0) != (dy > 0)) {
             accumulated = 0
         }
         accumulated += dy
         if (accumulated > slop) {
-            behavior.slideOut(bar)
+            hideBar()
             accumulated = 0
         } else if (accumulated < -slop) {
-            behavior.slideIn(bar)
+            showBar()
             accumulated = 0
+        }
+    }
+
+    private fun hideBar() {
+        if (floatingMode) {
+            if (dockHidden) return
+            dockHidden = true
+            WitDockMotion.hide(bar)
+        } else {
+            behavior?.slideOut(bar)
+        }
+    }
+
+    private fun showBar() {
+        if (floatingMode) {
+            if (!dockHidden) return
+            dockHidden = false
+            WitDockMotion.show(bar)
+        } else {
+            behavior?.slideIn(bar)
         }
     }
 

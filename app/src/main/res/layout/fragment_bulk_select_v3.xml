@@ -86,6 +86,7 @@
       底栏会直接贴着屏幕两边。
     -->
     <LinearLayout
+        android:id="@+id/bulkActionBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"

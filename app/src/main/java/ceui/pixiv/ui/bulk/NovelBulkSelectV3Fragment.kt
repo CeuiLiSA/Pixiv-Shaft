@@ -32,6 +32,7 @@ import ceui.pixiv.ui.novel.reader.ui.ExportSheet
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.widget.WitActionBarScrub
 import ceui.pixiv.utils.SystemBars
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -157,6 +158,8 @@ class NovelBulkSelectV3Fragment : Fragment(), ExportFormatCallback {
         btnBookmarkActions = view.findViewById(R.id.btnBookmarkActions)
         btnBookmarkActions.setOnClickListener { showBookmarkActionsMenu() }
         btnConfirm.setOnClickListener { startDownload() }
+        val bulkActionBar = view.findViewById<ViewGroup>(R.id.bulkActionBar)
+        WitActionBarScrub.attachGroup(bulkActionBar) { listOf(btnConfirm, btnBookmarkActions) }
 
         val list = view.findViewById<RecyclerView>(R.id.list)
         list.layoutManager = LinearLayoutManager(requireContext())

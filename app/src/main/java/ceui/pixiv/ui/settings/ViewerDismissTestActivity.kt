@@ -95,9 +95,14 @@ class ViewerDismissTestActivity : BaseActivity<ActivityViewerDismissTestBinding?
                     velocityY: Float,
                 ) {
                     if (shouldDismiss) {
-                        transition.playExit(true, direction) { finish() }
+                        transition.playExit(
+                            backToBounds = true,
+                            direction = direction,
+                            velocityY = velocityY,
+                            fromSwipe = true,
+                        ) { finish() }
                     } else {
-                        transition.springBack()
+                        transition.springBack(velocityY)
                     }
                 }
             }

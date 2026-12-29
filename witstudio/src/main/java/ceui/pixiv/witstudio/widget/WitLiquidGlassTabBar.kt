@@ -51,6 +51,7 @@ internal interface WitLiquidGlassOverlay {
     fun dispatchDraw(canvas: Canvas, drawChildren: (Canvas) -> Unit)
     fun onWindowVisibilityChanged(visibility: Int)
     fun onDetachedFromWindow()
+    fun cancelActiveGesture() {}
 }
 
 /**
@@ -778,11 +779,19 @@ public class WitLiquidGlassTabBar private constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         if (visibility == View.VISIBLE) return
+        cancelActiveGesture()
+        if (Build.VERSION.SDK_INT >= 33) {
+            loupeShader?.clear()
+        }
+    }
+
+    override fun cancelActiveGesture() {
         glassBar.removeCallbacks(frameRunnable)
         frameLoopRunning = false
         lastFrameUptimeMs = 0L
         activePointerId = MotionEvent.INVALID_POINTER_ID
         pendingReleaseAtMs = 0L
+        glassBar.parent?.requestDisallowInterceptTouchEvent(false)
         if (enabledFlag) {
             if (tabCenters.isNotEmpty()) {
                 val checkedIdx = resolveCheckedMenuIndex().coerceIn(0, tabCenters.lastIndex)
@@ -795,9 +804,6 @@ public class WitLiquidGlassTabBar private constructor(
             setMaskingMode(false)
         } else {
             resetVisualState()
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            loupeShader?.clear()
         }
     }
 

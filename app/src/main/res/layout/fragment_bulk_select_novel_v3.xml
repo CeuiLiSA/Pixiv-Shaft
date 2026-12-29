@@ -78,6 +78,7 @@
     <!-- margin / padding 一律用 Start/End：Horizontal 那套是 API 26 的属性，minSdk 24
          上会被静默忽略（不报错，只是没间距），底栏会贴着屏幕两边。 -->
     <LinearLayout
+        android:id="@+id/bulkActionBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"

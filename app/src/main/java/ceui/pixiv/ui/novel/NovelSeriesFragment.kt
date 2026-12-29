@@ -420,6 +420,7 @@ class NovelSeriesFragment :
         }
         row.addView(selectAll)
         row.addView(download)
+        ceui.pixiv.witstudio.widget.WitActionBarScrub.attachGroup(row) { listOf(selectAll, download) }
         bottomBar.addView(row)
         multiSelectBar = row
         multiSelectSelectAllBtn = selectAll

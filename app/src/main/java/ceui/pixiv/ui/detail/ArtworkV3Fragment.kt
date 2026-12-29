@@ -1893,23 +1893,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun hideFabBar(immediate: Boolean = false) {
         if (!fabShown && !immediate) return
         fabShown = false
-        val fabBar = chromeBind.fabBar.root
-        fabBar.animate().cancel()
-        val hiddenTranslation = fabBar.height + 100f
-        if (immediate) {
-            fabBar.translationY = hiddenTranslation
-            fabBar.alpha = 0f
-            fabBar.visibility = View.INVISIBLE
-        } else {
-            fabBar.visibility = View.VISIBLE
-            fabBar
-                .animate()
-                .translationY(hiddenTranslation)
-                .alpha(0f)
-                .setDuration(FAB_ANIMATION_DURATION_MS)
-                .withEndAction { if (!fabShown) fabBar.visibility = View.INVISIBLE }
-                .start()
-        }
+        ceui.pixiv.witstudio.widget.WitDockMotion.hide(chromeBind.fabBar.root, immediate = immediate)
     }
 
     private fun showFabBar() {
@@ -1917,10 +1901,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         if (muteMaskActive) return // 整页屏蔽遮罩盖着时同理，见 setMuteMaskActive
         if (fabShown) return
         fabShown = true
-        val fabBar = chromeBind.fabBar.root
-        fabBar.animate().cancel()
-        fabBar.visibility = View.VISIBLE
-        fabBar.animate().translationY(0f).alpha(1f).setDuration(FAB_ANIMATION_DURATION_MS).start()
+        ceui.pixiv.witstudio.widget.WitDockMotion.show(chromeBind.fabBar.root)
     }
 
     // ── 底部内联评论输入栏(见 ArtworkCommentComposerHost) ─────────────────────────
@@ -2343,7 +2324,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     companion object {
-        private const val FAB_ANIMATION_DURATION_MS = 200L
         private const val KEY_READING_ANCHOR = "artwork_reading_anchor"
 
         @JvmStatic

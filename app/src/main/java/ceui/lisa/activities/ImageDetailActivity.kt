@@ -1021,9 +1021,9 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
                 ) {
                     // AI 翻译烧着 Token 时手势收掉也要走二次确认,与返回键同一闸口
                     if (shouldDismiss && !maybeConfirmAiExit()) {
-                        dismissViewer(direction)
+                        dismissViewer(direction, velocityY = velocityY, fromSwipe = true)
                     } else {
-                        transition.springBack()
+                        transition.springBack(velocityY)
                     }
                 }
             }
@@ -1333,7 +1333,11 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
      * [direction] 为空 = 没有方向偏好（返回键 / AI 确认框退出）：联动开着时降级为纯原地淡出，不凭空
      * 往某个方向滑；不跟随时按改前朝下滑。真的沿某个方向拖出去，降级总是跟着那个方向滑。
      */
-    private fun dismissViewer(direction: DragDismissLayout.Direction? = null) {
+    private fun dismissViewer(
+        direction: DragDismissLayout.Direction? = null,
+        velocityY: Float = 0f,
+        fromSwipe: Boolean = false,
+    ) {
         activeGlassMenu?.dismiss(animated = false)
         val transition =
             viewerTransition
@@ -1368,7 +1372,13 @@ class ImageDetailActivity : BaseActivity<ActivityImageDetailBinding?>() {
             backToBounds,
             exitDirection,
         )
-        transition.playExit(backToBounds, exitDirection, exitScreenBounds) { mActivity.finish() }
+        transition.playExit(
+            backToBounds = backToBounds,
+            direction = exitDirection,
+            exitScreenBounds = exitScreenBounds,
+            velocityY = velocityY,
+            fromSwipe = fromSwipe,
+        ) { mActivity.finish() }
     }
 
     /**

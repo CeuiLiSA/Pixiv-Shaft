@@ -15,6 +15,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.ViewV3FabBarBinding
 import ceui.lisa.utils.Settings
 import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.widget.WitActionBarScrub
 import ceui.pixiv.witstudio.widget.WitLiquidGlassView
 import ceui.pixiv.utils.ppppx
 
@@ -48,6 +49,10 @@ class V3FabBarController(
         // 种子:Idle 态图标在构造时就摆对。[renderDownload] 要等 [ImageDetailActivity.checkDownload]
         // 的 DB 探测回来才跑,这段窗口若沿用 XML 里的整作品下载箭头,二级大图页会先闪一下错图标再切回来。
         if (saveCurrentImage) binding.fabDownload.setImageResource(R.drawable.ic_save_image_24)
+        // 挂载整条胶囊的统一单手滑选、±4dp 跟手弹性微移与跨槽触感刻度（兼容单击与长按）。
+        WitActionBarScrub.attachGlass(binding.root) {
+            listOf(binding.fabDownloadContainer, binding.fabBookmark, binding.fabComment)
+        }
     }
 
     /** 配置液态玻璃材质与明暗极性，并同步刷新前景图标/分隔线/进度环内容色（不覆盖玻璃背景）。 */

@@ -134,6 +134,9 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
 
     private var palette = V3Palette.from(context)
     private var baseFill = palette.cardFill
+    internal val isDarkSurface: Boolean
+        get() = isDark
+
     private val isDark: Boolean
         get() = when (tone) {
             Tone.THEME -> palette.isDark
@@ -891,6 +894,16 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             translationY -= appliedPullTy
             appliedPullTy = 0f
         }
+    }
+
+    internal fun cancelActiveInteractions() {
+        overlay?.cancelActiveGesture()
+        resetPress()
+    }
+
+    internal fun updateOverlayOpticalTouch(x: Float, y: Float, pressStrength: Float) {
+        updateTouch(x, y)
+        setOpticalPressure(pressStrength.coerceIn(0f, 1f), 0f)
     }
 
     private fun setOpticalPressure(press: Float, stretch: Float) {
