@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -39,7 +38,6 @@ import ceui.pixiv.witstudio.theme.shape
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -177,15 +175,36 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
     private var currentTiltX = 0f
     private var currentTiltY = 0f
     private var lastFrameMs = 0L
+    private var lastVsyncMs = 0L
+    private var smoothedVsyncMs = 16.6f
+    private var idleSkipToggle = false
 
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!animRunning) return
             val now = SystemClock.uptimeMillis()
-            val dt = if (lastFrameMs == 0L) 1f / 60f else ((now - lastFrameMs) / 1000f).coerceIn(0.001f, 0.05f)
-            lastFrameMs = now
-            elapsedSec = (now - startUptimeMs) / 1000f
-            updateRitualFrame(dt)
+            if (lastVsyncMs > 0L) {
+                val rawVsync = (now - lastVsyncMs).toFloat().coerceIn(4f, 34f)
+                smoothedVsyncMs += (rawVsync - smoothedVsyncMs) * 0.25f
+            }
+            lastVsyncMs = now
+
+            val needsHighHz = elapsedSec < ClowCardRitualMath.SUMMON_DURATION_SEC + 0.55f || isTouchingCard
+            val isHighRefresh = smoothedVsyncMs < 11.5f
+            val shouldDraw = if (needsHighHz || !isHighRefresh) {
+                idleSkipToggle = false
+                true
+            } else {
+                idleSkipToggle = !idleSkipToggle
+                idleSkipToggle
+            }
+
+            if (shouldDraw) {
+                val dt = if (lastFrameMs == 0L) 1f / 60f else ((now - lastFrameMs) / 1000f).coerceIn(0.001f, 0.05f)
+                lastFrameMs = now
+                elapsedSec = (now - startUptimeMs) / 1000f
+                updateRitualFrame(dt)
+            }
             postOnAnimation(this)
         }
     }
@@ -661,6 +680,8 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
         if (animRunning) return
         animRunning = true
         lastFrameMs = SystemClock.uptimeMillis()
+        lastVsyncMs = 0L
+        idleSkipToggle = false
         postOnAnimation(frameRunnable)
     }
 
@@ -707,11 +728,73 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
         private var circleAlpha = 0f
         private var burstAgeSec = -1f
 
-        private val motes = Array(36) { Mote() }
+        private val motes = Array(52) { Mote() }
         private var motesInitialized = false
 
-        private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                0f,
+                0f,
+                CANONICAL_R,
+                intArrayOf(0xD90E1028.toInt(), 0xEB050814.toInt()),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                0f,
+                0f,
+                CANONICAL_R,
+                intArrayOf(0xB8FEF08A.toInt(), 0x5CF59E0B, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        private val goldRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = RadialGradient(
+                0f,
+                0f,
+                CANONICAL_R,
+                intArrayOf(0x70FEF9C3, 0x33FDE047, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        private val violetRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = RadialGradient(
+                0f,
+                0f,
+                CANONICAL_R,
+                intArrayOf(0x4D7DD3FC, 0x26A855F7, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.50f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        private val flarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = LinearGradient(
+                -CANONICAL_R,
+                0f,
+                CANONICAL_R,
+                0f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    0x557DD3FC,
+                    0xFFFFFBEB.toInt(),
+                    0x55FDE047,
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.30f, 0.5f, 0.70f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        private val gatherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
         private val goldStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -720,26 +803,54 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
         private val shockwavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val motePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-        private val unitScrimGradient = RadialGradient(
-            0f,
-            0f,
-            1f,
-            intArrayOf(0xD90E1028.toInt(), 0xEB050814.toInt()),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        private val unitAuraGradient = RadialGradient(
-            0f,
-            0f,
-            1f,
-            intArrayOf(0x99FEF08A.toInt(), 0x4DF59E0B, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        private val shaderMatrix = Matrix()
-        private val starPath = Path()
-        private val hexPath = Path()
-        private var cachedHexRadius = -1f
+        private val flareRect = RectF()
+
+        // All complex vector paths built ONCE at canonical radius = CANONICAL_R (zero rebuilds per frame!)
+        private val godRayPath = Path().apply {
+            val rayCount = 12
+            val halfSpan = (PI.toFloat() / rayCount) * 0.34f
+            for (k in 0 until rayCount) {
+                val a = k * (2f * PI.toFloat() / rayCount)
+                val len = if (k % 2 == 0) CANONICAL_R else CANONICAL_R * 0.78f
+                moveTo(0f, 0f)
+                lineTo(cos(a - halfSpan) * len, sin(a - halfSpan) * len)
+                lineTo(cos(a + halfSpan) * len, sin(a + halfSpan) * len)
+                close()
+            }
+        }
+        private val hexPath = Path().apply {
+            for (tri in 0..1) {
+                val startAngle = if (tri == 0) -PI.toFloat() / 2f else PI.toFloat() / 2f
+                for (v in 0 until 3) {
+                    val a = startAngle + v * (2f * PI.toFloat() / 3f)
+                    val x = cos(a) * CANONICAL_R
+                    val y = sin(a) * CANONICAL_R
+                    if (v == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            val sqR = CANONICAL_R * 0.72f
+            for (v in 0 until 4) {
+                val a = (PI.toFloat() / 4f) + v * (PI.toFloat() / 2f)
+                val x = cos(a) * sqR
+                val y = sin(a) * sqR
+                if (v == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        private val unitStarPath = Path().apply {
+            val r = UNIT_STAR_R
+            val inner = r * 0.28f
+            moveTo(0f, -r)
+            lineTo(inner, -inner)
+            lineTo(r, 0f)
+            lineTo(inner, inner)
+            lineTo(0f, r)
+            lineTo(-inner, inner)
+            lineTo(-r, 0f)
+            lineTo(-inner, -inner)
+            close()
+        }
 
         fun resetRitual() {
             elapsedSec = 0f
@@ -809,25 +920,67 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
             val cx = w * 0.5f
             val cy = h * 0.47f
 
-            // 1. Deep Cosmic Radial Scrim
-            val scrimR = max(w, h) * 0.78f
-            shaderMatrix.reset()
-            shaderMatrix.setScale(scrimR, scrimR)
-            shaderMatrix.postTranslate(cx, cy)
-            unitScrimGradient.setLocalMatrix(shaderMatrix)
-            scrimPaint.shader = unitScrimGradient
+            // 1. Deep Cosmic Radial Scrim (immutable shader + Canvas transform — zero native SkShader churn!)
+            val scrimS = (max(w, h) * 0.78f) / CANONICAL_R
             scrimPaint.alpha = (circleAlpha * 240f).roundToInt().coerceIn(0, 255)
-            canvas.drawRect(0f, 0f, w, h, scrimPaint)
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.scale(scrimS, scrimS)
+            canvas.drawRect(-w / scrimS, -h / scrimS, w / scrimS, h / scrimS, scrimPaint)
+            canvas.restore()
 
-            // 2. Radiant Golden Halo Behind Card
-            val haloR = min(w, h) * 0.54f * circleScale * (1f + 0.04f * sin(elapsedSec * 2.4f))
-            shaderMatrix.reset()
-            shaderMatrix.setScale(haloR, haloR)
-            shaderMatrix.postTranslate(cx, cy)
-            unitAuraGradient.setLocalMatrix(shaderMatrix)
-            glowPaint.shader = unitAuraGradient
-            glowPaint.alpha = (circleAlpha * 165f).roundToInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, haloR, glowPaint)
+            // 2. Radiant Golden Halo + Rotating Genshin 5-Star Sunburst God-Rays Behind Card
+            val haloS = (min(w, h) * 0.56f * circleScale * (1f + 0.04f * sin(elapsedSec * 2.4f))) / CANONICAL_R
+            if (haloS > 0.02f) {
+                glowPaint.alpha = (circleAlpha * 185f).roundToInt().coerceIn(0, 255)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.scale(haloS, haloS)
+                canvas.drawCircle(0f, 0f, CANONICAL_R, glowPaint)
+                canvas.restore()
+            }
+
+            val rayS = (max(w, h) * 0.56f * circleScale) / CANONICAL_R
+            if (rayS > 0.1f && circleAlpha > 0.01f) {
+                goldRayPaint.alpha = (circleAlpha * (160f + 50f * sin(elapsedSec * 2.1f))).roundToInt().coerceIn(0, 235)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.rotate(elapsedSec * 7.5f)
+                canvas.scale(rayS, rayS)
+                canvas.drawPath(godRayPath, goldRayPaint)
+                canvas.restore()
+
+                // Secondary counter-rotating cyan-violet prism rays (Genshin/WuWa layered aura)
+                violetRayPaint.alpha = (circleAlpha * 115f).roundToInt().coerceIn(0, 180)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.rotate(-elapsedSec * 5.2f + 15f)
+                canvas.scale(rayS, rayS)
+                canvas.drawPath(godRayPath, violetRayPaint)
+                canvas.restore()
+            }
+
+            // 2b. Pre-Impact Converging 5-Star Wish Light Streams rushing into the summon circle
+            if (elapsedSec < ClowCardRitualMath.IMPACT_TIME_SEC) {
+                val gp = (elapsedSec / ClowCardRitualMath.IMPACT_TIME_SEC).coerceIn(0f, 1f)
+                val maxR = max(w, h) * 0.62f
+                val alpha = (sin(gp * PI.toFloat()) * 210f).roundToInt().coerceIn(0, 240)
+                for (k in 0 until 18) {
+                    val ang = k * (2f * PI.toFloat() / 18f) + elapsedSec * 0.45f
+                    val phase = (gp * 1.45f + (k % 5) * 0.14f).coerceIn(0f, 1f)
+                    val rHead = maxR * (1f - phase * 0.88f)
+                    val rTail = rHead + maxR * 0.19f * (1f - phase * 0.5f)
+                    val c = cos(ang)
+                    val s = sin(ang)
+                    gatherPaint.strokeWidth = (if (k % 2 == 0) 2.2f else 1.4f) * density
+                    gatherPaint.color = if (k % 2 == 0) {
+                        Color.argb(alpha, 254, 240, 138)
+                    } else {
+                        Color.argb((alpha * 0.85f).roundToInt(), 125, 211, 252)
+                    }
+                    canvas.drawLine(cx + c * rHead, cy + s * rHead, cx + c * rTail, cy + s * rTail, gatherPaint)
+                }
+            }
 
             // 3. Clow-Style Golden Astral Magic Circle
             val baseR = min(w, h) * 0.44f * circleScale
@@ -835,15 +988,53 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
                 drawMagicCircle(canvas, cx, cy, baseR, circleAlpha)
             }
 
-            // 4. Impact Nova Shockwave Ring
-            if (burstAgeSec in 0f..0.75f) {
-                val p = burstAgeSec / 0.75f
+            // 4. Triple-Layer Expanding Harmonic Shockwaves + WuWa Diamond Echo + Full-Width Prism Flare
+            if (burstAgeSec in 0f..0.88f) {
+                val p = (burstAgeSec / 0.78f).coerceIn(0f, 1f)
                 val eased = 1f - (1f - p).pow(3)
-                val swR = (54f + 310f * eased) * density
-                val swAlpha = ((1f - p) * (1f - p) * 240f).roundToInt().coerceIn(0, 255)
-                shockwavePaint.strokeWidth = (4.2f * (1f - p * 0.65f)) * density
+                val swR = (54f + 335f * eased) * density
+                val swAlpha = ((1f - p) * (1f - p) * 245f).roundToInt().coerceIn(0, 255)
+                shockwavePaint.strokeWidth = (4.5f * (1f - p * 0.65f)) * density
                 shockwavePaint.color = Color.argb(swAlpha, 254, 240, 138)
                 canvas.drawCircle(cx, cy, swR, shockwavePaint)
+
+                // WuWa 45-degree rotated golden diamond echo wave
+                val diaR = (42f + 260f * eased) * density
+                shockwavePaint.strokeWidth = (2.0f * (1f - p * 0.6f)) * density
+                shockwavePaint.color = Color.argb((swAlpha * 0.75f).roundToInt(), 254, 249, 195)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.rotate(45f + p * 18f)
+                flareRect.set(-diaR, -diaR, diaR, diaR)
+                canvas.drawRect(flareRect, shockwavePaint)
+                canvas.restore()
+
+                // Secondary delayed cyan-white WuWa harmonic sonic ring
+                if (burstAgeSec > 0.08f) {
+                    val p2 = ((burstAgeSec - 0.08f) / 0.70f).coerceIn(0f, 1f)
+                    val e2 = 1f - (1f - p2).pow(3)
+                    val swR2 = (40f + 275f * e2) * density
+                    val swAlpha2 = ((1f - p2) * (1f - p2) * 195f).roundToInt().coerceIn(0, 255)
+                    shockwavePaint.strokeWidth = (2.2f * (1f - p2 * 0.6f)) * density
+                    shockwavePaint.color = Color.argb(swAlpha2, 186, 230, 253)
+                    canvas.drawCircle(cx, cy, swR2, shockwavePaint)
+                }
+
+                // Blazing horizontal 5-star Genshin/WuWa anamorphic lens-flare streak at impact peak
+                if (burstAgeSec < 0.56f) {
+                    val fp = burstAgeSec / 0.56f
+                    val fEnv = (1f - fp) * (1f - fp)
+                    val halfW = w * (0.48f + 0.14f * fp)
+                    val halfH = (11f * fEnv + 1.8f) * density
+                    val sx = (halfW / CANONICAL_R).coerceAtLeast(0.05f)
+                    flarePaint.alpha = (fEnv * 245f).roundToInt().coerceIn(0, 255)
+                    flareRect.set(-CANONICAL_R, -halfH, CANONICAL_R, halfH)
+                    canvas.save()
+                    canvas.translate(cx, cy)
+                    canvas.scale(sx, 1f)
+                    canvas.drawOval(flareRect, flarePaint)
+                    canvas.restore()
+                }
             }
 
             // 5. Floating Golden Starlight & Sakura-Gold Motes
@@ -903,15 +1094,18 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
             }
             canvas.restore()
 
-            // Counter-rotating inscribed 8-point celestial star (two interlocking rotated squares + inner hexagram)
-            canvas.save()
-            canvas.rotate(-elapsedSec * 9f, cx, cy)
+            // Counter-rotating inscribed 8-point celestial star (pre-built hexPath scaled via Canvas!)
             val starR = radius * 0.84f
-            ensureHexPath(starR)
+            val hexScale = (starR / CANONICAL_R).coerceAtLeast(0.05f)
+            canvas.save()
             canvas.translate(cx, cy)
+            canvas.rotate(-elapsedSec * 9f)
+            canvas.save()
+            canvas.scale(hexScale, hexScale)
             goldStrokePaint.color = Color.argb(aMain, 253, 224, 71)
-            goldStrokePaint.strokeWidth = 1.35f * density
+            goldStrokePaint.strokeWidth = (1.35f * density) / hexScale
             canvas.drawPath(hexPath, goldStrokePaint)
+            canvas.restore()
 
             // Inner 24 sunbeams
             val sunInner = starR * 0.36f
@@ -927,45 +1121,14 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
             canvas.restore()
         }
 
-        private fun ensureHexPath(r: Float) {
-            if (abs(r - cachedHexRadius) < 0.5f) return
-            cachedHexRadius = r
-            hexPath.reset()
-            // Two interlocking equilateral triangles (classic Clow hexagram)
-            for (tri in 0..1) {
-                val startAngle = if (tri == 0) -PI.toFloat() / 2f else PI.toFloat() / 2f
-                for (v in 0 until 3) {
-                    val a = startAngle + v * (2f * PI.toFloat() / 3f)
-                    val x = cos(a) * r
-                    val y = sin(a) * r
-                    if (v == 0) hexPath.moveTo(x, y) else hexPath.lineTo(x, y)
-                }
-                hexPath.close()
-            }
-            // Plus subtle inscribed rotated square
-            val sqR = r * 0.72f
-            for (v in 0 until 4) {
-                val a = (PI.toFloat() / 4f) + v * (PI.toFloat() / 2f)
-                val x = cos(a) * sqR
-                val y = sin(a) * sqR
-                if (v == 0) hexPath.moveTo(x, y) else hexPath.lineTo(x, y)
-            }
-            hexPath.close()
-        }
-
         private fun drawFourPointStar(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
-            val inner = r * 0.28f
-            starPath.reset()
-            starPath.moveTo(cx, cy - r)
-            starPath.lineTo(cx + inner, cy - inner)
-            starPath.lineTo(cx + r, cy)
-            starPath.lineTo(cx + inner, cy + inner)
-            starPath.lineTo(cx, cy + r)
-            starPath.lineTo(cx - inner, cy + inner)
-            starPath.lineTo(cx - r, cy)
-            starPath.lineTo(cx - inner, cy - inner)
-            starPath.close()
-            canvas.drawPath(starPath, paint)
+            if (r <= 0.4f) return
+            val s = r / UNIT_STAR_R
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.scale(s, s)
+            canvas.drawPath(unitStarPath, paint)
+            canvas.restore()
         }
     }
 
@@ -1088,7 +1251,24 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
 
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val accentFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                -50f,
+                -50f,
+                50f,
+                50f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    0x2A7DD3FC,
+                    0x6EFFFBEB,
+                    0x36F9A8D4,
+                    0x28FDE68A,
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.28f, 0.48f, 0.64f, 0.80f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
         private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = 0xFFFFFBEB.toInt()
@@ -1096,23 +1276,19 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
 
         private val rect = RectF()
         private val archPath = Path()
-        private val starPath = Path()
-        private val sheenMatrix = Matrix()
-        private val unitSheenGradient = LinearGradient(
-            -0.5f,
-            -0.5f,
-            0.5f,
-            0.5f,
-            intArrayOf(
-                Color.TRANSPARENT,
-                0x24FEF08A,
-                0x66FFFBEB,
-                0x24FDE68A,
-                Color.TRANSPARENT,
-            ),
-            floatArrayOf(0f, 0.34f, 0.5f, 0.66f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        private val unitStarPath = Path().apply {
+            val r = UNIT_STAR_R
+            val inner = r * 0.30f
+            moveTo(0f, -r)
+            lineTo(inner, -inner)
+            lineTo(r, 0f)
+            lineTo(inner, inner)
+            lineTo(0f, r)
+            lineTo(-inner, inner)
+            lineTo(-r, 0f)
+            lineTo(-inner, -inner)
+            close()
+        }
         private var cachedW = 0
         private var cachedH = 0
         private var metallicGoldShader: LinearGradient? = null
@@ -1149,16 +1325,16 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
                 rebuildArchPath(w, h)
             }
 
-            // 1. Diagonal Holographic Champagne-Gold Foil Sheen
+            // 1. Diagonal Iridescent Holographic Foil Sheen (Canvas transform — zero setLocalMatrix churn!)
             val cycle = ((elapsedSec * 0.36f) + tiltBias * 0.18f) % 1.45f
             val sweepPos = (cycle - 0.25f) * (w + h)
-            val sheenWidth = w * 0.68f
-            sheenMatrix.reset()
-            sheenMatrix.setScale(sheenWidth, sheenWidth)
-            sheenMatrix.postTranslate(sweepPos * 0.65f, sweepPos * 0.55f)
-            unitSheenGradient.setLocalMatrix(sheenMatrix)
-            sheenPaint.shader = unitSheenGradient
-            canvas.drawRect(0f, 0f, w, h, sheenPaint)
+            val sheenScale = (w * 0.68f) / 100f
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, h)
+            canvas.translate(sweepPos * 0.65f, sweepPos * 0.55f)
+            canvas.scale(sheenScale, sheenScale)
+            canvas.drawRect(-140f, -140f, 140f, 140f, sheenPaint)
+            canvas.restore()
 
             // 2. Outer Beveled Metallic Gold Border
             val padOuter = 5.5f * density
@@ -1174,14 +1350,17 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
             canvas.drawRoundRect(rect, 10f * density, 10f * density, borderPaint)
             canvas.drawPath(archPath, borderPaint)
 
-            // 4. Corner Star Medallions + Nameplate Divider Star
+            // 4. Corner Star Medallions with Living Crystal Twinkle + Nameplate Divider Star
             borderPaint.shader = null
-            accentFillPaint.color = 0xFFFEF08A.toInt()
             val cOff = 17.5f * density
-            drawStar(canvas, cOff, cOff, 4.8f * density)
-            drawStar(canvas, w - cOff, cOff, 4.8f * density)
-            drawStar(canvas, cOff, h - cOff, 4.8f * density)
-            drawStar(canvas, w - cOff, h - cOff, 4.8f * density)
+            val twA = 0.72f + 0.28f * sin(elapsedSec * 3.4f)
+            val twB = 0.72f + 0.28f * sin(elapsedSec * 3.4f + 1.9f)
+            accentFillPaint.color = Color.argb((twA * 255f).roundToInt().coerceIn(140, 255), 254, 249, 195)
+            drawStar(canvas, cOff, cOff, (4.8f + 1.8f * twA) * density)
+            drawStar(canvas, w - cOff, h - cOff, (4.8f + 1.8f * twA) * density)
+            accentFillPaint.color = Color.argb((twB * 255f).roundToInt().coerceIn(140, 255), 254, 240, 138)
+            drawStar(canvas, w - cOff, cOff, (4.8f + 1.8f * twB) * density)
+            drawStar(canvas, cOff, h - cOff, (4.8f + 1.8f * twB) * density)
 
             val divY = h * 0.655f
             borderPaint.color = 0x66FDE68A
@@ -1211,18 +1390,18 @@ class ConstellationFusionCardOverlay @JvmOverloads constructor(
         }
 
         private fun drawStar(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-            val inner = r * 0.30f
-            starPath.reset()
-            starPath.moveTo(cx, cy - r)
-            starPath.lineTo(cx + inner, cy - inner)
-            starPath.lineTo(cx + r, cy)
-            starPath.lineTo(cx + inner, cy + inner)
-            starPath.lineTo(cx, cy + r)
-            starPath.lineTo(cx - inner, cy + inner)
-            starPath.lineTo(cx - r, cy)
-            starPath.lineTo(cx - inner, cy - inner)
-            starPath.close()
-            canvas.drawPath(starPath, accentFillPaint)
+            if (r <= 0.4f) return
+            val s = r / UNIT_STAR_R
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.scale(s, s)
+            canvas.drawPath(unitStarPath, accentFillPaint)
+            canvas.restore()
         }
+    }
+
+    companion object {
+        private const val CANONICAL_R = 100f
+        private const val UNIT_STAR_R = 10f
     }
 }

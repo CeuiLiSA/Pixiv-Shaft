@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -87,6 +88,204 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private var secondaryAccent: Int = 0xFFA855F7.toInt()
     private var targetSecondaryAccent: Int = 0xFFA855F7.toInt()
     private var smoothedFusionIntensity: Float = 0f
+    private var warpSurgeIntensity: Float = 0f
+
+    // Pre-allocated Genshin-style shooting star meteor pool (zero allocations in onDraw!)
+    private class WishMeteor(
+        var x: Float = 0f,
+        var y: Float = 0f,
+        var vx: Float = 0f,
+        var vy: Float = 0f,
+        var age: Float = 0f,
+        var life: Float = 0f,
+        var tailLen: Float = 120f,
+        var isGoldFiveStar: Boolean = false,
+        var cooldown: Float = 1.5f,
+    )
+
+    private val wishMeteors = Array(5) { idx ->
+        WishMeteor(
+            isGoldFiveStar = idx % 2 == 0,
+            cooldown = 0.45f + idx * 1.15f,
+        )
+    }
+    private var meteorSeed = 1
+
+    // Pre-allocated floating luminous bokeh orbs & golden-cyan diamond stardust motes
+    private data class AmbientMote(
+        val nx: Float,
+        val ny: Float,
+        val driftX: Float,
+        val driftY: Float,
+        val depth: Float,
+        val radiusPx: Float,
+        val phase: Float,
+        val isDiamond: Boolean,
+        val color: Int,
+    )
+
+    private val ambientMotes: List<AmbientMote> = List(42) { i ->
+        val h1 = fract(sin((i + 11) * 149.7f) * 43758.5453f)
+        val h2 = fract(sin((i + 11) * 293.3f) * 19421.7123f)
+        val h3 = fract(sin((i + 11) * 431.9f) * 12839.4123f)
+        val isDiamond = i % 3 == 0
+        val color = when (i % 5) {
+            0 -> 0xFFFEF08A.toInt() // 5-star Genshin wish gold
+            1 -> 0xFF7DD3FC.toInt() // celestial cyan
+            2 -> 0xFFE9D5FF.toInt() // astral lavender
+            3 -> 0xFFFBCFE8.toInt() // sakura rose-gold
+            else -> 0xFFE0F2FE.toInt()
+        }
+        AmbientMote(
+            nx = h1,
+            ny = h2,
+            driftX = (h3 - 0.5f) * 14f * density,
+            driftY = -(8f + h1 * 18f) * density,
+            depth = 0.18f + h2 * 0.48f,
+            radiusPx = (if (isDiamond) (2.2f + h3 * 2.8f) else (4.2f + h3 * 8.5f)) * density,
+            phase = h3 * 6.28318f,
+            isDiamond = isDiamond,
+            color = color,
+        )
+    }
+
+    // Pre-allocated Wuthering Waves interactive fingertip touch ripples & micro spark pool
+    private class TouchRipple(
+        var x: Float = 0f,
+        var y: Float = 0f,
+        var age: Float = 1f,
+        var maxLife: Float = 0.65f,
+        var color: Int = 0xFF7DD3FC.toInt(),
+    )
+
+    private class FxSpark(
+        var x: Float = 0f,
+        var y: Float = 0f,
+        var vx: Float = 0f,
+        var vy: Float = 0f,
+        var age: Float = 1f,
+        var maxLife: Float = 0.55f,
+        var sizePx: Float = 3f,
+        var color: Int = 0xFFFEF08A.toInt(),
+    )
+
+    private val touchRipples = Array(6) { TouchRipple() }
+    private var nextRippleIdx = 0
+    private val fxSparks = Array(48) { FxSpark() }
+    private var nextFxSparkIdx = 0
+    private var dragSparkAccum = 0f
+    private var hasActiveFxSparks = false
+    private var lastVsyncUptimeMs = 0L
+    private var smoothedVsyncMs = 16.6f
+    private var idleFrameSkipToggle = false
+
+    private val bokehGoldHalo = createUnitHalo(0xFFFDE68A.toInt())
+    private val bokehCyanHalo = createUnitHalo(0xFF7DD3FC.toInt())
+    private val bokehRoseHalo = createUnitHalo(0xFFF472B6.toInt())
+    private val touchRipplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val astrolabeArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val coreCoronaPath = Path().apply {
+        val rays = 8
+        val halfSpan = (PI.toFloat() / rays) * 0.28f
+        for (k in 0 until rays) {
+            val a = k * (2f * PI.toFloat() / rays)
+            val len = if (k % 2 == 0) UNIT_SHADER_R else UNIT_SHADER_R * 0.74f
+            moveTo(0f, 0f)
+            lineTo(cos(a - halfSpan) * len, sin(a - halfSpan) * len)
+            lineTo(cos(a + halfSpan) * len, sin(a + halfSpan) * len)
+            close()
+        }
+    }
+    private val unitStarPath = Path().apply {
+        val r = UNIT_STAR_R
+        val inner = r * 0.30f
+        moveTo(0f, -r)
+        lineTo(inner, -inner)
+        lineTo(r, 0f)
+        lineTo(inner, inner)
+        lineTo(0f, r)
+        lineTo(-inner, inner)
+        lineTo(-r, 0f)
+        lineTo(-inner, -inner)
+        close()
+    }
+    private val coreCoronaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f,
+            0f,
+            UNIT_SHADER_R,
+            intArrayOf(0x66FEF08A, 0x267DD3FC, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.50f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    // Pre-allocated 16-point ring buffer for dragged star 5-star comet ribbon trail
+    private val dragTrailX = FloatArray(DRAG_TRAIL_CAP)
+    private val dragTrailY = FloatArray(DRAG_TRAIL_CAP)
+    private var dragTrailCount = 0
+    private var dragTrailHead = 0
+    private var dragTrailSampleAccum = 0f
+
+    // Immutable canonical-radius shaders (NEVER call setLocalMatrix per frame — use Canvas transform!)
+    private val flarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = LinearGradient(
+            -UNIT_SHADER_R,
+            0f,
+            UNIT_SHADER_R,
+            0f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                0x447DD3FC,
+                0xEEFFFFFF.toInt(),
+                0x44FDE68A,
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.28f, 0.5f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val meteorGoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = LinearGradient(
+            0f,
+            0f,
+            UNIT_SHADER_R,
+            0f,
+            intArrayOf(Color.TRANSPARENT, 0x99F59E0B.toInt(), 0xFFFFFBEB.toInt()),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val meteorCyanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = LinearGradient(
+            0f,
+            0f,
+            UNIT_SHADER_R,
+            0f,
+            intArrayOf(Color.TRANSPARENT, 0x88818CF8.toInt(), 0xFFE0F2FE.toInt()),
+            floatArrayOf(0f, 0.62f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val reticlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val warpStreakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
 
     // Cached visual assets + Glide targets with safe LRU eviction & bitmap lifecycle management
     private data class NodeVisualAsset(
@@ -104,15 +303,14 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private val assetByUrl = LinkedHashMap<String, NodeVisualAsset>(48, 0.75f, true)
     private val trackedTargets = HashMap<String, CustomTarget<Bitmap>>(48)
     private val labelByTagKey = HashMap<String, CachedNodeLabel>(24)
-    private val shaderMatrix = Matrix()
-    private val haloMatrix = Matrix()
+    private val bitmapInitMatrix = Matrix()
 
     // Cached Typefaces (never re-queried per frame!)
     private val fontMedium: Typeface = context.v3Font(500)
     private val fontSemiBold: Typeface = context.v3Font(600)
     private val fontBold: Typeface = context.v3Font(700)
 
-    // Pre-allocated unit-radius (0, 0, r = 1) RadialGradients — ZERO allocations in onDraw!
+    // Immutable canonical-radius (0, 0, UNIT_SHADER_R) RadialGradients — NEVER call setLocalMatrix per frame!
     private val defaultPrimaryHalo = createUnitHalo(primaryAccent)
     private val soulGoldHalo = createUnitHalo(0xFFFBBF24.toInt())
     private val fogVioletHalo = createUnitHalo(0xFFA78BFA.toInt())
@@ -120,15 +318,15 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private val fusionVortexGradient = RadialGradient(
         0f,
         0f,
-        1f,
+        UNIT_SHADER_R,
         intArrayOf(0xB9FEF08A.toInt(), 0x5F38BDF8, Color.TRANSPARENT),
         floatArrayOf(0f, 0.45f, 1f),
         Shader.TileMode.CLAMP,
     )
     private val fallbackJewelGradient = RadialGradient(
-        -0.28f,
-        -0.28f,
-        1.35f,
+        -0.28f * UNIT_SHADER_R,
+        -0.28f * UNIT_SHADER_R,
+        1.35f * UNIT_SHADER_R,
         intArrayOf(0xFF93C5FD.toInt(), 0xFF1E294A.toInt()),
         null,
         Shader.TileMode.CLAMP,
@@ -136,7 +334,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private val fogVeilNormalGradient = RadialGradient(
         0f,
         0f,
-        1f,
+        UNIT_SHADER_R,
         intArrayOf(0xA5131932.toInt(), 0xDA12162E.toInt()),
         null,
         Shader.TileMode.CLAMP,
@@ -144,7 +342,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private val fogVeilHighlightGradient = RadialGradient(
         0f,
         0f,
-        1f,
+        UNIT_SHADER_R,
         intArrayOf(0xA52B1F46.toInt(), 0xDA12162E.toInt()),
         null,
         Shader.TileMode.CLAMP,
@@ -308,16 +506,31 @@ class ConstellationCanvasView @JvmOverloads constructor(
         override fun run() {
             if (!isLoopRunning) return
             val now = SystemClock.uptimeMillis()
-            val dt = if (lastFrameUptimeMs == 0L) 1f / 60f else (now - lastFrameUptimeMs) / 1000f
-            lastFrameUptimeMs = now
-            stepFrame(dt)
-            invalidate()
-            if (isHighFrequencyNeeded()) {
-                postOnAnimation(this)
-            } else {
-                // Calm ambient orbit: ~30fps saves 75% GPU & WitLiquidGlassLayout backdrop re-blur power
-                postDelayed(this, IDLE_FRAME_DELAY_MS)
+            if (lastVsyncUptimeMs > 0L) {
+                val rawVsync = (now - lastVsyncUptimeMs).toFloat().coerceIn(4f, 34f)
+                smoothedVsyncMs += (rawVsync - smoothedVsyncMs) * 0.25f
             }
+            lastVsyncUptimeMs = now
+
+            // Strictly VSync-aligned pacing: full native 120Hz when interactive; exact 2:1 VSync 60.0Hz
+            // on 90/120Hz panels when calmly orbiting (zero Handler.postDelayed beat-frequency judder!).
+            val highHz = isHighFrequencyNeeded()
+            val isHighRefreshPanel = smoothedVsyncMs < 11.5f
+            val shouldDrawThisVsync = if (highHz || !isHighRefreshPanel) {
+                idleFrameSkipToggle = false
+                true
+            } else {
+                idleFrameSkipToggle = !idleFrameSkipToggle
+                idleFrameSkipToggle
+            }
+
+            if (shouldDrawThisVsync) {
+                val dt = if (lastFrameUptimeMs == 0L) 1f / 60f else (now - lastFrameUptimeMs) / 1000f
+                lastFrameUptimeMs = now
+                stepFrame(dt)
+                invalidate()
+            }
+            postOnAnimation(this)
         }
     }
 
@@ -338,6 +551,10 @@ class ConstellationCanvasView @JvmOverloads constructor(
         rebuildLabelCache(graph)
         if (isNewCore) {
             physics.loadGraph(graph, animateWarp = animateWarp)
+            if (animateWarp) {
+                warpSurgeIntensity = 1f
+            }
+            dragTrailCount = 0
             val hue = ((graph.core.tag.hashCode() and 0x7FFFFFFF) % 360).toFloat()
             targetSecondaryAccent = ColorUtils.HSLToColor(floatArrayOf(hue, 0.78f, 0.56f))
             graph.core.primaryPreviewUrl?.let { url ->
@@ -404,6 +621,8 @@ class ConstellationCanvasView @JvmOverloads constructor(
         if (isLoopRunning) return
         isLoopRunning = true
         lastFrameUptimeMs = SystemClock.uptimeMillis()
+        lastVsyncUptimeMs = 0L
+        idleFrameSkipToggle = false
         postOnAnimation(frameTick)
     }
 
@@ -413,16 +632,28 @@ class ConstellationCanvasView @JvmOverloads constructor(
     }
 
     private fun wakeHighFrequencyLoop() {
+        idleFrameSkipToggle = false
         invalidate()
         if (!isLoopRunning) return
         removeCallbacks(frameTick)
         postOnAnimation(frameTick)
     }
 
-    private fun isHighFrequencyNeeded(): Boolean =
-        gestureMode != GestureMode.NONE ||
+    private fun isHighFrequencyNeeded(): Boolean {
+        if (gestureMode != GestureMode.NONE ||
             smoothedFusionIntensity > 0.01f ||
+            warpSurgeIntensity > 0.01f ||
+            dragTrailCount > 0 ||
+            hasActiveFxSparks ||
             physics.hasHighFrequencyActivity()
+        ) {
+            return true
+        }
+        for (i in touchRipples.indices) {
+            if (touchRipples[i].age < touchRipples[i].maxLife) return true
+        }
+        return false
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -446,6 +677,12 @@ class ConstellationCanvasView @JvmOverloads constructor(
         val candidate = physics.fusionCandidate
         val targetFusion = candidate?.charge ?: 0f
         smoothedFusionIntensity += (targetFusion - smoothedFusionIntensity) * min(1f, dtSec * 12f)
+        if (warpSurgeIntensity > 0f) {
+            warpSurgeIntensity = max(0f, warpSurgeIntensity - dtSec * 1.85f)
+        }
+        stepWishMeteors(dtSec)
+        updateDragTrail(dtSec)
+        stepTouchRipplesAndSparks(dtSec)
 
         if (candidate != null) {
             val key = "${candidate.draggedTag}|${candidate.targetTag}|${candidate.isLocked}"
@@ -500,6 +737,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
                 val worldX = screenToWorldX(event.x, centerX)
                 val worldY = screenToWorldY(event.y, centerY)
                 val hit = physics.hitTest(worldX, worldY, hitSlopWorld = 18f)
+                spawnTouchRipple(event.x, event.y, if (hit != null) 0xFFFEF08A.toInt() else 0xFF7DD3FC.toInt())
                 downNodeTag = hit?.tag
                 gestureMode = if (hit != null) GestureMode.POTENTIAL_STAR else GestureMode.PANNING
                 return true
@@ -682,7 +920,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
         val zoom = physics.cameraZoom
         val t = physics.elapsedTimeSec
 
-        // 0. Throttled AGSL Volumetric Nebula Backdrop
+        // 0. Throttled AGSL Volumetric Milky Way + WuWa Resonance Ripple Backdrop
         backdrop.draw(
             canvas = canvas,
             width = w,
@@ -694,13 +932,21 @@ class ConstellationCanvasView @JvmOverloads constructor(
             primaryAccent = primaryAccent,
             secondaryAccent = secondaryAccent,
             fusionIntensity = smoothedFusionIntensity,
+            warpIntensity = warpSurgeIntensity,
         )
 
-        // 1. 3-Layer Parallax Starfield
+        // 1. 3-Layer Parallax Starfield + Floating Bokeh Stardust + Genshin Wish Meteors
         drawParallaxStars(canvas, w.toFloat(), h.toFloat(), t)
+        drawAmbientBokehAndDust(canvas, w.toFloat(), h.toFloat(), t)
+        drawWishMeteors(canvas)
 
         // 2. Polar Observatory Coordinate Rings around Core Star
         drawPolarGrid(canvas, cx, cy, zoom, t)
+
+        // 2b. Hyperspace Warp Speed-Lines during star-jump transitions
+        if (warpSurgeIntensity > 0.01f) {
+            drawWarpStreaks(canvas, cx, cy, t)
+        }
 
         // 3. Shockwaves
         drawShockwaves(canvas, cx, cy, zoom)
@@ -709,6 +955,11 @@ class ConstellationCanvasView @JvmOverloads constructor(
 
         // 4. Gravity Filaments (zero per-frame Shader allocation)
         drawEdges(canvas, graph, cx, cy, zoom, t)
+
+        // 4b. Dragged Star 5-Star Meteor Ribbon Trail
+        if (dragTrailCount >= 2) {
+            drawDragTrail(canvas, cx, cy, zoom)
+        }
 
         // 5. Magnetic Fusion Plasma Tether & Capture Vortex
         physics.fusionCandidate?.let { candidate ->
@@ -741,8 +992,9 @@ class ConstellationCanvasView @JvmOverloads constructor(
             }
         }
 
-        // 7. Sparks
+        // 7. Sparks + Interactive Fingertip Harmonic Ripples & Drag Dust
         drawSparks(canvas, cx, cy, zoom)
+        drawTouchRipplesAndFxSparks(canvas)
     }
 
     private fun drawParallaxStars(canvas: Canvas, w: Float, h: Float, t: Float) {
@@ -777,14 +1029,24 @@ class ConstellationCanvasView @JvmOverloads constructor(
             if (rxPx < 20f || rxPx > maxVisibleR) continue
             workRect.set(coreSx - rxPx, coreSy - ryPx, coreSx + rxPx, coreSy + ryPx)
             canvas.drawOval(workRect, if (idx == 1) radarDashPaint else radarRingPaint)
+
+            // Luminous Genshin / WuWa sweeping telemetry arc along Ring 1 & Ring 2
+            if (idx <= 1) {
+                val sweepColor = if (idx == 0) 0x527DD3FC else 0x48FDE68A
+                astrolabeArcPaint.color = sweepColor
+                astrolabeArcPaint.strokeWidth = context.dpF(if (idx == 0) 1.35f else 1.15f)
+                val startDeg = if (idx == 0) (t * 14f) % 360f else (-t * 9f) % 360f
+                canvas.drawArc(workRect, startDeg, 58f, false, astrolabeArcPaint)
+                canvas.drawArc(workRect, startDeg + 180f, 44f, false, astrolabeArcPaint)
+            }
         }
         val midRx = ConstellationPhysicsEngine.RING_2_RADIUS * density * zoom
         val midRy = midRx * yStretch
         if (midRx in 40f..(max(width, height) * 1.4f)) {
-            radarRingPaint.color = 0x2494A3B8
-            val baseRot = t * 0.03f
-            val majorTick = context.dpF(6f)
-            val minorTick = context.dpF(3f)
+            radarRingPaint.color = 0x30BAE6FD
+            val baseRot = t * 0.035f
+            val majorTick = context.dpF(7f)
+            val minorTick = context.dpF(3.2f)
             for (k in 0 until 12) {
                 val a = baseRot + k * (PI.toFloat() / 6f)
                 val halfTick = if (k % 3 == 0) majorTick else minorTick
@@ -802,6 +1064,11 @@ class ConstellationCanvasView @JvmOverloads constructor(
                     py + ny * halfTick,
                     radarRingPaint,
                 )
+                // Glowing 4-point celestial compass diamond on the 4 cardinal points
+                if (k % 3 == 0) {
+                    sigilPaint.color = 0x99FDE68A.toInt()
+                    drawFourPointStar(canvas, px, py, context.dpF(4.2f) * zoom.coerceIn(0.7f, 1.2f))
+                }
             }
             radarRingPaint.color = 0x1A94A3B8
         }
@@ -889,27 +1156,45 @@ class ConstellationCanvasView @JvmOverloads constructor(
                 canvas.drawPath(workPath, fogEdgePaint)
             } else {
                 val blended = ColorUtils.blendARGB(primaryAccent, baseColor, 0.55f)
+                // Soft celestial aurora bloom underlay (Genshin Constellation filament glow)
+                edgePaint.strokeWidth = stroke * 2.85f
+                edgePaint.color = Color.argb((alpha * 0.22f).roundToInt(), Color.red(blended), Color.green(blended), Color.blue(blended))
+                canvas.drawPath(workPath, edgePaint)
+
                 edgePaint.strokeWidth = stroke
                 edgePaint.color = Color.argb(alpha, Color.red(blended), Color.green(blended), Color.blue(blended))
                 canvas.drawPath(workPath, edgePaint)
                 if (isDraggedEdge || isFocusedEdge) {
-                    edgePaint.strokeWidth = stroke * 0.42f
-                    edgePaint.color = Color.argb(150, 235, 248, 255)
+                    edgePaint.strokeWidth = stroke * 0.45f
+                    edgePaint.color = Color.argb(175, 245, 250, 255)
                     canvas.drawPath(workPath, edgePaint)
                 }
             }
 
-            // Animated light photon gliding along strong/focused bonds
+            // Animated light photon + soft trailing comet wake gliding along strong/focused bonds
             if (edge.weight >= 0.42f || isFocusedEdge || isDraggedEdge) {
                 val speed = 0.24f + edge.weight * 0.22f
                 val u = fract(t * speed + i * 0.23f)
-                val inv = 1f - u
-                val px = inv * inv * x1 + 2f * inv * u * ctrlX + u * u * x2
-                val py = inv * inv * y1 + 2f * inv * u * ctrlY + u * u * y2
                 val fade = sin(u * PI.toFloat())
-                val pAlpha = (fade * (if (isFocusedEdge || isDraggedEdge) 245f else 175f)).roundToInt()
-                photonPaint.color = Color.argb(pAlpha, 235, 248, 255)
-                canvas.drawCircle(px, py, context.dpF(if (isFocusedEdge) 2.5f else 1.85f) * zoom.coerceIn(0.75f, 1.3f), photonPaint)
+                val headR = context.dpF(if (isFocusedEdge) 2.6f else 1.95f) * zoom.coerceIn(0.75f, 1.3f)
+                for (step in 2 downTo 0) {
+                    val su = (u - step * 0.032f).coerceIn(0f, 1f)
+                    val inv = 1f - su
+                    val px = inv * inv * x1 + 2f * inv * su * ctrlX + su * su * x2
+                    val py = inv * inv * y1 + 2f * inv * su * ctrlY + su * su * y2
+                    val stepFade = when (step) {
+                        0 -> 1f
+                        1 -> 0.48f
+                        else -> 0.20f
+                    }
+                    val pAlpha = (fade * stepFade * (if (isFocusedEdge || isDraggedEdge) 245f else 185f)).roundToInt()
+                    photonPaint.color = if (step == 0) {
+                        Color.argb(pAlpha, 250, 253, 255)
+                    } else {
+                        Color.argb(pAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+                    }
+                    canvas.drawCircle(px, py, headR * (1f - step * 0.22f), photonPaint)
+                }
             }
         }
     }
@@ -944,16 +1229,16 @@ class ConstellationCanvasView @JvmOverloads constructor(
         plasmaCorePaint.strokeWidth = context.dpF(1.3f + charge * 1.4f) * zoom.coerceIn(0.8f, 1.4f)
         plasmaCorePaint.alpha = (160 + charge * 95f).roundToInt().coerceIn(0, 255)
 
-        val steps = 12
-        val maxJitter = context.dpF(9f * charge)
-        for (strand in 0..1) {
+        val steps = 14
+        val maxJitter = context.dpF(10.5f * charge)
+        for (strand in 0..2) {
             plasmaPath.reset()
             plasmaPath.moveTo(x1, y1)
-            val sign = if (strand == 0) 1f else -1f
+            val sign = if (strand % 2 == 0) 1f else -1f
             for (s in 1 until steps) {
                 val u = s.toFloat() / steps.toFloat()
                 val env = sin(u * PI.toFloat())
-                val jitter = sin(u * 14f + t * 24f * sign + strand * 2.1f) * maxJitter * env
+                val jitter = sin(u * (14f + strand * 3f) + t * 26f * sign + strand * 2.1f) * maxJitter * env
                 val px = x1 + (x2 - x1) * u + nx * jitter
                 val py = y1 + (y2 - y1) * u + ny * jitter
                 plasmaPath.lineTo(px, py)
@@ -963,19 +1248,45 @@ class ConstellationCanvasView @JvmOverloads constructor(
             if (strand == 0) canvas.drawPath(plasmaPath, plasmaCorePaint)
         }
 
-        // Midpoint Fusion Capture Vortex Ring (reuses pre-allocated fusionVortexGradient!)
+        // Midpoint Fusion Capture Vortex Ring + 8 Spiraling Energy Orbs + Locked Anamorphic Flare
         val mx = (x1 + x2) * 0.5f
         val my = (y1 + y2) * 0.5f
-        val vortexR = context.dpF(16f + charge * 22f) * zoom
-        drawScaledUnitGradient(canvas, fusionVortexGradient, mx, my, vortexR * 1.9f, (charge * 255f).roundToInt())
+        val vortexR = context.dpF(17f + charge * 24f) * zoom
+        drawScaledUnitGradient(canvas, fusionVortexGradient, mx, my, vortexR * 2.15f, (charge * 255f).roundToInt())
 
         arcRect.set(mx - vortexR, my - vortexR, mx + vortexR, my + vortexR)
-        orbRimPaint.strokeWidth = context.dpF(if (candidate.isLocked) 2.6f else 1.8f)
+        orbRimPaint.strokeWidth = context.dpF(if (candidate.isLocked) 2.8f else 1.9f)
         orbRimPaint.color = if (candidate.isLocked) 0xFFFEF08A.toInt() else 0xCC7DD3FC.toInt()
-        val spin = t * 220f
-        val sweep = 110f + charge * 230f
+        val spin = t * 240f
+        val sweep = 115f + charge * 235f
         canvas.drawArc(arcRect, spin, sweep, false, orbRimPaint)
-        canvas.drawArc(arcRect, -spin + 180f, sweep * 0.65f, false, orbRimPaint)
+        canvas.drawArc(arcRect, -spin + 180f, sweep * 0.68f, false, orbRimPaint)
+
+        // 8 Spiraling Stardust Orbs pulling inward toward the fusion singularity
+        val spiralAlpha = (charge * 235f).roundToInt().coerceIn(0, 255)
+        sigilPaint.color = if (candidate.isLocked) {
+            Color.argb(spiralAlpha, 254, 249, 195)
+        } else {
+            Color.argb(spiralAlpha, 186, 230, 253)
+        }
+        for (k in 0 until 8) {
+            val u = fract(t * 1.45f + k * 0.125f)
+            val rad = vortexR * (2.15f - u * 1.65f)
+            val ang = k * (PI.toFloat() / 4f) + u * 4.2f
+            val orbR = context.dpF(2.8f) * (1f - u * 0.5f) * zoom.coerceIn(0.75f, 1.3f)
+            drawFourPointStar(canvas, mx + cos(ang) * rad, my + sin(ang) * rad, orbR)
+        }
+
+        if (candidate.isLocked) {
+            drawAnamorphicCrossFlare(
+                canvas = canvas,
+                cx = mx,
+                cy = my,
+                halfW = width * 0.38f,
+                halfH = vortexR * 2.1f,
+                alpha = 235,
+            )
+        }
     }
 
     private fun drawStarNode(
@@ -1037,20 +1348,21 @@ class ConstellationCanvasView @JvmOverloads constructor(
         canvas.drawCircle(sx, sy, r, orbFillPaint)
 
         if (asset != null) {
-            val bmpW = asset.bitmap.width.toFloat().coerceAtLeast(1f)
-            val bmpH = asset.bitmap.height.toFloat().coerceAtLeast(1f)
-            val imgScale = (r * 2f) / min(bmpW, bmpH)
-            shaderMatrix.reset()
-            shaderMatrix.setScale(imgScale, imgScale)
-            shaderMatrix.postTranslate(sx - bmpW * imgScale * 0.5f, sy - bmpH * imgScale * 0.5f)
-            asset.bitmapShader.setLocalMatrix(shaderMatrix)
+            val bmpMin = min(asset.bitmap.width, asset.bitmap.height).toFloat().coerceAtLeast(1f)
+            val imgScale = (r * 2f) / bmpMin
             orbImgPaint.shader = asset.bitmapShader
             orbImgPaint.alpha = ((1f - fogAlpha * 0.72f) * 255f).roundToInt().coerceIn(60, 255)
-            canvas.drawCircle(sx, sy, r - context.dpF(1.2f), orbImgPaint)
+            // Transform via Canvas instead of BitmapShader.setLocalMatrix to avoid native SkShader churn
+            val drawR = (r - 1.2f * density) / imgScale
+            canvas.withSave {
+                translate(sx, sy)
+                scale(imgScale, imgScale)
+                drawCircle(0f, 0f, drawR, orbImgPaint)
+            }
             orbImgPaint.shader = null
             orbImgPaint.alpha = 255
         } else {
-            drawScaledUnitGradient(canvas, fallbackJewelGradient, sx, sy, r - context.dpF(1f), 255)
+            drawScaledUnitGradient(canvas, fallbackJewelGradient, sx, sy, r - density, 255)
         }
 
         // 3. Fog-of-War Cosmic Veil Overlay (reuses pre-allocated veil shader!)
@@ -1105,25 +1417,64 @@ class ConstellationCanvasView @JvmOverloads constructor(
             canvas.drawCircle(sx, sy, r, orbRimPaint)
         }
 
-        // 5. Core Star Dual Counter-Rotating Telemetry Orbital Arcs
+        // 5. Core Star Rotating 8-Ray Golden Corona + Anamorphic Flare + Telemetry Arcs & Diamond Pins
         if (body.isCore) {
+            drawCoreCorona(canvas, sx, sy, r * 2.35f, t)
+            // Anamorphic horizontal & vertical diffraction lens-flare behind Core rim
+            drawAnamorphicCrossFlare(
+                canvas = canvas,
+                cx = sx,
+                cy = sy,
+                halfW = r * (2.85f + 0.25f * sin(t * 2.2f)),
+                halfH = r * 1.55f,
+                alpha = (130 + (smoothedFusionIntensity * 115f).roundToInt()).coerceIn(0, 248),
+            )
+
             val arcScale = zoom.coerceIn(0.75f, 1.35f)
             val outerR = r + context.dpF(8.5f) * arcScale
             arcRect.set(sx - outerR, sy - outerR, sx + outerR, sy + outerR)
             orbRimPaint.strokeWidth = context.dpF(1.35f)
-            orbRimPaint.color = Color.argb(145, 186, 230, 253)
+            orbRimPaint.color = Color.argb(155, 186, 230, 253)
             val rotA = (t * 22f) % 360f
             canvas.drawArc(arcRect, rotA, 78f, false, orbRimPaint)
             canvas.drawArc(arcRect, rotA + 180f, 78f, false, orbRimPaint)
 
             val outerR2 = r + context.dpF(14.5f) * arcScale
             arcRect.set(sx - outerR2, sy - outerR2, sx + outerR2, sy + outerR2)
-            orbRimPaint.strokeWidth = context.dpF(0.95f)
-            orbRimPaint.color = Color.argb(95, Color.red(baseAccent), Color.green(baseAccent), Color.blue(baseAccent))
+            orbRimPaint.strokeWidth = context.dpF(1.0f)
+            orbRimPaint.color = Color.argb(105, Color.red(baseAccent), Color.green(baseAccent), Color.blue(baseAccent))
             val rotB = (-t * 14f) % 360f
             canvas.drawArc(arcRect, rotB, 52f, false, orbRimPaint)
             canvas.drawArc(arcRect, rotB + 120f, 52f, false, orbRimPaint)
             canvas.drawArc(arcRect, rotB + 240f, 52f, false, orbRimPaint)
+
+            // 4 Gleaming Diamond Star-Pins orbiting on outer crown
+            sigilPaint.color = 0xE6FEF08A.toInt()
+            val pinR = context.dpF(3.5f) * arcScale
+            for (k in 0 until 4) {
+                val pinRad = (rotB + k * 90f) * (PI.toFloat() / 180f)
+                drawFourPointStar(canvas, sx + cos(pinRad) * outerR2, sy + sin(pinRad) * outerR2, pinR)
+            }
+        } else if (isFocused) {
+            // Wuthering Waves Diamond Resonance Lock-On Reticle around selected satellite
+            drawFocusedReticle(canvas, sx, sy, r + context.dpF(8.5f) * zoom.coerceIn(0.75f, 1.3f), t)
+        } else if (fogAlpha < 0.25f) {
+            // Crisp Genshin specular 4-point star glint on upper-left rim of lit satellites
+            val twinkle = 0.52f + 0.48f * sin(t * 2.8f + body.phaseOffset * 1.7f)
+            val gx = sx - r * 0.62f
+            val gy = sy - r * 0.62f
+            sigilPaint.color = Color.argb((twinkle * 225f).roundToInt().coerceIn(45, 240), 255, 253, 240)
+            drawFourPointStar(canvas, gx, gy, context.dpF(4.0f) * zoom.coerceIn(0.72f, 1.25f) * (0.75f + 0.25f * twinkle))
+
+            // Soul Stars carry a gleaming golden mini-satellite orbiting smoothly around their halo
+            if (node.isSoulTag) {
+                val orbAngle = t * 1.85f + body.phaseOffset
+                val orbitDist = r + context.dpF(5.5f) * zoom.coerceIn(0.72f, 1.25f)
+                val ox = sx + cos(orbAngle) * orbitDist
+                val oy = sy + sin(orbAngle) * orbitDist
+                sigilPaint.color = 0xF0FEF08A.toInt()
+                drawFourPointStar(canvas, ox, oy, context.dpF(3.2f) * zoom.coerceIn(0.72f, 1.2f))
+            }
         }
 
         // 6. Status Micro-Beacon on top-right rim
@@ -1152,13 +1503,14 @@ class ConstellationCanvasView @JvmOverloads constructor(
         alpha: Int,
     ) {
         if (radius <= 0.5f || alpha <= 0) return
-        haloMatrix.reset()
-        haloMatrix.setScale(radius, radius)
-        haloMatrix.postTranslate(cx, cy)
-        gradient.setLocalMatrix(haloMatrix)
+        val s = radius / UNIT_SHADER_R
         haloPaint.shader = gradient
         haloPaint.alpha = alpha.coerceIn(0, 255)
-        canvas.drawCircle(cx, cy, radius, haloPaint)
+        canvas.withSave {
+            translate(cx, cy)
+            scale(s, s)
+            drawCircle(0f, 0f, UNIT_SHADER_R, haloPaint)
+        }
         haloPaint.shader = null
         haloPaint.alpha = 255
     }
@@ -1280,19 +1632,352 @@ class ConstellationCanvasView @JvmOverloads constructor(
         }
     }
 
+    private fun stepWishMeteors(dtSec: Float) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        for (i in wishMeteors.indices) {
+            val m = wishMeteors[i]
+            if (m.life > 0f) {
+                m.age += dtSec
+                m.x += m.vx * dtSec
+                m.y += m.vy * dtSec
+                if (m.age >= m.life) {
+                    m.life = 0f
+                    m.cooldown = 2.6f + ((meteorSeed++ * 37) % 100) / 28f
+                }
+            } else {
+                m.cooldown -= dtSec
+                if (m.cooldown <= 0f) {
+                    val s = meteorSeed++
+                    val h1 = fract(sin(s * 91.7f) * 43758.5453f)
+                    val h2 = fract(sin(s * 173.3f) * 19283.7123f)
+                    val fromRight = (s % 2 == 0)
+                    m.x = if (fromRight) w * (0.48f + h1 * 0.56f) else w * (h1 * 0.52f)
+                    m.y = h * (0.04f + h2 * 0.34f)
+                    val speed = (320f + h1 * 210f) * density
+                    val angleDeg = if (fromRight) 142f + h2 * 14f else 24f + h2 * 14f
+                    val rad = angleDeg * (PI.toFloat() / 180f)
+                    m.vx = cos(rad) * speed
+                    m.vy = sin(rad) * speed
+                    m.age = 0f
+                    m.life = 0.72f + h2 * 0.42f
+                    m.tailLen = (78f + h1 * 58f) * density
+                    m.isGoldFiveStar = (s % 3 == 0)
+                }
+            }
+        }
+    }
+
+    private fun drawWishMeteors(canvas: Canvas) {
+        for (i in wishMeteors.indices) {
+            val m = wishMeteors[i]
+            if (m.life <= 0f) continue
+            val p = (m.age / m.life).coerceIn(0f, 1f)
+            val env = sin(p * PI.toFloat())
+            val speed = hypot(m.vx, m.vy).coerceAtLeast(1f)
+            val dx = m.vx / speed
+            val dy = m.vy / speed
+            val len = m.tailLen * (0.45f + 0.55f * env)
+            val tx = m.x - dx * len
+            val ty = m.y - dy * len
+            val deg = kotlin.math.atan2(dy, dx) * (180f / PI.toFloat())
+            val sx = (len / UNIT_SHADER_R).coerceAtLeast(0.05f)
+            val paint = if (m.isGoldFiveStar) meteorGoldPaint else meteorCyanPaint
+            val outerHalf = (if (m.isGoldFiveStar) 3.1f else 2.1f) * density
+            val innerHalf = (if (m.isGoldFiveStar) 1.1f else 0.78f) * density
+
+            // Double-layered comet tail drawn via Canvas transform (zero Shader.setLocalMatrix churn!)
+            canvas.withSave {
+                translate(tx, ty)
+                rotate(deg)
+                scale(sx, 1f)
+                paint.alpha = (env * 82f).roundToInt().coerceIn(0, 255)
+                drawRect(0f, -outerHalf, UNIT_SHADER_R, outerHalf, paint)
+                paint.alpha = (env * 245f).roundToInt().coerceIn(0, 255)
+                drawRect(0f, -innerHalf, UNIT_SHADER_R, innerHalf, paint)
+            }
+
+            // 4-point diamond star head glint + 2 trailing embers
+            val headAlpha = (env * 255f).roundToInt().coerceIn(0, 255)
+            sigilPaint.color = if (m.isGoldFiveStar) {
+                Color.argb(headAlpha, 254, 249, 195)
+            } else {
+                Color.argb(headAlpha, 232, 246, 255)
+            }
+            drawFourPointStar(canvas, m.x, m.y, (if (m.isGoldFiveStar) 6.4f else 4.2f) * density * env)
+            val emberAlpha = (env * 165f).roundToInt().coerceIn(0, 255)
+            sparkPaint.color = if (m.isGoldFiveStar) {
+                Color.argb(emberAlpha, 253, 224, 71)
+            } else {
+                Color.argb(emberAlpha, 186, 230, 253)
+            }
+            canvas.drawCircle(m.x - dx * len * 0.28f + dy * 4f * density, m.y - dy * len * 0.28f - dx * 4f * density, 1.5f * density * env, sparkPaint)
+            canvas.drawCircle(m.x - dx * len * 0.52f - dy * 3.5f * density, m.y - dy * len * 0.52f + dx * 3.5f * density, 1.2f * density * env, sparkPaint)
+        }
+    }
+
+    private fun drawAmbientBokehAndDust(canvas: Canvas, w: Float, h: Float, t: Float) {
+        val camPxX = physics.cameraX * density
+        val camPxY = physics.cameraY * density
+        for (i in ambientMotes.indices) {
+            val m = ambientMotes[i]
+            var sx = m.nx * w + m.driftX * t - camPxX * m.depth
+            var sy = m.ny * h + m.driftY * t - camPxY * m.depth
+            sx = ((sx % w) + w) % w
+            sy = ((sy % h) + h) % h
+            val pulse = 0.42f + 0.58f * (0.5f + 0.5f * sin(t * (1.5f + m.depth * 2.4f) + m.phase))
+            if (m.isDiamond) {
+                val a = (pulse * 185f).roundToInt().coerceIn(25, 220)
+                sigilPaint.color = Color.argb(a, Color.red(m.color), Color.green(m.color), Color.blue(m.color))
+                drawFourPointStar(canvas, sx, sy, m.radiusPx * (0.72f + 0.28f * pulse))
+            } else {
+                val halo = when (i % 3) {
+                    0 -> bokehGoldHalo
+                    1 -> bokehCyanHalo
+                    else -> bokehRoseHalo
+                }
+                drawScaledUnitGradient(canvas, halo, sx, sy, m.radiusPx, (pulse * 78f).roundToInt())
+            }
+        }
+    }
+
+    private fun spawnTouchRipple(screenX: Float, screenY: Float, color: Int) {
+        val r = touchRipples[nextRippleIdx]
+        nextRippleIdx = (nextRippleIdx + 1) % touchRipples.size
+        r.x = screenX
+        r.y = screenY
+        r.age = 0f
+        r.maxLife = 0.58f
+        r.color = color
+
+        // Burst 8 crisp micro stardust sparks from fingertip
+        for (k in 0 until 8) {
+            val sp = fxSparks[nextFxSparkIdx]
+            nextFxSparkIdx = (nextFxSparkIdx + 1) % fxSparks.size
+            val ang = k * (2f * PI.toFloat() / 8f) + (meteorSeed++ % 7) * 0.11f
+            val speed = (58f + ((k * 29) % 70)) * density
+            sp.x = screenX
+            sp.y = screenY
+            sp.vx = cos(ang) * speed
+            sp.vy = sin(ang) * speed
+            sp.age = 0f
+            sp.maxLife = 0.42f + (k % 3) * 0.08f
+            sp.sizePx = (2.4f + (k % 3) * 0.9f) * density
+            sp.color = if (k % 2 == 0) color else 0xFFFFFBEB.toInt()
+        }
+    }
+
+    private fun stepTouchRipplesAndSparks(dtSec: Float) {
+        for (i in touchRipples.indices) {
+            val r = touchRipples[i]
+            if (r.age < r.maxLife) {
+                r.age += dtSec
+            }
+        }
+        val drag = (1f - min(1f, dtSec * 3.8f)).coerceAtLeast(0.55f)
+        var anySparkActive = false
+        for (i in fxSparks.indices) {
+            val sp = fxSparks[i]
+            if (sp.age < sp.maxLife) {
+                sp.age += dtSec
+                sp.vx *= drag
+                sp.vy = sp.vy * drag - 12f * density * dtSec
+                sp.x += sp.vx * dtSec
+                sp.y += sp.vy * dtSec
+                if (sp.age < sp.maxLife) anySparkActive = true
+            }
+        }
+        hasActiveFxSparks = anySparkActive
+        // Shed sparkling 5-star dust particles along dragged star's wake
+        val dragged = physics.draggedTag?.let { physics.findBody(it) }
+        if (dragged != null && width > 0 && height > 0) {
+            dragSparkAccum += dtSec
+            if (dragSparkAccum >= 0.022f) {
+                dragSparkAccum = 0f
+                val sx = worldToScreenX(dragged.x, width * 0.5f)
+                val sy = worldToScreenY(dragged.y, height * 0.48f)
+                val sp = fxSparks[nextFxSparkIdx]
+                nextFxSparkIdx = (nextFxSparkIdx + 1) % fxSparks.size
+                val ang = (meteorSeed++ * 2.39996f)
+                val speed = (28f + (meteorSeed % 42)) * density
+                sp.x = sx + cos(ang) * 10f * density
+                sp.y = sy + sin(ang) * 10f * density
+                sp.vx = cos(ang) * speed
+                sp.vy = sin(ang) * speed
+                sp.age = 0f
+                sp.maxLife = 0.48f
+                sp.sizePx = (2.8f + (meteorSeed % 3) * 0.8f) * density
+                sp.color = if (smoothedFusionIntensity > 0.25f) 0xFFFEF08A.toInt() else 0xFF7DD3FC.toInt()
+            }
+        }
+    }
+
+    private fun drawTouchRipplesAndFxSparks(canvas: Canvas) {
+        for (i in touchRipples.indices) {
+            val r = touchRipples[i]
+            if (r.age >= r.maxLife) continue
+            val p = (r.age / r.maxLife).coerceIn(0f, 1f)
+            val eased = 1f - (1f - p) * (1f - p) * (1f - p)
+            val rad = (10f + 62f * eased) * density
+            val alpha = ((1f - p) * (1f - p) * 205f).roundToInt().coerceIn(0, 255)
+            touchRipplePaint.strokeWidth = (2.2f * (1f - p * 0.65f)) * density
+            touchRipplePaint.color = Color.argb(alpha, Color.red(r.color), Color.green(r.color), Color.blue(r.color))
+            canvas.drawCircle(r.x, r.y, rad, touchRipplePaint)
+        }
+        for (i in fxSparks.indices) {
+            val sp = fxSparks[i]
+            if (sp.age >= sp.maxLife) continue
+            val frac = (1f - sp.age / sp.maxLife).coerceIn(0f, 1f)
+            sigilPaint.color = Color.argb(
+                (frac * 235f).roundToInt().coerceIn(0, 255),
+                Color.red(sp.color),
+                Color.green(sp.color),
+                Color.blue(sp.color),
+            )
+            drawFourPointStar(canvas, sp.x, sp.y, sp.sizePx * frac)
+        }
+    }
+
+    private fun drawCoreCorona(canvas: Canvas, cx: Float, cy: Float, radius: Float, t: Float) {
+        if (radius <= 8f) return
+        val s = radius / UNIT_SHADER_R
+        coreCoronaPaint.alpha = (105 + (smoothedFusionIntensity * 110f).roundToInt()).coerceIn(0, 230)
+        canvas.withSave {
+            translate(cx, cy)
+            rotate((t * 8f) % 360f)
+            scale(s, s)
+            drawPath(coreCoronaPath, coreCoronaPaint)
+        }
+    }
+
+    private fun updateDragTrail(dtSec: Float) {
+        val dragged = physics.draggedTag?.let { physics.findBody(it) }
+        if (dragged == null) {
+            if (dragTrailCount > 0) {
+                dragTrailSampleAccum += dtSec
+                if (dragTrailSampleAccum >= 0.018f) {
+                    dragTrailSampleAccum = 0f
+                    dragTrailCount = max(0, dragTrailCount - 2)
+                }
+            }
+            return
+        }
+        dragTrailSampleAccum += dtSec
+        if (dragTrailSampleAccum >= 0.012f || dragTrailCount == 0) {
+            dragTrailSampleAccum = 0f
+            dragTrailX[dragTrailHead] = dragged.x
+            dragTrailY[dragTrailHead] = dragged.y
+            dragTrailHead = (dragTrailHead + 1) % DRAG_TRAIL_CAP
+            if (dragTrailCount < DRAG_TRAIL_CAP) dragTrailCount++
+        }
+    }
+
+    private fun drawDragTrail(canvas: Canvas, cx: Float, cy: Float, zoom: Float) {
+        val count = dragTrailCount
+        if (count < 2) return
+        val startIdx = (dragTrailHead - count + DRAG_TRAIL_CAP) % DRAG_TRAIL_CAP
+        val trailColor = ColorUtils.blendARGB(0xFF38BDF8.toInt(), 0xFFFDE047.toInt(), smoothedFusionIntensity)
+        val maxW = context.dpF(10f) * zoom.coerceIn(0.7f, 1.3f)
+        for (i in 1 until count) {
+            val idx0 = (startIdx + i - 1) % DRAG_TRAIL_CAP
+            val idx1 = (startIdx + i) % DRAG_TRAIL_CAP
+            val frac = i.toFloat() / count.toFloat()
+            val x0 = worldToScreenX(dragTrailX[idx0], cx)
+            val y0 = worldToScreenY(dragTrailY[idx0], cy)
+            val x1 = worldToScreenX(dragTrailX[idx1], cx)
+            val y1 = worldToScreenY(dragTrailY[idx1], cy)
+            trailPaint.strokeWidth = maxW * frac * frac
+            trailPaint.color = Color.argb(
+                (frac * frac * 175f).roundToInt().coerceIn(0, 220),
+                Color.red(trailColor),
+                Color.green(trailColor),
+                Color.blue(trailColor),
+            )
+            canvas.drawLine(x0, y0, x1, y1, trailPaint)
+        }
+    }
+
+    private fun drawWarpStreaks(canvas: Canvas, cx: Float, cy: Float, t: Float) {
+        val p = warpSurgeIntensity.coerceIn(0f, 1f)
+        val maxR = hypot(width.toFloat(), height.toFloat()) * 0.58f
+        val baseAlpha = (p * p * 185f).roundToInt().coerceIn(0, 220)
+        for (k in 0 until 24) {
+            val a = k * (2f * PI.toFloat() / 24f) + sin(k * 3.1f) * 0.08f
+            val rInner = maxR * (0.14f + (1f - p) * 0.34f + ((k * 17) % 10) * 0.02f)
+            val rOuter = rInner + maxR * (0.16f + p * 0.24f)
+            val cosA = cos(a)
+            val sinA = sin(a)
+            val color = if (k % 3 == 0) 0xFFFEF08A.toInt() else 0xFF7DD3FC.toInt()
+            warpStreakPaint.strokeWidth = context.dpF(if (k % 3 == 0) 1.7f else 1.15f)
+            warpStreakPaint.color = Color.argb(
+                (baseAlpha * (0.55f + 0.45f * sin(t * 9f + k))).roundToInt().coerceIn(0, 255),
+                Color.red(color),
+                Color.green(color),
+                Color.blue(color),
+            )
+            canvas.drawLine(cx + cosA * rInner, cy + sinA * rInner, cx + cosA * rOuter, cy + sinA * rOuter, warpStreakPaint)
+        }
+    }
+
+    private fun drawAnamorphicCrossFlare(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        halfW: Float,
+        halfH: Float,
+        alpha: Int,
+    ) {
+        if (halfW <= 2f || alpha <= 2) return
+        val beamThickness = 2.6f * density
+        val sx = (halfW / UNIT_SHADER_R).coerceAtLeast(0.05f)
+        flarePaint.alpha = alpha
+        workRect.set(-UNIT_SHADER_R, -beamThickness, UNIT_SHADER_R, beamThickness)
+        canvas.withSave {
+            translate(cx, cy)
+            scale(sx, 1f)
+            drawOval(workRect, flarePaint)
+        }
+
+        // Shorter vertical starlight diffraction beam (reuses immutable flarePaint shader!)
+        val sy = (halfH / UNIT_SHADER_R).coerceAtLeast(0.05f)
+        flarePaint.alpha = (alpha * 0.70f).roundToInt()
+        workRect.set(-UNIT_SHADER_R, -beamThickness * 0.78f, UNIT_SHADER_R, beamThickness * 0.78f)
+        canvas.withSave {
+            translate(cx, cy)
+            rotate(90f)
+            scale(sy, 1f)
+            drawOval(workRect, flarePaint)
+        }
+        flarePaint.alpha = 255
+    }
+
+    private fun drawFocusedReticle(canvas: Canvas, cx: Float, cy: Float, radius: Float, t: Float) {
+        val pulse = 1f + 0.05f * sin(t * 4.2f)
+        val r = radius * pulse
+        val rot = (t * 28f) % 360f
+        arcRect.set(cx - r, cy - r, cx + r, cy + r)
+        reticlePaint.strokeWidth = 1.65f * density
+        reticlePaint.color = 0xE67DD3FC.toInt()
+        for (k in 0 until 4) {
+            canvas.drawArc(arcRect, rot + k * 90f - 18f, 36f, false, reticlePaint)
+        }
+        sigilPaint.color = 0xFFFDE68A.toInt()
+        val pipR = 3.2f * density
+        for (k in 0 until 4) {
+            val rad = (rot + k * 90f + 45f) * (PI.toFloat() / 180f)
+            drawFourPointStar(canvas, cx + cos(rad) * (r + 2.5f * density), cy + sin(rad) * (r + 2.5f * density), pipR)
+        }
+    }
+
     private fun drawFourPointStar(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        val inner = r * 0.30f
-        workPath.reset()
-        workPath.moveTo(cx, cy - r)
-        workPath.lineTo(cx + inner, cy - inner)
-        workPath.lineTo(cx + r, cy)
-        workPath.lineTo(cx + inner, cy + inner)
-        workPath.lineTo(cx, cy + r)
-        workPath.lineTo(cx - inner, cy + inner)
-        workPath.lineTo(cx - r, cy)
-        workPath.lineTo(cx - inner, cy - inner)
-        workPath.close()
-        canvas.drawPath(workPath, sigilPaint)
+        if (r <= 0.4f) return
+        val s = r / UNIT_STAR_R
+        canvas.withSave {
+            translate(cx, cy)
+            scale(s, s)
+            drawPath(unitStarPath, sigilPaint)
+        }
     }
 
     private fun rebuildLabelCache(graph: ConstellationGraph) {
@@ -1333,7 +2018,11 @@ class ConstellationCanvasView @JvmOverloads constructor(
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
                     if (resource.isRecycled) return
                     val accent = extractVividAccent(resource)
-                    val shader = BitmapShader(resource, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    val shader = BitmapShader(resource, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                        // Set centering transform ONCE on load — never mutated again during onDraw!
+                        bitmapInitMatrix.setTranslate(-resource.width * 0.5f, -resource.height * 0.5f)
+                        setLocalMatrix(bitmapInitMatrix)
+                    }
                     val halo = createUnitHalo(accent)
                     if (assetByUrl.size >= MAX_CACHED_ASSETS) {
                         val oldestUrl = assetByUrl.keys.firstOrNull()
@@ -1382,7 +2071,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
     private fun createUnitHalo(@ColorInt color: Int): RadialGradient = RadialGradient(
         0f,
         0f,
-        1f,
+        UNIT_SHADER_R,
         intArrayOf(
             Color.argb(255, Color.red(color), Color.green(color), Color.blue(color)),
             Color.TRANSPARENT,
@@ -1433,7 +2122,9 @@ class ConstellationCanvasView @JvmOverloads constructor(
 
     companion object {
         private const val MAX_CACHED_ASSETS = 48
-        private const val IDLE_FRAME_DELAY_MS = 33L
+        private const val DRAG_TRAIL_CAP = 16
+        private const val UNIT_SHADER_R = 64f
+        private const val UNIT_STAR_R = 10f
         private const val SUB_LABEL_FOG = "✦ 未探索"
         private const val SUB_LABEL_SOUL = "★ 灵魂星域"
         private val RING_RADII = floatArrayOf(
