@@ -1955,8 +1955,13 @@ class NetworkTestViewModel @Inject constructor() : ViewModel() {
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
-        if (directConnect && ImageHostManager.isCloudflareEdgeMode()) {
-            addImageCronet(builder)
+        if (ImageHostManager.isCloudflareEdgeMode()) {
+            if (directConnect) {
+                builder.dns(CfPreferredDns.cloudflareImageEdgeDns())
+                addImageCronet(builder)
+            } else {
+                builder.dns(CfPreferredDns.cloudflareImageEdgeDns(Dns.SYSTEM))
+            }
         } else if ((directConnect || dohEnabled) && !ImageHostManager.requiresStandardClient()) {
             if (directConnect) {
                 try {

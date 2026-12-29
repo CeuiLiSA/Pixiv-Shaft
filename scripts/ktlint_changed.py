@@ -22,6 +22,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 from pathlib import Path
@@ -329,7 +330,7 @@ def download_ktlint_jar(
             tmp_path.replace(dest)
             print(f"ktlint: downloaded {version} from {url}")
             return dest
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        except (http.client.HTTPException, urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             tmp_path.unlink(missing_ok=True)
             errors.append(f"  - {url}: {exc}")
 

@@ -220,6 +220,7 @@ internal class CronetEchCoordinator(
     private var lastProactiveProbeFailedAtMs = Long.MIN_VALUE
     private var lastProactiveConfirmedAtMs = Long.MIN_VALUE
     private var lastRefreshedAtMs = Long.MIN_VALUE
+    private var lastRefreshVerifiedAtMs = Long.MIN_VALUE
 
     @Volatile
     private var lastConsumedRetrySeq = 0L
@@ -264,6 +265,7 @@ internal class CronetEchCoordinator(
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
+            lastRefreshVerifiedAtMs = Long.MIN_VALUE
         }
         if (isTryEchEnabled()) {
             nativeBridge.ensureHooksInstalled()
@@ -277,6 +279,7 @@ internal class CronetEchCoordinator(
             lastRefreshFailedAtMs = Long.MIN_VALUE
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastProactiveConfirmedAtMs = Long.MIN_VALUE
+            lastRefreshVerifiedAtMs = Long.MIN_VALUE
         }
         syncNativeConfig()
     }
@@ -304,8 +307,9 @@ internal class CronetEchCoordinator(
      */
     fun tryFuseAfterRecentRefresh(): Long? = synchronized(lock) {
         val now = clockMs()
-        if (fallbackToPlainQuic || lastRefreshedAtMs == Long.MIN_VALUE ||
-            now - lastRefreshedAtMs >= RECENT_REFRESH_WINDOW_MS
+        val lastAnchor = maxOf(lastRefreshedAtMs, lastRefreshVerifiedAtMs)
+        if (fallbackToPlainQuic || lastAnchor == Long.MIN_VALUE ||
+            now - lastAnchor >= RECENT_REFRESH_WINDOW_MS
         ) {
             return null
         }
@@ -317,6 +321,10 @@ internal class CronetEchCoordinator(
     }
 
     fun isInPlainQuicFallback(): Boolean = synchronized(lock) { fallbackToPlainQuic }
+
+    fun currentFallbackGeneration(): Long? = synchronized(lock) {
+        if (fallbackToPlainQuic && fallbackGeneration > 0L) fallbackGeneration else null
+    }
 
     /** 最近一次 ECH 配置刷新是否仍在短窗口内（不代表刷新后的新配置被拒）。 */
     fun wasRecentlyRefreshed(): Boolean = synchronized(lock) {
@@ -427,6 +435,7 @@ internal class CronetEchCoordinator(
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = Long.MIN_VALUE
+            lastRefreshVerifiedAtMs = Long.MIN_VALUE
             changed
         }
         syncNativeConfig()
@@ -928,7 +937,9 @@ internal class CronetEchCoordinator(
         // 避免在 TCP 443 被中间人 RST 的网络下多发一次无谓的 TCP 探测。
         val pending = synchronized(lock) { consumePendingRetryConfigLocked() }
         if (pending != PendingRetryAdoption.NONE) {
-            return configRefreshResult(pending == PendingRetryAdoption.UPDATED, rotateUnchanged = true)
+            val changed = pending == PendingRetryAdoption.UPDATED
+            if (!changed) markRefreshVerifiedWithoutConfigChange()
+            return configRefreshResult(changed, rotateUnchanged = true)
         }
 
         nativeBridge.configure(
@@ -979,6 +990,7 @@ internal class CronetEchCoordinator(
             }.getOrNull()
             if (dnsBytes != null && DnsWireCodec.isValidEchConfigList(dnsBytes)) {
                 val changed = acceptNewConfig(dnsBytes, CronetEchConfigStore.SOURCE_SYSTEM_DNS)
+                if (!changed) markRefreshVerifiedWithoutConfigChange()
                 Timber.tag(TAG).i(
                     "ECH config obtained via system DNS HTTPS(65) fallback (%d bytes, changed=%s)",
                     dnsBytes.size,
@@ -1055,6 +1067,7 @@ internal class CronetEchCoordinator(
                             val retryBytes = captured.bytes
                             val retrySource = captured.source
                             val changed = acceptNewConfig(retryBytes, retrySource)
+                            if (!changed) markRefreshVerifiedWithoutConfigChange()
                             winnerFound.set(true)
                             winnerRef.set(configRefreshResult(changed))
                             Timber.tag(TAG).i(
@@ -1086,6 +1099,7 @@ internal class CronetEchCoordinator(
                                     fallbackToPlainQuic = false
                                     lastProactiveProbeFailedAtMs = Long.MIN_VALUE
                                     lastProactiveConfirmedAtMs = clockMs()
+                                    lastRefreshVerifiedAtMs = clockMs()
                                 }
                                 syncNativeConfig()
                                 synchronized(lock) {
@@ -1175,6 +1189,7 @@ internal class CronetEchCoordinator(
             lastProactiveProbeFailedAtMs = Long.MIN_VALUE
             lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = clockMs()
+            lastRefreshVerifiedAtMs = Long.MIN_VALUE
             true
         }
         if (!updated) return false
@@ -1186,6 +1201,21 @@ internal class CronetEchCoordinator(
             }.getOrDefault(0L)
         }
         return true
+    }
+
+    /**
+     * 显式刷新确认当前配置字节已是最新的（无需重写持久化，也不影响 [wasRecentlyRefreshed]），
+     * 但仍记录验证时间锚点与当前 QUIC 拒绝计数基线，确保后续若 QUIC ECH 仍继续被拒能触发熔断回退。
+     */
+    private fun markRefreshVerifiedWithoutConfigChange() {
+        val rejected = runCatching {
+            nativeBridge.getObservationSnapshot().quicRejectedCount
+        }.getOrDefault(0L)
+        synchronized(lock) {
+            if (fallbackToPlainQuic) return
+            lastRefreshVerifiedAtMs = clockMs()
+            quicRejectedBaselineAfterRefresh = rejected
+        }
     }
 
     private fun awaitRefreshFuture(

@@ -935,10 +935,9 @@ internal class CronetEdgeRouter(
         val coordinator = echCoordinator ?: return FailoverOutcome(false, activeEdgeIp)
         adoptPendingRetryOutcome(coordinator, failedIp)?.let { return it }
         val fallbackGeneration = coordinator.tryFuseAfterRecentRefresh()
+            ?: coordinator.currentFallbackGeneration()
         if (fallbackGeneration != null) {
             rotateActiveEngineAfterEchUpdate(failedIp, fallbackGeneration = fallbackGeneration)
-        }
-        if (fallbackGeneration != null || coordinator.isInPlainQuicFallback()) {
             return FailoverOutcome(
                 shouldRetryIdempotent = true,
                 activeIp = activeEdgeIp,
@@ -956,11 +955,13 @@ internal class CronetEdgeRouter(
             )
         }
         val refresh = coordinator.refreshEchConfig(failedIp, force = true, cancelCheck = cancelCheck)
-        if (refresh.needEngineRotate) {
+        val refreshFallbackGeneration = refresh.fallbackGeneration
+            ?: if (refresh.fallbackPlainQuic) coordinator.currentFallbackGeneration() else null
+        if (refresh.needEngineRotate || refreshFallbackGeneration != null) {
             rotateActiveEngineAfterEchUpdate(
                 failedIp,
                 force = refresh.configUpdated,
-                fallbackGeneration = refresh.fallbackGeneration,
+                fallbackGeneration = refreshFallbackGeneration,
             )
         }
         return FailoverOutcome(
@@ -980,7 +981,6 @@ internal class CronetEdgeRouter(
             if (fallbackGeneration <= lastFallbackRotationGeneration || activeEdgeIp != failedIp) {
                 return@synchronized activeEngine != null
             }
-            lastFallbackRotationGeneration = fallbackGeneration
         } else {
             val now = clockMs()
             if (!force &&
@@ -993,7 +993,12 @@ internal class CronetEdgeRouter(
         imageEngines.values.forEach { it.retire() }
         imageEngines.clear()
         val recreated = activeEdgeIp == failedIp && recreateActiveEngineLocked()
-        if (recreated) lastEchEngineRotateAtMs = clockMs()
+        if (recreated) {
+            if (fallbackGeneration != null) {
+                lastFallbackRotationGeneration = fallbackGeneration
+            }
+            lastEchEngineRotateAtMs = clockMs()
+        }
         recreated
     }
 
@@ -1049,9 +1054,11 @@ internal class CronetEdgeRouter(
             var echFallbackGeneration: Long? = null
             if (best == null && echCoordinator != null && echCoordinator.isQuicEchActive() && !cancelCheck()) {
                 val echRefresh = echCoordinator.refreshEchConfig(failedIp, force = false, cancelCheck = cancelCheck)
-                if (echRefresh.needEngineRotate) {
+                val refreshFallbackGen = echRefresh.fallbackGeneration
+                    ?: if (echRefresh.fallbackPlainQuic) echCoordinator.currentFallbackGeneration() else null
+                if (echRefresh.needEngineRotate || refreshFallbackGen != null) {
                     echEngineRotateNeeded = true
-                    echFallbackGeneration = echRefresh.fallbackGeneration
+                    echFallbackGeneration = refreshFallbackGen
                 }
                 if ((echRefresh.configUpdated || echRefresh.fallbackPlainQuic) && !cancelCheck()) {
                     allAttempts.addAll(runParallelProbe(initialCandidates.filterNot { it in restrictedEdgeIps }, cancelCheck))

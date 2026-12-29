@@ -98,6 +98,26 @@ class NetworkTestScopeAndPixshaftTest {
     }
 
     @Test
+    fun testNonDirectCloudflareImageDownloadUsesDownloadDnsOrder() {
+        val host = "i.pximg.net"
+        val oldMode = ImageHostManager.getMode()
+        Shaft.sSettings.isDirectConnect = false
+
+        try {
+            ImageHostManager.setMode(ImageHostManager.Mode.PIXIV_CF)
+            val client = ReflectionHelpers.callInstanceMethod<OkHttpClient>(
+                vm,
+                "buildImageDownloadClient",
+            )
+            val expected = CfPreferredDns.cloudflareImageAddresses(host)
+            assertTrue(expected.size > 1)
+            assertEquals(expected, client.dns.lookup(host))
+        } finally {
+            ImageHostManager.setMode(oldMode)
+        }
+    }
+
+    @Test
     fun testModuleSelection_defaultsToAllAndUpdatesWithoutPersistence() {
         // 默认包含全部 4 个模块
         val defaults = vm.selectedModules.value

@@ -5,6 +5,7 @@ Run with: python3 -m unittest discover -s scripts -p 'test_ktlint_changed.py'
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import subprocess
@@ -272,6 +273,38 @@ class KtlintStandaloneRunnerTest(unittest.TestCase):
                     dest=dest,
                     urls=["https://slow.example/ktlint.jar", "https://ok.example/ktlint.jar"],
                     timeout=1,
+                )
+
+            self.assertEqual(2, urlopen.call_count)
+            self.assertTrue(zipfile.is_zipfile(dest))
+            self.assertFalse(dest.with_suffix(".jar.part").exists())
+
+    def test_download_ktlint_jar_falls_back_on_http_incomplete_read(self):
+        jar = io.BytesIO()
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+        jar.seek(0)
+
+        class TruncatedChunkedResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read1(self, size=-1):
+                raise http.client.IncompleteRead(b"partial")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "ktlint.jar"
+            with mock.patch(
+                "ktlint_changed.urllib.request.urlopen",
+                side_effect=[TruncatedChunkedResponse(), jar],
+            ) as urlopen:
+                checker.download_ktlint_jar(
+                    version="1.8.0",
+                    dest=dest,
+                    urls=["https://truncated.example/ktlint.jar", "https://ok.example/ktlint.jar"],
                 )
 
             self.assertEqual(2, urlopen.call_count)
