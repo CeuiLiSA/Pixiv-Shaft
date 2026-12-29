@@ -259,23 +259,20 @@ internal class WitLiquidGlassLoupeShader {
                 float isDark = optics.w;
 
                 // Soft 3D floating ambient drop shadow right outside the elevated crystal droplet.
-                float2 sc = c - float2(0.0, 1.5 * dp);
-                float2 sq = abs(sc) - halfSize + rad;
-                float shadowDist = length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0) - rad;
-                float shadowFade = 1.0 - smoothstep(0.0, 8.5 * dp, max(shadowDist, 0.0));
-                float shadowAlpha = exp(-max(shadowDist, 0.0) / (3.0 * dp))
-                    * shadowFade * mix(0.13, 0.24, isDark) * glass;
-
-                if (coverage <= 0.0) {
-                    return shadowAlpha > 0.001 ? half4(0.0, 0.0, 0.0, half(shadowAlpha)) : half4(0.0);
+                // Fully opaque interior pixels (coverage == 1.0) multiply shadowAlpha by (1 - coverage) == 0,
+                // so skip the second SDF + exp() evaluation inside the droplet interior.
+                float shadowAlpha = 0.0;
+                if (coverage < 1.0) {
+                    float2 sc = c - float2(0.0, 1.5 * dp);
+                    float2 sq = abs(sc) - halfSize + rad;
+                    float shadowDist = length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0) - rad;
+                    float shadowFade = 1.0 - smoothstep(0.0, 8.5 * dp, max(shadowDist, 0.0));
+                    shadowAlpha = exp(-max(shadowDist, 0.0) / (3.0 * dp))
+                        * shadowFade * mix(0.13, 0.24, isDark) * glass;
+                    if (coverage <= 0.0) {
+                        return shadowAlpha > 0.001 ? half4(0.0, 0.0, 0.0, half(shadowAlpha)) : half4(0.0);
+                    }
                 }
-
-                float velStretch = max(optics.x, 0.0);
-
-                // Analytic outward unit normal of the stadium capsule.
-                float2 axis = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
-                float2 normal = (cornerLen > 0.001 ? corner / cornerLen : axis) * sign(c);
-                normal /= max(length(normal), 0.001);
 
                 // iOS 26 C1 convex-dome meniscus inward-recess refraction:
                 // - Samples outward (+normal * amp * bump) so the 1.0x outer glass bar visibly
@@ -285,45 +282,59 @@ internal class WitLiquidGlassLoupeShader {
                 //   then decays cleanly to 0 at bevelEndDp for a distortion-free central core.
                 float depth = max(-dist / dp, 0.0);
                 float shortSideDp = rad * 2.0 / dp;
-                float barHDp = max(barRect.w - barRect.y, 1.0) / dp;
-                float nx2 = normal.x * normal.x;
-                float peakDp = clamp(shortSideDp * 0.090, 5.6, 6.8);
                 float bevelEndDp = clamp(shortSideDp * 0.28, 17.5, 22.0);
-                float riseU = clamp((depth + 0.50) / (peakDp + 0.50), 0.0, 1.0);
-                float rise = pow(max(sin(riseU * 1.5707963), 0.0001), 0.72);
-                float bump = rise * (1.0 - smoothstep(peakDp + 1.2, bevelEndDp, depth));
-
-                float ampDp = (barHDp * 0.044 + 0.32 * velStretch) * glass;
-                float2 bend = normal * (ampDp * dp * bump);
-                float2 samplePos = coord + bend;
-
-                // Continuous 5-band Cauchy spectral dispersion along the 4 curved bar-entry corner
-                // slopes & semicircular meniscus shoulders (clean & crisp on flat straight center).
-                float shoulderMask = smoothstep(0.14, 0.48, abs(normal.x * normal.y) * 2.2);
-                float cornerSpread = clamp(nx2 / 0.22, 0.0, 1.0);
-                float rimPrism = (1.0 - smoothstep(0.0, 4.6, depth)) * 0.42 * shoulderMask;
-                float dispFactor = max(bump, rimPrism);
-                float spread = (0.36 + 0.07 * velStretch) * cornerSpread * dispFactor * glass;
-                float2 prismVec = normal * (ampDp * dp * dispFactor * spread);
-                float prismLen = length(prismVec);
+                float2 normal = float2(0.0);
+                float shoulderMask = 0.0;
+                float2 samplePos = coord;
                 float3 scene;
-                if (prismLen > 0.90 * dp) {
-                    float3 cR = sampleScene(samplePos - prismVec, isDark);
-                    float3 cY = sampleScene(samplePos - prismVec * 0.5, isDark);
-                    float3 cG = sampleScene(samplePos, isDark);
-                    float3 cC = sampleScene(samplePos + prismVec * 0.5, isDark);
-                    float3 cB = sampleScene(samplePos + prismVec, isDark);
-                    scene = float3(
-                        0.5 * (cR.r + cY.r),
-                        0.25 * cY.g + 0.5 * cG.g + 0.25 * cC.g,
-                        0.5 * (cC.b + cB.b)
-                    );
-                } else if (prismLen > 0.20) {
-                    scene = sampleScene(samplePos, isDark);
-                    scene.r = sampleScene(samplePos - prismVec, isDark).r;
-                    scene.b = sampleScene(samplePos + prismVec, isDark).b;
+                if (depth < bevelEndDp) {
+                    float velStretch = max(optics.x, 0.0);
+
+                    // Analytic outward unit normal of the stadium capsule.
+                    float2 axis = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                    normal = (cornerLen > 0.001 ? corner / cornerLen : axis) * sign(c);
+                    normal /= max(length(normal), 0.001);
+
+                    float barHDp = max(barRect.w - barRect.y, 1.0) / dp;
+                    float nx2 = normal.x * normal.x;
+                    float peakDp = clamp(shortSideDp * 0.090, 5.6, 6.8);
+                    float riseU = clamp((depth + 0.50) / (peakDp + 0.50), 0.0, 1.0);
+                    float rise = pow(max(sin(riseU * 1.5707963), 0.0001), 0.72);
+                    float bump = rise * (1.0 - smoothstep(peakDp + 1.2, bevelEndDp, depth));
+
+                    float ampDp = (barHDp * 0.044 + 0.32 * velStretch) * glass;
+                    float2 bend = normal * (ampDp * dp * bump);
+                    samplePos = coord + bend;
+
+                    // Continuous 5-band Cauchy spectral dispersion along the 4 curved bar-entry corner
+                    // slopes & semicircular meniscus shoulders (clean & crisp on flat straight center).
+                    shoulderMask = smoothstep(0.14, 0.48, abs(normal.x * normal.y) * 2.2);
+                    float cornerSpread = clamp(nx2 / 0.22, 0.0, 1.0);
+                    float rimPrism = (1.0 - smoothstep(0.0, 4.6, depth)) * 0.42 * shoulderMask;
+                    float dispFactor = max(bump, rimPrism);
+                    float spread = (0.36 + 0.07 * velStretch) * cornerSpread * dispFactor * glass;
+                    float2 prismVec = normal * (ampDp * dp * dispFactor * spread);
+                    float prismLen = length(prismVec);
+                    if (prismLen > 0.90 * dp) {
+                        float3 cR = sampleScene(samplePos - prismVec, isDark);
+                        float3 cY = sampleScene(samplePos - prismVec * 0.5, isDark);
+                        float3 cG = sampleScene(samplePos, isDark);
+                        float3 cC = sampleScene(samplePos + prismVec * 0.5, isDark);
+                        float3 cB = sampleScene(samplePos + prismVec, isDark);
+                        scene = float3(
+                            0.5 * (cR.r + cY.r),
+                            0.25 * cY.g + 0.5 * cG.g + 0.25 * cC.g,
+                            0.5 * (cC.b + cB.b)
+                        );
+                    } else if (prismLen > 0.20) {
+                        scene = sampleScene(samplePos, isDark);
+                        scene.r = sampleScene(samplePos - prismVec, isDark).r;
+                        scene.b = sampleScene(samplePos + prismVec, isDark).b;
+                    } else {
+                        scene = sampleScene(samplePos, isDark);
+                    }
                 } else {
-                    scene = sampleScene(samplePos, isDark);
+                    scene = sampleScene(coord, isDark);
                 }
 
                 // Locate the exact refracted outer-bar silhouette (╰____╯ / ╭────╮) inside the droplet.

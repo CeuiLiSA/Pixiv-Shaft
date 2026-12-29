@@ -207,30 +207,16 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
                 // Deform the surface before calculating normals, so the lens and its highlights
                 // move with the shape. The foreground View and the hit box do not move.
                 float distance;
-                float2 normal;
+                float2 q = float2(0.0);
+                float2 corner = float2(0.0);
+                float cornerLen = 0.0;
                 if (hasOrb) {
                     distance = evalMorphSdf(p, bounds.xy, halfSize, radius);
-                    float coverageCheck = clamp(0.5 - distance / 1.35, 0.0, 1.0);
-                    if (coverageCheck <= 0.0) return half4(0.0);
-                    float eps = max(0.75, dp * 0.35);
-                    float gx = evalMorphSdf(p + float2(eps, 0.0), bounds.xy, halfSize, radius) -
-                               evalMorphSdf(p - float2(eps, 0.0), bounds.xy, halfSize, radius);
-                    float gy = evalMorphSdf(p + float2(0.0, eps), bounds.xy, halfSize, radius) -
-                               evalMorphSdf(p - float2(0.0, eps), bounds.xy, halfSize, radius);
-                    normal = float2(gx, gy);
-                    normal /= max(length(normal), 0.001);
                 } else {
-                    float2 q = abs(centered) - halfSize + radius;
-                    float2 corner = max(q, 0.0);
-                    float cornerLen = length(corner);
+                    q = abs(centered) - halfSize + radius;
+                    corner = max(q, 0.0);
+                    cornerLen = length(corner);
                     distance = cornerLen + min(max(q.x, q.y), 0.0) - radius;
-                    if (0.5 - distance / 1.35 <= 0.0) return half4(0.0);
-                    // C1-smooth interior axis transition avoids 45-degree bevel creases on small corner radii.
-                    float axisBlend = max(dp * 3.0, min(halfSize.x, halfSize.y) * 0.12);
-                    float wx = smoothstep(-axisBlend, axisBlend, q.x - q.y);
-                    float2 axis = normalize(float2(wx, 1.0 - wx));
-                    normal = (cornerLen > 0.001 ? corner / cornerLen : axis) * sign(centered);
-                    normal /= max(length(normal), 0.001);
                 }
                 float coverage = clamp(0.5 - distance / 1.35, 0.0, 1.0);
                 if (coverage <= 0.0) return half4(0.0);
@@ -247,50 +233,84 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
                 float bevel = isLarge > 0.5
                     ? clamp(shortSide * 0.18, 4.0, 16.0)
                     : clamp(shortSide * bevelFrac, 4.0, 22.0);
-                float u = 1.0 - clamp(depth / max(bevel, 0.5), 0.0, 1.0);
-                float circleFrac = 1.0 - sqrt(max(0.0, 1.0 - u * u));
+                float rimCutoff = material.y > 0.5 ? 6.8 : 0.90;
+                bool inBevel = depth < bevel;
+                bool inRim = depth < rimCutoff;
 
-                float refractRatio = isLarge > 0.5 ? 1.85 : mix(2.38, 2.62, material.x);
-                float refraction = bevel * refractRatio;
-                float pressAmt = clamp(touch.z, 0.0, 1.0);
-                float response = contact * pressAmt;
-                float2 bend = -normal * dp * refraction * circleFrac
-                    * (1.0 + touch.w * (0.16 + 0.08 * contact));
-                if (!hasOrb) {
-                    // Subtle convex dome magnification on circular buttons and active press,
-                    // keeping wide horizontal pills straight across their central reading zone.
-                    float domeZoom = (0.048 * circleBias + 0.036 * max(touch.w, 0.0)) * (1.0 - isLarge);
-                    bend -= centered * domeZoom * (1.0 - circleFrac * 0.45);
-                    bend -= fromTouch * contact * touch.w * 0.028;
+                // Skip surface normal evaluation inside the flat distortion-free core where both
+                // bevel refraction and specular rim sheen are mathematically zero.
+                float2 normal = float2(0.0);
+                if (inBevel || inRim) {
+                    if (hasOrb) {
+                        float eps = max(0.75, dp * 0.35);
+                        float gx = evalMorphSdf(p + float2(eps, 0.0), bounds.xy, halfSize, radius) -
+                                   evalMorphSdf(p - float2(eps, 0.0), bounds.xy, halfSize, radius);
+                        float gy = evalMorphSdf(p + float2(0.0, eps), bounds.xy, halfSize, radius) -
+                                   evalMorphSdf(p - float2(0.0, eps), bounds.xy, halfSize, radius);
+                        normal = float2(gx, gy);
+                        normal /= max(length(normal), 0.001);
+                    } else {
+                        // C1-smooth interior axis transition avoids 45-degree bevel creases on small corner radii.
+                        float axisBlend = max(dp * 3.0, min(halfSize.x, halfSize.y) * 0.12);
+                        float wx = smoothstep(-axisBlend, axisBlend, q.x - q.y);
+                        float2 axis = normalize(float2(wx, 1.0 - wx));
+                        normal = (cornerLen > 0.001 ? corner / cornerLen : axis) * sign(centered);
+                        normal /= max(length(normal), 0.001);
+                    }
                 }
 
-                // Continuous Cauchy spectral dispersion along steep curved meniscus edges:
-                // 1-tap in the flat center, 3-tap in mild bevel, 5-tap prism spectrum in steep rim.
-                float dispStrength = mix(0.095, 0.125, material.x)
-                    * (1.0 - 0.25 * isLarge)
-                    * (1.0 + pressAmt * 0.48 + response * 0.28);
-                float spread = circleFrac * dispStrength;
-                float2 baseSample = coord + bend;
-                float2 dispVec = bend * spread;
-                float dispLen = length(dispVec);
+                float pressAmt = clamp(touch.z, 0.0, 1.0);
+                float response = contact * pressAmt;
                 float3 scene;
-                if (dispLen > 1.35 * dp) {
-                    float3 cR = sampleScene(baseSample - dispVec);
-                    float3 cY = sampleScene(baseSample - dispVec * 0.5);
-                    float3 cG = sampleScene(baseSample);
-                    float3 cC = sampleScene(baseSample + dispVec * 0.5);
-                    float3 cB = sampleScene(baseSample + dispVec);
-                    scene = float3(
-                        0.5 * (cR.r + cY.r),
-                        0.25 * cY.g + 0.5 * cG.g + 0.25 * cC.g,
-                        0.5 * (cC.b + cB.b)
-                    );
-                } else if (dispLen > 0.25) {
-                    scene = sampleScene(baseSample);
-                    scene.r = sampleScene(baseSample - dispVec).r;
-                    scene.b = sampleScene(baseSample + dispVec).b;
+                if (inBevel) {
+                    float u = 1.0 - clamp(depth / max(bevel, 0.5), 0.0, 1.0);
+                    float circleFrac = 1.0 - sqrt(max(0.0, 1.0 - u * u));
+                    float refractRatio = isLarge > 0.5 ? 1.85 : mix(2.38, 2.62, material.x);
+                    float refraction = bevel * refractRatio;
+                    float2 bend = -normal * dp * refraction * circleFrac
+                        * (1.0 + touch.w * (0.16 + 0.08 * contact));
+                    if (!hasOrb) {
+                        // Subtle convex dome magnification on circular buttons and active press,
+                        // keeping wide horizontal pills straight across their central reading zone.
+                        float domeZoom = (0.048 * circleBias + 0.036 * max(touch.w, 0.0)) * (1.0 - isLarge);
+                        bend -= centered * domeZoom * (1.0 - circleFrac * 0.45);
+                        bend -= fromTouch * contact * touch.w * 0.028;
+                    }
+
+                    // Continuous Cauchy spectral dispersion along steep curved meniscus edges:
+                    // 1-tap in the flat center, 3-tap in mild bevel, 5-tap prism spectrum in steep rim.
+                    float dispStrength = mix(0.095, 0.125, material.x)
+                        * (1.0 - 0.25 * isLarge)
+                        * (1.0 + pressAmt * 0.48 + response * 0.28);
+                    float spread = circleFrac * dispStrength;
+                    float2 baseSample = coord + bend;
+                    float2 dispVec = bend * spread;
+                    float dispLen = length(dispVec);
+                    if (dispLen > 1.35 * dp) {
+                        float3 cR = sampleScene(baseSample - dispVec);
+                        float3 cY = sampleScene(baseSample - dispVec * 0.5);
+                        float3 cG = sampleScene(baseSample);
+                        float3 cC = sampleScene(baseSample + dispVec * 0.5);
+                        float3 cB = sampleScene(baseSample + dispVec);
+                        scene = float3(
+                            0.5 * (cR.r + cY.r),
+                            0.25 * cY.g + 0.5 * cG.g + 0.25 * cC.g,
+                            0.5 * (cC.b + cB.b)
+                        );
+                    } else if (dispLen > 0.25) {
+                        scene = sampleScene(baseSample);
+                        scene.r = sampleScene(baseSample - dispVec).r;
+                        scene.b = sampleScene(baseSample + dispVec).b;
+                    } else {
+                        scene = sampleScene(baseSample);
+                    }
                 } else {
-                    scene = sampleScene(baseSample);
+                    float2 bend = float2(0.0);
+                    if (!hasOrb) {
+                        float domeZoom = (0.048 * circleBias + 0.036 * max(touch.w, 0.0)) * (1.0 - isLarge);
+                        bend = -centered * domeZoom - fromTouch * contact * touch.w * 0.028;
+                    }
+                    scene = sampleScene(coord + bend);
                 }
 
                 float luma = dot(scene, LUMA);
@@ -335,32 +355,37 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
                 // dims transmitted light without dulling reflections. On light glass, keep a
                 // razor-thin (~0.55dp) specular rim and suppress broad inner sheen both at rest
                 // and during press so buttons never develop a thick white border ring.
-                float2 rawLight = mix(float2(-0.74, -0.67), -fromTouch / pressRadius, response * 0.45);
-                float2 light = rawLight / max(length(rawLight), 0.001);
-                float facing = dot(normal, light);
-                float key = facing > 0.0 ? pow(facing, 2.8) : 0.0;
-                float bounce = facing < 0.0 ? pow(-facing, 2.8) : 0.0;
-                float lineCenter = mix(0.28, 0.42, material.y);
-                float lineWidth = mix(0.55, 0.85, material.y);
-                float rimLine = 1.0 - smoothstep(0.0, lineWidth, abs(depth - lineCenter));
-                float innerSheen = exp(-depth * 1.10) * smoothstep(0.25, 1.4, depth);
-                float sheenMask = material.y < 0.5 ? 0.0 : 1.0;
-                float pressRimBoost = 1.0 + pressAmt * (material.y < 0.5 ? 0.15 : 0.45);
-                float vertEdge = abs(normal.y);
-                float baseRim = mix(0.22, 0.14, material.y);
-                float lobeRim = mix(0.46, 0.44, material.y) * (key + bounce);
-                float gleam = (rimLine * (baseRim + 0.14 * vertEdge + 0.14 * pressAmt + lobeRim)
-                    + innerSheen * sheenMask * (0.055 + 0.055 * vertEdge + 0.08 * pressAmt + key * 0.20 + bounce * 0.12))
-                    * pressRimBoost;
-                float cornerMask = clamp(abs(normal.x * normal.y) * 2.2, 0.0, 1.0);
-                float3 prismTint = mix(
-                    float3(1.0),
-                    mix(float3(1.08, 1.01, 0.92), float3(0.90, 1.03, 1.12), step(0.0, normal.y)),
-                    cornerMask * (0.10 + pressAmt * 0.35)
-                );
-                float contactGlow = response * mix(0.045, 0.062, material.y);
-                float gleamScale = material.y > 0.5 ? mix(0.52, 0.28, material.x) : 1.0;
-                color += prismTint * (gleam * gleamScale) + contactGlow;
+                if (inRim) {
+                    float2 rawLight = mix(float2(-0.74, -0.67), -fromTouch / pressRadius, response * 0.45);
+                    float2 light = rawLight / max(length(rawLight), 0.001);
+                    float facing = dot(normal, light);
+                    float key = facing > 0.0 ? pow(facing, 2.8) : 0.0;
+                    float bounce = facing < 0.0 ? pow(-facing, 2.8) : 0.0;
+                    float lineCenter = mix(0.28, 0.42, material.y);
+                    float lineWidth = mix(0.55, 0.85, material.y);
+                    float rimLine = 1.0 - smoothstep(0.0, lineWidth, abs(depth - lineCenter));
+                    float innerSheen = material.y > 0.5
+                        ? exp(-depth * 1.10) * smoothstep(0.25, 1.4, depth)
+                        : 0.0;
+                    float pressRimBoost = 1.0 + pressAmt * (material.y < 0.5 ? 0.15 : 0.45);
+                    float vertEdge = abs(normal.y);
+                    float baseRim = mix(0.22, 0.14, material.y);
+                    float lobeRim = mix(0.46, 0.44, material.y) * (key + bounce);
+                    float gleam = (rimLine * (baseRim + 0.14 * vertEdge + 0.14 * pressAmt + lobeRim)
+                        + innerSheen * (0.055 + 0.055 * vertEdge + 0.08 * pressAmt + key * 0.20 + bounce * 0.12))
+                        * pressRimBoost;
+                    float cornerMask = clamp(abs(normal.x * normal.y) * 2.2, 0.0, 1.0);
+                    float3 prismTint = mix(
+                        float3(1.0),
+                        mix(float3(1.08, 1.01, 0.92), float3(0.90, 1.03, 1.12), step(0.0, normal.y)),
+                        cornerMask * (0.10 + pressAmt * 0.35)
+                    );
+                    float gleamScale = material.y > 0.5 ? mix(0.52, 0.28, material.x) : 1.0;
+                    color += prismTint * (gleam * gleamScale);
+                }
+                if (response > 0.0001) {
+                    color += response * mix(0.045, 0.062, material.y);
+                }
 
                 return half4(half3(clamp(color, 0.0, 1.0) * coverage), half(coverage));
             }

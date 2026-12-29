@@ -51,6 +51,84 @@ class WitLiquidGlassBudgetTest {
     }
 
     @Test
+    fun refractionInsetTrimsDeadOuterPaddingWhileStrictlyCoveringInwardRefractionAndDispersion() {
+        val density = 2.625f
+        val fullInset = WitLiquidGlassBudget.inset(density) // 79px (30dp)
+
+        // Floating bottom bar (660x161 @ 2.625x): inward bend + dispersion never leaves bounds.
+        val barInset = WitLiquidGlassBudget.refractionInset(
+            width = 660,
+            height = 161,
+            density = density,
+            largeSurface = false,
+            morphActive = false,
+            allowStretch = false,
+            clear = true,
+        )
+        assertEquals(6, barInset)
+        val oldBarPx = WitLiquidGlassBudget.patchPixels(660, 161, density, 4096, fullInset)
+        val newBarPx = WitLiquidGlassBudget.planPatch(660, 161, density, 4096, largeSurface = false, insetPx = barInset).pixels
+        assertTrue("Expected >54% FBO pixel reduction for bottom bar, got $newBarPx vs $oldBarPx", newBarPx < oldBarPx * 46L / 100L)
+
+        // Detail floating action pill (400x126 @ 2.625x): >62% reduction.
+        val fabInset = WitLiquidGlassBudget.refractionInset(
+            width = 400,
+            height = 126,
+            density = density,
+            largeSurface = false,
+            morphActive = false,
+            allowStretch = false,
+            clear = true,
+        )
+        assertEquals(6, fabInset)
+        val oldFabPx = WitLiquidGlassBudget.patchPixels(400, 126, density, 4096, fullInset)
+        val newFabPx = WitLiquidGlassBudget.planPatch(400, 126, density, 4096, largeSurface = false, insetPx = fabInset).pixels
+        assertTrue("Expected >62% FBO pixel reduction for fab bar, got $newFabPx vs $oldFabPx", newFabPx < oldFabPx * 38L / 100L)
+
+        // Floating menus and morph transitions always retain the full 30dp margin.
+        assertEquals(fullInset, WitLiquidGlassBudget.refractionInset(609, 1050, density, largeSurface = true))
+        assertEquals(fullInset, WitLiquidGlassBudget.refractionInset(660, 161, density, largeSurface = false, morphActive = true))
+
+        // Exhaustive geometric sweep across small circles, medium capsules, and wide bars:
+        // verify worst-case rim refraction + peak press Cauchy dispersion never escapes [-inset, size + inset].
+        val dimsDp = listOf(16f to 16f, 32f to 32f, 44f to 44f, 56f to 56f, 120f to 44f, 152f to 48f, 251f to 61f)
+        for (d in listOf(2f, 2.625f, 3f, 3.5f)) {
+            for ((wDp, hDp) in dimsDp) {
+                val w = (wDp * d).toInt()
+                val h = (hDp * d).toInt()
+                val shortSideDp = minOf(w / d, h / d)
+                val aspect = maxOf(w / d, h / d) / shortSideDp
+                val t = ((aspect - 1.05f) / (1.85f - 1.05f)).coerceIn(0f, 1f)
+                val circleBias = 1f - t * t * (3f - 2f * t)
+                val bevelDp = (shortSideDp * (0.255f + 0.080f * circleBias)).coerceIn(4f, 22f)
+                for (clear in listOf(true, false)) {
+                    for (allowStretch in listOf(false, true)) {
+                        val computedInsetPx = WitLiquidGlassBudget.refractionInset(
+                            width = w,
+                            height = h,
+                            density = d,
+                            largeSurface = false,
+                            morphActive = false,
+                            allowStretch = allowStretch,
+                            clear = clear,
+                        )
+                        val refractRatio = if (clear) 2.62f else 2.38f
+                        val maxPressMult = if (allowStretch) 1.0f + 1.12f * 0.24f else 1f
+                        val maxDisp = (if (clear) 0.125f else 0.095f) * 1.76f
+                        val domeZoom = 0.048f * circleBias + if (allowStretch) 0.036f * 1.12f else 0f
+                        val worstReachDp = (bevelDp * refractRatio * maxPressMult + shortSideDp * 0.5f * domeZoom) * (1f + maxDisp)
+                        val requiredOvershootPx = ((worstReachDp - shortSideDp).coerceAtLeast(0f) + 1f) * d
+                        assertTrue(
+                            "Inset $computedInsetPx px must cover overshoot $requiredOvershootPx px for ${wDp}x${hDp}dp @${d}x (clear=$clear, stretch=$allowStretch)",
+                            computedInsetPx.toFloat() >= requiredOvershootPx,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun morphSpanClampingPreservesTopRightCalibrationAndPreventsMidScreenPatchClip() {
         val margin = 26f
         // Normal top-right tall menu peak (curT=20.6, curH=484.74, h=480) stays unclamped.

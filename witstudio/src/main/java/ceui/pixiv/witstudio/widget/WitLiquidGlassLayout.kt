@@ -127,9 +127,13 @@ public class WitLiquidGlassLayout @JvmOverloads public constructor(
             return recordSiblingBackdrop(siblingParent)
         }
         val source = getChildAt(0)
-        val hasGlass = (1 until childCount).any {
-            val child = getChildAt(it)
-            WitBackdropConsumers.isConsumer(child) && patchPlan(child).pixels > 0
+        var hasGlass = false
+        for (i in 1 until childCount) {
+            val child = getChildAt(i)
+            if (WitBackdropConsumers.isConsumer(child) && patchPlan(child).pixels > 0) {
+                hasGlass = true
+                break
+            }
         }
         if (width == 0 || height == 0 || source == null ||
             WitBackdropConsumers.isConsumer(source) || !source.isVisible || !hasGlass
@@ -176,9 +180,13 @@ public class WitLiquidGlassLayout @JvmOverloads public constructor(
     @RequiresApi(31)
     private fun recordSiblingBackdrop(siblingParent: ViewGroup): WitLiquidGlassBackdrop? {
         val selfIndex = siblingParent.indexOfChild(this)
-        val hasGlass = (0 until childCount).any {
-            val child = getChildAt(it)
-            WitBackdropConsumers.isConsumer(child) && patchPlan(child).pixels > 0
+        var hasGlass = false
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (WitBackdropConsumers.isConsumer(child) && patchPlan(child).pixels > 0) {
+                hasGlass = true
+                break
+            }
         }
         if (width == 0 || height == 0 || selfIndex <= 0 || !hasGlass) {
             return null
@@ -254,7 +262,7 @@ public class WitLiquidGlassLayout @JvmOverloads public constructor(
         if (Build.VERSION.SDK_INT >= 31 && WitBackdropConsumers.isConsumer(child)) {
             if (canvas.isHardwareAccelerated) {
                 val scene = drawingBackdrop
-                val plan = if (scene != null) patchPlan(child) else WitLiquidGlassBudget.PatchPlan(0L, 1f)
+                val plan = if (scene != null) patchPlan(child) else WitLiquidGlassBudget.EMPTY_PLAN
                 if (plan.pixels > 0 && plan.pixels <= remainingPixels) {
                     remainingPixels -= plan.pixels
                     WitBackdropConsumers.updateBackdrop(child, scene, scrollX, scrollY, plan.scale)
@@ -335,11 +343,11 @@ public class WitLiquidGlassLayout @JvmOverloads public constructor(
     }
 
     private fun patchPlan(child: View): WitLiquidGlassBudget.PatchPlan {
-        val q = WitBackdropConsumers.effectiveQuality(child) ?: return WitLiquidGlassBudget.PatchPlan(0L, 1f)
+        val q = WitBackdropConsumers.effectiveQuality(child) ?: return WitLiquidGlassBudget.EMPTY_PLAN
         if (!q.isLiveEnabled || !child.isVisible || child.alpha <= 0f || child.layerType == LAYER_TYPE_SOFTWARE ||
             !isConsumerWithinViewport(child)
         ) {
-            return WitLiquidGlassBudget.PatchPlan(0L, 1f)
+            return WitLiquidGlassBudget.EMPTY_PLAN
         }
         return WitBackdropConsumers.planPatch(child, canvasEdge)
     }

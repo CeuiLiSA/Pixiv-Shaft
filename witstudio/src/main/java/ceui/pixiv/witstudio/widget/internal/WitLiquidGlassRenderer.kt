@@ -295,6 +295,7 @@ internal open class WitLiquidGlassRenderer {
         scrollY: Int,
         density: Float,
         scale: Float = 1f,
+        insetPx: Int = -1,
     ): Boolean {
         localToBackdrop.setTranslate((view.left - scrollX).toFloat(), (view.top - scrollY).toFloat())
         localToBackdrop.preConcat(view.matrix)
@@ -305,7 +306,11 @@ internal open class WitLiquidGlassRenderer {
 
         // Covers the maximum bezel displacement and the blur kernel at the patch boundary.
         val effectiveScale = scale.coerceIn(0.5f, 1f)
-        val newInset = WitLiquidGlassBudget.inset(density * effectiveScale)
+        val newInset = if (insetPx >= 0) {
+            insetPx
+        } else {
+            WitLiquidGlassBudget.inset(density * effectiveScale)
+        }
         val paddingChanged = inset != newInset
         val scaleChanged = renderScale != effectiveScale
         inset = newInset

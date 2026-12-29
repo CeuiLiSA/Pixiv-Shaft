@@ -33,6 +33,7 @@ import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassShader
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassShadow
 import ceui.pixiv.witstudio.widget.internal.buildLiquidGlassMorphPath
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -206,6 +207,19 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
     private var materialDirty = true
     private var opticsDirty = true
 
+    // Cached PatchPlan eliminating 2-3x per-frame allocations at 120Hz scroll.
+    private var cachedPatchW = -1
+    private var cachedPatchH = -1
+    private var cachedPatchDensity = -1f
+    private var cachedPatchCanvasEdge = -1
+    private var cachedPatchQuality: WitLiquidGlassQuality? = null
+    private var cachedPatchLargeSurface = false
+    private var cachedPatchMorphActive = false
+    private var cachedPatchAllowStretch = false
+    private var cachedPatchClear = false
+    private var cachedPatchRefractionAvailable = true
+    private var cachedPatchPlan: WitLiquidGlassBudget.PatchPlan? = null
+
     internal var overlay: WitLiquidGlassOverlay? = null
         set(value) {
             if (field === value) return
@@ -343,12 +357,56 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
         }
     }
 
-    internal fun planPatch(canvasEdge: Int): WitLiquidGlassBudget.PatchPlan =
-        if (!effectiveQuality.isLiveEnabled) {
-            WitLiquidGlassBudget.PatchPlan(0L, 1f)
-        } else {
-            WitLiquidGlassBudget.planPatch(width, height, density, canvasEdge, isLargeSurface)
+    internal fun planPatch(canvasEdge: Int): WitLiquidGlassBudget.PatchPlan {
+        val q = effectiveQuality
+        val w = width
+        val h = height
+        if (!q.isLiveEnabled || w <= 0 || h <= 0 || canvasEdge <= 0) {
+            return WitLiquidGlassBudget.EMPTY_PLAN
         }
+        val d = density
+        val large = isLargeSurface
+        val morph = morphActive
+        val allowStretch = !useCustomShadow()
+        val clear = effectiveMaterial == Material.CLEAR
+        val refractionAvailable = WitLiquidGlassBackend.REFRACTION.available
+        val cached = cachedPatchPlan
+        if (cached != null &&
+            cachedPatchW == w &&
+            cachedPatchH == h &&
+            cachedPatchDensity == d &&
+            cachedPatchCanvasEdge == canvasEdge &&
+            cachedPatchQuality == q &&
+            cachedPatchLargeSurface == large &&
+            cachedPatchMorphActive == morph &&
+            cachedPatchAllowStretch == allowStretch &&
+            cachedPatchClear == clear &&
+            cachedPatchRefractionAvailable == refractionAvailable
+        ) {
+            return cached
+        }
+        val useRefractionInset = q == WitLiquidGlassQuality.ULTRA &&
+            Build.VERSION.SDK_INT >= 33 &&
+            refractionAvailable
+        val insetPx = if (useRefractionInset) {
+            WitLiquidGlassBudget.refractionInset(w, h, d, large, morph, allowStretch, clear)
+        } else {
+            WitLiquidGlassBudget.inset(d)
+        }
+        val computed = WitLiquidGlassBudget.planPatch(w, h, d, canvasEdge, large, insetPx)
+        cachedPatchW = w
+        cachedPatchH = h
+        cachedPatchDensity = d
+        cachedPatchCanvasEdge = canvasEdge
+        cachedPatchQuality = q
+        cachedPatchLargeSurface = large
+        cachedPatchMorphActive = morph
+        cachedPatchAllowStretch = allowStretch
+        cachedPatchClear = clear
+        cachedPatchRefractionAvailable = refractionAvailable
+        cachedPatchPlan = computed
+        return computed
+    }
 
     /**
      * Animates the visible glass silhouette inside this view's laid-out bounds without triggering
@@ -463,8 +521,22 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             opticsDirty = true
         } ?: return
         val hasBackdrop = current.hasBackdrop
+        val effectiveScale = renderScale.coerceIn(0.5f, 1f)
+        val patchInsetPx = if (Build.VERSION.SDK_INT >= 33 && current is WitLiquidGlassShader) {
+            WitLiquidGlassBudget.refractionInset(
+                width = ceil(width * effectiveScale).toInt().coerceAtLeast(1),
+                height = ceil(height * effectiveScale).toInt().coerceAtLeast(1),
+                density = density * effectiveScale,
+                largeSurface = isLargeSurface,
+                morphActive = morphActive,
+                allowStretch = !useCustomShadow(),
+                clear = effectiveMaterial == Material.CLEAR,
+            )
+        } else {
+            WitLiquidGlassBudget.inset(density * effectiveScale)
+        }
         val opticsChanged = WitLiquidGlassBackend.BACKDROP.attempt {
-            current.updateBackdrop(this, backdrop, parentScrollX, parentScrollY, density, renderScale)
+            current.updateBackdrop(this, backdrop, parentScrollX, parentScrollY, density, renderScale, patchInsetPx)
         }
         if (opticsChanged == null) {
             discardRenderer()
