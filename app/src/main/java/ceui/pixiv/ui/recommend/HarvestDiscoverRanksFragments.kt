@@ -18,6 +18,9 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
@@ -83,6 +86,7 @@ import java.text.NumberFormat
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -190,6 +194,21 @@ abstract class HarvestRankShowcaseFragment :
         ViewCompat.requestApplyInsets(view)
 
         mountCurrentFeed()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                entitlements.snapshot.collect {
+                    if ((selectedPrimaryIdx != 0 || selectedSortIdx != 0) &&
+                        isRankPreviewGated(rankRoute, entitlements)
+                    ) {
+                        selectedPrimaryIdx = 0
+                        selectedSortIdx = 0
+                        filterBar?.bindSelection(selectedPrimaryIdx, selectedSortIdx)
+                        mountCurrentFeed()
+                    }
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -298,6 +317,21 @@ abstract class HarvestRankShowcaseFragment :
         selectedSortIdx = sortIdx
         filterBar?.bindSelection(selectedPrimaryIdx, selectedSortIdx)
         mountCurrentFeed()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                entitlements.snapshot.collect {
+                    if ((selectedPrimaryIdx != 0 || selectedSortIdx != 0) &&
+                        isRankPreviewGated(rankRoute, entitlements)
+                    ) {
+                        selectedPrimaryIdx = 0
+                        selectedSortIdx = 0
+                        filterBar?.bindSelection(selectedPrimaryIdx, selectedSortIdx)
+                        mountCurrentFeed()
+                    }
+                }
+            }
+        }
     }
 
     private fun mountCurrentFeed() {
@@ -929,10 +963,7 @@ class SeriesWorksFeedFragment : FeedFragment(), HarvestBottomPaddingHost {
         super.canLoadMore(state) && !isRankPreviewGated(TemplateRoute.SERIES_WORKS, entitlements)
 
     override fun transformDisplayItems(visibleItems: List<FeedItem>, state: FeedUiState): List<FeedItem> {
-        val cover = visibleItems.asSequence()
-            .filterIsInstance<SeriesRankFeedItem>()
-            .mapNotNull { it.coverUrl?.takeIf(String::isNotBlank) }
-            .firstOrNull()
+        val cover = HarvestRankTotalCache.heroCoverFor(TemplateRoute.SERIES_WORKS, "$kind:$sort")
         val total = HarvestRankTotalCache.totalFor(TemplateRoute.SERIES_WORKS, "$kind:$sort")
         if ((cover != null && cover != lastReportedCover) || (total != null && total != lastReportedTotal)) {
             if (cover != null) lastReportedCover = cover
@@ -1058,9 +1089,17 @@ class SeriesWorksFeedSource(
             cursor = cursor.takeUnless { resumed },
         )
         HarvestRankTotalCache.record(TemplateRoute.SERIES_WORKS, "$kind:$sort", page.total)
-        val items = withContext(Dispatchers.Default) {
-            page.items.mapIndexedNotNull { idx, item -> mapSeriesWorkItem(item, idx + 1) }
+        val (items, firstSfwCover) = withContext(Dispatchers.Default) {
+            val mapped = page.items.mapIndexedNotNull { idx, item -> mapSeriesWorkItem(item, idx + 1) }
+            val sfwCover = page.items.firstNotNullOfOrNull { extractSfwHeroCoverUrl(it.bean) }
+            mapped to sfwCover
         }
+        HarvestRankTotalCache.recordHeroCover(
+            route = TemplateRoute.SERIES_WORKS,
+            slice = "$kind:$sort",
+            coverUrl = firstSfwCover,
+            replace = cursor == null,
+        )
         return FeedPage(
             items,
             RankPreviewPaging.nextCursor(
@@ -1097,6 +1136,25 @@ class SeriesWorksFeedSource(
             return urls.get("medium").asNonBlankString()
                 ?: urls.get("large").asNonBlankString()
                 ?: urls.get("square_medium").asNonBlankString()
+        }
+
+        internal fun extractSfwHeroCoverUrl(bean: JsonElement?): String? {
+            val obj = bean?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val xRestrict = obj.get("x_restrict")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                ?.asInt ?: return null
+            if (xRestrict != 0) return null
+            val tags = obj.get("tags")?.takeIf { it.isJsonArray }?.asJsonArray
+            if (tags != null) {
+                for (el in tags) {
+                    val tagName = el?.takeIf { it.isJsonObject }?.asJsonObject?.get("name").asNonBlankString()
+                        ?: continue
+                    if (tagName.equals("R-18", ignoreCase = true) || tagName.equals("R-18G", ignoreCase = true)) {
+                        return null
+                    }
+                }
+            }
+            return extractCoverUrl(obj)?.takeIf { it.startsWith("https://") }
         }
 
         private fun JsonElement?.asNonBlankString(): String? =
@@ -1286,12 +1344,24 @@ class NovelWorksFeedSource(
 
 private object HarvestRankTotalCache {
     private val totals = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val heroCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun record(route: TemplateRoute, slice: String, total: Int) {
         if (total > 0) totals["${route.name}:$slice"] = total
     }
 
     fun totalFor(route: TemplateRoute, slice: String): Int? = totals["${route.name}:$slice"]
+
+    fun recordHeroCover(route: TemplateRoute, slice: String, coverUrl: String?, replace: Boolean) {
+        val key = "${route.name}:$slice"
+        if (coverUrl != null) {
+            if (replace) heroCovers[key] = coverUrl else heroCovers.putIfAbsent(key, coverUrl)
+        } else if (replace) {
+            heroCovers.remove(key)
+        }
+    }
+
+    fun heroCoverFor(route: TemplateRoute, slice: String): String? = heroCovers["${route.name}:$slice"]
 }
 
 private fun firstSfwIllustCover(items: List<FeedItem>): String? =

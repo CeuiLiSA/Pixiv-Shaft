@@ -4,6 +4,7 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import ceui.lisa.model.ListTrendingtag
 import ceui.loxia.ImageUrls
 import ceui.loxia.User
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.ui.recommend.RankType
 import ceui.pixiv.ui.recommend.SeriesWorksFeedSource
 import ceui.pixiv.ui.search.SearchHintViewModel
@@ -72,7 +73,7 @@ class WorkHarvestClientIntegrationTest {
     }
 
     @Test
-    fun `parseArchivedIllust validates id and image_urls and resets viewer state`() {
+    fun `parseArchivedIllust validates id and image_urls and clears viewer state to unknown`() {
         val raw = JsonParser.parseString(
             """
             {
@@ -81,6 +82,11 @@ class WorkHarvestClientIntegrationTest {
               "type": "illust",
               "visible": false,
               "is_bookmarked": true,
+              "user": {
+                "id": 91001,
+                "name": "Author",
+                "is_followed": false
+              },
               "image_urls": {
                 "square_medium": "https://i.pximg.net/c/540x540_10_webp/71395495_p0_square1200.jpg",
                 "medium": "https://i.pximg.net/c/540x540_70/71395495_p0_master1200.jpg",
@@ -94,7 +100,8 @@ class WorkHarvestClientIntegrationTest {
         assertEquals(71395495L, parsed!!.id)
         assertEquals("Thunder", parsed.title)
         assertEquals(true, parsed.visible)
-        assertEquals(false, parsed.is_bookmarked)
+        assertNull(parsed.is_bookmarked)
+        assertNull(parsed.user?.is_followed)
 
         // Mismatched ID must be rejected
         assertNull(CorpusArchiveFallback.parseArchivedIllust(raw, expectedId = 999L))
@@ -103,6 +110,61 @@ class WorkHarvestClientIntegrationTest {
         val noImg = JsonParser.parseString("""{"id":71395495,"title":"Broken"}""")
         assertNull(CorpusArchiveFallback.parseArchivedIllust(noImg, expectedId = 71395495L))
     }
+
+    @Test
+    fun `archived illust novel and artist never clobber existing ObjectPool follow or bookmark state`() {
+        val authorId = 987654321L
+        ObjectPool.updateUser(User(id = authorId, name = "FollowedArtist", is_followed = true))
+
+        val illustRaw = JsonParser.parseString(
+            """
+            {
+              "id": 888001,
+              "title": "Archived Illust",
+              "type": "illust",
+              "is_bookmarked": false,
+              "user": { "id": $authorId, "name": "FollowedArtist", "is_followed": false },
+              "image_urls": { "large": "https://i.pximg.net/888001.jpg" }
+            }
+            """.trimIndent(),
+        )
+        val archivedIllust = CorpusArchiveFallback.parseArchivedIllust(illustRaw, expectedId = 888001L)!!
+        ObjectPool.seedUntrusted(archivedIllust)
+        assertEquals(true, ObjectPool.current<User>(authorId)?.is_followed)
+
+        val novelRaw = JsonParser.parseString(
+            """
+            {
+              "id": 888002,
+              "title": "Archived Novel",
+              "is_bookmarked": false,
+              "user": { "id": $authorId, "name": "FollowedArtist", "is_followed": false }
+            }
+            """.trimIndent(),
+        )
+        val archivedNovel = CorpusArchiveFallback.parseArchivedNovel(novelRaw, expectedId = 888002L)!!
+        assertNull(archivedNovel.is_bookmarked)
+        assertNull(archivedNovel.user?.is_followed)
+        CorpusArchiveFallback.seedUntrustedNovel(archivedNovel)
+        assertEquals(true, ObjectPool.current<User>(authorId)?.is_followed)
+
+        val archivedArtist = CorpusArchiveFallback.mapArtistArchiveToUserDetail(
+            ArtistHubItem(user = User(id = authorId, name = "FollowedArtist", is_followed = false)),
+            expectedUserId = authorId,
+        )!!
+        assertNull(archivedArtist.user.is_followed)
+        ObjectPool.updateUser(archivedArtist.user)
+        assertEquals(true, ObjectPool.current<User>(authorId)?.is_followed)
+    }
+
+    @Test
+    fun `unentitled callers short-circuit archive fallbacks and first-party tag suggest without hitting network`() =
+        runTest(testDispatcher) {
+            assertNull(CorpusArchiveFallback.fetchArchivedIllust(71395495L, r18 = 0, hasProAccess = false))
+            assertNull(CorpusArchiveFallback.fetchArchivedNovel(71395495L, r18 = 0, hasProAccess = false))
+            assertNull(CorpusArchiveFallback.fetchArchivedArtistDetail(8001L, r18 = 0, hasMaxAccess = false))
+            assertEquals(emptyList<ListTrendingtag.TrendTagsBean>(), SearchHintViewModel.queryTagGraphSuggestions("miku", hasProAccess = false))
+        }
 
     @Test
     fun `mapArtistArchiveToUserDetail preserves profile stats and workspace hardware`() {
@@ -143,7 +205,7 @@ class WorkHarvestClientIntegrationTest {
         val detail = CorpusArchiveFallback.mapArtistArchiveToUserDetail(item, expectedUserId = 8001L)
         assertNotNull(detail)
         assertEquals(8001L, detail!!.userId)
-        assertEquals(false, detail.user.is_followed)
+        assertNull(detail.user.is_followed)
         assertEquals(true, detail.user.is_accept_request)
         assertEquals("Open for commissions", detail.user.comment)
         assertEquals("https://i.pximg.net/bg/8001.jpg", detail.profile.background_image_url)
@@ -258,5 +320,45 @@ class WorkHarvestClientIntegrationTest {
         assertEquals(78, mapped.workCount)
         assertEquals(3064578, mapped.totalBookmarks)
         assertEquals("https://i.pximg.net/c/540x540_70/69753894_p0_master1200.jpg", mapped.coverUrl)
+        // Missing x_restrict is rejected as non-SFW hero cover; explicit x_restrict=0 without R-18 tags is accepted.
+        assertNull(SeriesWorksFeedSource.extractSfwHeroCoverUrl(rawBean))
+
+        val sfwBean = JsonParser.parseString(
+            """
+            {
+              "id": 69753895,
+              "x_restrict": 0,
+              "tags": [{ "name": "漫画" }],
+              "image_urls": { "medium": "https://i.pximg.net/c/540x540_70/69753895_p0.jpg" }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(
+            "https://i.pximg.net/c/540x540_70/69753895_p0.jpg",
+            SeriesWorksFeedSource.extractSfwHeroCoverUrl(sfwBean),
+        )
+
+        val r18Bean = JsonParser.parseString(
+            """
+            {
+              "id": 69753896,
+              "x_restrict": 1,
+              "image_urls": { "medium": "https://i.pximg.net/c/540x540_70/69753896_p0.jpg" }
+            }
+            """.trimIndent(),
+        )
+        assertNull(SeriesWorksFeedSource.extractSfwHeroCoverUrl(r18Bean))
+
+        val r18TaggedBean = JsonParser.parseString(
+            """
+            {
+              "id": 69753897,
+              "x_restrict": 0,
+              "tags": [{ "name": "R-18" }],
+              "image_urls": { "medium": "https://i.pximg.net/c/540x540_70/69753897_p0.jpg" }
+            }
+            """.trimIndent(),
+        )
+        assertNull(SeriesWorksFeedSource.extractSfwHeroCoverUrl(r18TaggedBean))
     }
 }

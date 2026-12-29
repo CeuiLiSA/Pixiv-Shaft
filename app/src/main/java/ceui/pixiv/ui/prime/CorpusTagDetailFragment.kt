@@ -97,6 +97,7 @@ class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
 
     private var initialized = false
     private var authorsLoadedForMax: Boolean? = null
+    private var relatedTagsLoadedForMax: Boolean? = null
     private var relatedTagsLoadedFor: String? = null
 
     fun initialize(tag: String, initialKind: CorpusWorkKind) {
@@ -126,9 +127,15 @@ class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
         if (_heroCoverUrl.value == null) _heroCoverUrl.value = clean
     }
 
-    fun ensureRelatedTagsLoaded(tag: String) {
+    fun ensureRelatedTagsLoaded(tag: String, hasMaxAccess: Boolean) {
         val clean = tag.trim()
-        if (clean.isEmpty() || relatedTagsLoadedFor == clean) return
+        if (!hasMaxAccess || !CorpusTopicSupport.isAvailable() || clean.isEmpty()) {
+            relatedTagsLoadedForMax = false
+            _relatedTags.value = emptyList()
+            return
+        }
+        if (relatedTagsLoadedForMax == true && relatedTagsLoadedFor == clean) return
+        relatedTagsLoadedForMax = true
         relatedTagsLoadedFor = clean
         viewModelScope.launch {
             val items = try {
@@ -146,7 +153,9 @@ class CorpusTagDetailViewModel @Inject constructor() : ViewModel() {
             } catch (_: Throwable) {
                 emptyList()
             }
-            _relatedTags.value = items
+            if (relatedTagsLoadedForMax == true && relatedTagsLoadedFor == clean) {
+                _relatedTags.value = items
+            }
         }
     }
 
@@ -267,11 +276,9 @@ class CorpusTagDetailFragment :
                     }
                 }
                 launch {
-                    model.ensureRelatedTagsLoaded(tagName)
-                }
-                launch {
                     entitlements.snapshot.collect { snapshot ->
                         val hasMax = snapshot.hasRankAccess(MembershipTier.MAX)
+                        model.ensureRelatedTagsLoaded(tagName, hasMax)
                         model.ensureAuthorsLoaded(tagName, hasMax)
                         if (!hasMax && !model.query.value.allowsFirstPagePreview()) {
                             model.updateQuery {

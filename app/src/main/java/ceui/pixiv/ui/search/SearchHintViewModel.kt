@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import ceui.lisa.model.ListTrendingtag
 import ceui.pixiv.api.Client
 import ceui.pixiv.shaftapi.TagGraphItem
+import ceui.pixiv.ui.prime.CorpusTopicSupport
 import ceui.pixiv.ui.prime.corpusMaxRestrict
+import ceui.pixiv.ui.usage.MembershipTier
 import java.util.Collections
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CancellationException
@@ -144,7 +146,11 @@ class SearchHintViewModel internal constructor(
             return tagWorkCounts[clean] ?: 0
         }
 
-        internal suspend fun queryTagGraphSuggestions(word: String): List<ListTrendingtag.TrendTagsBean> {
+        internal suspend fun queryTagGraphSuggestions(
+            word: String,
+            hasProAccess: Boolean = CorpusTopicSupport.hasTierAccess(MembershipTier.PRO),
+        ): List<ListTrendingtag.TrendTagsBean> {
+            if (!hasProAccess) return emptyList()
             val resp = withTimeoutOrNull(FIRST_PARTY_TIMEOUT_MS) {
                 withContext(Dispatchers.IO) {
                     Client.pixshaft.tagSuggest(

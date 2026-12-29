@@ -68,13 +68,23 @@ object CorpusTopicSupport {
 
     /** 当前是否具备调用 MAX 语料专题接口（`topic-authors` / `topic-updates`）的权限。 */
     @JvmStatic
-    fun hasTopicAccess(context: Context? = runCatching { Shaft.getContext() }.getOrNull()): Boolean {
+    fun hasTopicAccess(context: Context? = runCatching { Shaft.getContext() }.getOrNull()): Boolean =
+        hasTierAccess(MembershipTier.MAX, context)
+
+    /**
+     * 当前是否具备调用第一方需要指定会员等级接口的权限（Lite 渠道恒 false；未开启服务端鉴权时放行）。
+     */
+    @JvmStatic
+    fun hasTierAccess(
+        required: MembershipTier,
+        context: Context? = runCatching { Shaft.getContext() }.getOrNull(),
+    ): Boolean {
         if (!isAvailable() || context == null) return false
         return runCatching {
             EntryPointAccessors.fromApplication(
                 context.applicationContext,
                 CorpusTopicGate.CorpusTopicGateEntryPoint::class.java,
-            ).planEntitlements().hasAccess(MembershipTier.MAX)
+            ).planEntitlements().hasAccess(required)
         }.getOrDefault(false)
     }
 

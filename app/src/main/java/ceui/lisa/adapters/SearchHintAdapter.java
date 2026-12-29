@@ -103,8 +103,11 @@ public class SearchHintAdapter extends BaseAdapter<ListTrendingtag.TrendTagsBean
     }
 
     private static String formatCompactCount(int count) {
-        if (count >= 10_000) {
-            return String.format(Locale.US, "%.1f万", count / 10_000.0);
+        if (count >= 10_000_000) {
+            return String.format(Locale.US, "%.1fM", count / 1_000_000.0);
+        }
+        if (count >= 1_000_000) {
+            return String.format(Locale.US, "%.2fM", count / 1_000_000.0);
         }
         if (count >= 1_000) {
             return String.format(Locale.US, "%.1fk", count / 1_000.0);
