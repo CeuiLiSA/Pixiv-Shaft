@@ -552,7 +552,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
         if (isNewCore) {
             physics.loadGraph(graph, animateWarp = animateWarp)
             if (animateWarp) {
-                warpSurgeIntensity = 1f
+                warpSurgeIntensity = 0.72f
             }
             dragTrailCount = 0
             val hue = ((graph.core.tag.hashCode() and 0x7FFFFFFF) % 360).toFloat()
@@ -565,7 +565,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
                 if (sat.isExplored) {
                     val body = physics.findBody(sat.tag)
                     if (body != null && !body.isExplored) {
-                        physics.markExplored(sat.tag, 0xFF38BDF8.toInt())
+                        physics.markExplored(sat.tag, accentColorForTag(sat.tag))
                     }
                 }
             }
@@ -596,12 +596,18 @@ class ConstellationCanvasView @JvmOverloads constructor(
         }
     }
 
-    fun triggerFogRevealVfx(tag: String) {
-        val accent = currentGraph?.findNode(tag)?.primaryPreviewUrl?.let { assetByUrl[it]?.accentColor }
-            ?: 0xFF38BDF8.toInt()
-        physics.markExplored(tag, accent)
+    fun triggerFogRevealVfx(tag: String, focusCamera: Boolean = false) {
+        physics.markExplored(tag, accentColorForTag(tag))
+        if (focusCamera) {
+            // Gently lean the camera toward the unveiling fog star during the warp reveal beat
+            physics.focusCameraOn(tag, zoom = 0.86f)
+        }
         wakeHighFrequencyLoop()
     }
+
+    private fun accentColorForTag(tag: String): Int =
+        currentGraph?.findNode(tag)?.primaryPreviewUrl?.let { assetByUrl[it]?.accentColor }
+            ?: 0xFF38BDF8.toInt()
 
     fun triggerFusionVfx(tagA: String, tagB: String) {
         val cA = currentGraph?.findNode(tagA)?.primaryPreviewUrl?.let { assetByUrl[it]?.accentColor }
@@ -678,7 +684,7 @@ class ConstellationCanvasView @JvmOverloads constructor(
         val targetFusion = candidate?.charge ?: 0f
         smoothedFusionIntensity += (targetFusion - smoothedFusionIntensity) * min(1f, dtSec * 12f)
         if (warpSurgeIntensity > 0f) {
-            warpSurgeIntensity = max(0f, warpSurgeIntensity - dtSec * 1.85f)
+            warpSurgeIntensity = max(0f, warpSurgeIntensity - dtSec * 1.25f)
         }
         stepWishMeteors(dtSec)
         updateDragTrail(dtSec)

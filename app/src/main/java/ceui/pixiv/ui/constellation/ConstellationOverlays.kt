@@ -81,6 +81,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
     private lateinit var saveChannelBtn: TextView
     private lateinit var pixivSearchBtn: TextView
     private lateinit var loadingView: ProgressBar
+    private lateinit var loadMoreBar: ProgressBar
     private lateinit var emptyLabel: TextView
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: FusionIllustAdapter
@@ -270,9 +271,26 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
                     outRect.set(gap, gap, gap, gap)
                 }
             })
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0) return
+                    maybeTriggerLoadMore(rv)
+                }
+
+                override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE && !rv.canScrollVertically(1)) {
+                        maybeTriggerLoadMore(rv)
+                    }
+                }
+            })
         }
         loadingView = ProgressBar(ctx).apply {
             indeterminateTintList = ColorStateList.valueOf(0xFF7DD3FC.toInt())
+        }
+        loadMoreBar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(0xFF7DD3FC.toInt())
+            isVisible = false
         }
         emptyLabel = ctx.label(
             ctx.getString(R.string.tag_constellation_fusion_empty),
@@ -286,6 +304,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
         }
         contentHost.addView(recyclerView, FrameLayout.LayoutParams(-1, -1))
         contentHost.addView(loadingView, FrameLayout.LayoutParams(ctx.dp(34), ctx.dp(34), Gravity.CENTER))
+        contentHost.addView(loadMoreBar, FrameLayout.LayoutParams(-1, ctx.dp(3), Gravity.BOTTOM))
         contentHost.addView(emptyLabel, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
 
         val maxGridHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt()
@@ -314,16 +333,30 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
         }
     }
 
+    private fun maybeTriggerLoadMore(rv: RecyclerView) {
+        val ready = model.uiState.value.fusionState as? FusionFeedState.Ready ?: return
+        if (!ready.hasMore || ready.isLoadingMore) return
+        val lm = rv.layoutManager as? StaggeredGridLayoutManager ?: return
+        val itemCount = lm.itemCount
+        if (itemCount <= 0) return
+        val maxLast = lm.findLastVisibleItemPositions(null).maxOrNull() ?: return
+        if (maxLast >= itemCount - 6 || !rv.canScrollVertically(1)) {
+            model.loadMoreFusionWorks()
+        }
+    }
+
     private fun renderFusionState(state: FusionFeedState) {
         val ctx = context ?: return
         when (state) {
             is FusionFeedState.Idle -> {
+                loadMoreBar.isVisible = false
                 if (isAdded) dismissAllowingStateLoss()
             }
             is FusionFeedState.Loading -> {
                 bindPairHeader(state.pair)
                 subtitleText.text = ctx.getString(R.string.tag_constellation_fusion_loading)
                 loadingView.isVisible = true
+                loadMoreBar.isVisible = false
                 emptyLabel.isVisible = false
                 recyclerView.isVisible = false
             }
@@ -341,6 +374,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
                     )
                 }
                 loadingView.isVisible = false
+                loadMoreBar.isVisible = state.isLoadingMore
                 emptyLabel.isVisible = false
                 recyclerView.isVisible = true
                 adapter.submitList(state.illusts)
@@ -349,6 +383,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
                 bindPairHeader(state.pair)
                 subtitleText.text = ctx.getString(R.string.tag_constellation_fusion_zero)
                 loadingView.isVisible = false
+                loadMoreBar.isVisible = false
                 emptyLabel.isVisible = true
                 emptyLabel.text = ctx.getString(R.string.tag_constellation_fusion_empty)
                 recyclerView.isVisible = false
@@ -357,6 +392,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
                 bindPairHeader(state.pair)
                 subtitleText.text = ctx.getString(R.string.msg_load_fail)
                 loadingView.isVisible = false
+                loadMoreBar.isVisible = false
                 emptyLabel.isVisible = true
                 emptyLabel.text = ctx.getString(R.string.msg_load_fail)
                 recyclerView.isVisible = false
@@ -374,6 +410,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
 
     private fun loadOrbThumb(target: ImageView, url: String?) {
         if (url.isNullOrBlank()) {
+            glide.clear(target)
             target.setImageDrawable(null)
             return
         }
@@ -469,6 +506,7 @@ class ConstellationFusionSheet : V3BottomSheetBase() {
                     .transition(DrawableTransitionOptions.withCrossFade(150))
                     .into(holder.img)
             } else {
+                glide.clear(holder.img)
                 holder.img.setImageDrawable(null)
             }
             holder.title.text = item.title.orEmpty()

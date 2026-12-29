@@ -70,6 +70,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
     private var renderedGraphRef: ConstellationGraph? = null
     private var renderedSoulSig: String = ""
     private var renderedTrailSig: String = ""
+    private var renderedFogActive: Boolean? = null
     private var fogBannerJob: Job? = null
     private var cardBackCallback: OnBackPressedCallback? = null
 
@@ -221,6 +222,10 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
     override fun onDestroyView() {
         fogBannerJob?.cancel()
         fogBannerJob = null
+        renderedFogActive = null
+        renderedGraphRef = null
+        renderedSoulSig = ""
+        renderedTrailSig = ""
         cardBackCallback?.remove()
         cardBackCallback = null
         binding?.fusionCardOverlay?.listener = null
@@ -250,14 +255,14 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
         ViewCompat.setOnApplyWindowInsetsListener(b.constellationGlassRoot) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             b.constellationTopHud.updatePadding(
-                top = sys.top + ctx.dp(8),
-                left = sys.left + ctx.dp(12),
-                right = sys.right + ctx.dp(12),
+                top = sys.top + ctx.dp(6),
+                left = sys.left + ctx.dp(14),
+                right = sys.right + ctx.dp(14),
             )
             b.constellationBottomHost.updatePadding(
-                left = sys.left + ctx.dp(12),
-                right = sys.right + ctx.dp(12),
-                bottom = sys.bottom + ctx.dp(12),
+                left = sys.left + ctx.dp(14),
+                right = sys.right + ctx.dp(14),
+                bottom = sys.bottom + ctx.dp(10),
             )
             insets
         }
@@ -266,40 +271,46 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
 
     private fun styleInteractivePills(b: FragmentTagConstellationBinding) {
         val ctx = requireContext()
-        b.btnRecenter.apply {
-            background = ctx.ripple(
-                shape(ctx.dpF(999f), 0x1FFFFFFF, 0x33FFFFFF, ctx.hairlinePx()),
-                shape(ctx.dpF(999f), Color.WHITE),
-            )
+        b.hudCoreCapsule.apply {
+            background = ctx.ripple(shape(ctx.dpF(18f), Color.TRANSPARENT), shape(ctx.dpF(18f), 0x26FFFFFF))
             pressScale(0.95f)
+        }
+        b.btnSonarGlass.apply {
+            background = ctx.ripple(shape(ctx.dpF(999f), Color.TRANSPARENT), shape(ctx.dpF(999f), Color.WHITE))
+            pressScale(0.92f)
+        }
+        b.btnSearchGlass.apply {
+            background = ctx.ripple(shape(ctx.dpF(999f), Color.TRANSPARENT), shape(ctx.dpF(999f), Color.WHITE))
+            pressScale(0.92f)
+        }
+        b.btnRecenter.apply {
+            background = ctx.ripple(shape(ctx.dpF(999f), Color.TRANSPARENT), shape(ctx.dpF(999f), Color.WHITE))
+            pressScale(0.94f)
         }
         b.btnCoreWorks.apply {
             background = ctx.ripple(
-                shape(ctx.dpF(999f), 0xFF7DD3FC.toInt()),
+                shape(ctx.dpF(999f), 0xEB7DD3FC.toInt()),
                 shape(ctx.dpF(999f), Color.WHITE),
             )
             pressScale(0.95f)
         }
         b.btnInspectorWarp.apply {
             background = ctx.ripple(
-                shape(ctx.dpF(14f), 0xFF7DD3FC.toInt()),
-                shape(ctx.dpF(14f), Color.WHITE),
+                shape(ctx.dpF(999f), 0xEB7DD3FC.toInt()),
+                shape(ctx.dpF(999f), Color.WHITE),
             )
             pressScale(0.96f)
         }
         b.btnInspectorFuse.apply {
             background = ctx.ripple(
-                shape(ctx.dpF(14f), 0x2BFDE047, 0x66FDE047, ctx.hairlinePx()),
-                shape(ctx.dpF(14f), Color.WHITE),
+                shape(ctx.dpF(999f), 0x26FDE047, 0x55FDE047, ctx.hairlinePx()),
+                shape(ctx.dpF(999f), Color.WHITE),
             )
             pressScale(0.96f)
         }
         b.btnInspectorWorks.apply {
-            background = ctx.ripple(
-                shape(ctx.dpF(14f), 0x22FFFFFF, 0x38FFFFFF, ctx.hairlinePx()),
-                shape(ctx.dpF(14f), Color.WHITE),
-            )
-            pressScale(0.96f)
+            background = ctx.ripple(shape(ctx.dpF(999f), Color.TRANSPARENT), shape(ctx.dpF(999f), Color.WHITE))
+            pressScale(0.94f)
         }
         b.constellationStateAction.apply {
             background = ctx.ripple(
@@ -309,7 +320,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             pressScale(0.95f)
         }
         b.inspectorThumb.apply {
-            background = shape(ctx.dpF(999f), 0xFF15203B.toInt(), 0x557DD3FC, ctx.dp(1))
+            background = shape(ctx.dpF(999f), 0xFF15203B.toInt(), 0x447DD3FC, ctx.hairlinePx())
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
@@ -319,8 +330,8 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
         }
         b.fogDiscoveryBanner.background = shape(
             ctx.dpF(999f),
-            0xD91A1333.toInt(),
-            0x88FDE047.toInt(),
+            0xCC16112C.toInt(),
+            0x77FDE047,
             ctx.hairlinePx(),
         )
     }
@@ -375,12 +386,18 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             )
         }
 
-        // 3. Sonar Fog Radar Button State
+        // 3. Sonar Fog Radar Button State (only rebuild ripple drawable on actual toggle)
         b.constellationCanvas.setFogHighlightActive(state.fogHighlightActive)
-        b.btnSonarIcon.imageTintList = ColorStateList.valueOf(
-            if (state.fogHighlightActive) 0xFFFDE047.toInt() else 0xCCF8FAFC.toInt(),
-        )
-        b.btnSonarGlass.tintColor = if (state.fogHighlightActive) 0x44FDE047 else Color.TRANSPARENT
+        if (renderedFogActive != state.fogHighlightActive) {
+            renderedFogActive = state.fogHighlightActive
+            b.btnSonarIcon.imageTintList = ColorStateList.valueOf(
+                if (state.fogHighlightActive) 0xFFFDE047.toInt() else 0xD9F8FAFC.toInt(),
+            )
+            b.btnSonarGlass.background = ctx.ripple(
+                shape(ctx.dpF(999f), if (state.fogHighlightActive) 0x33FDE047 else Color.TRANSPARENT),
+                shape(ctx.dpF(999f), Color.WHITE),
+            )
+        }
 
         // 4. Warp Trail Breadcrumbs
         renderWarpTrail(b, state.warpTrail, state.soulTags.isNotEmpty())
@@ -473,6 +490,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
                 .transition(DrawableTransitionOptions.withCrossFade(140))
                 .into(b.inspectorThumb)
         } else {
+            glide.clear(b.inspectorThumb)
             b.inspectorThumb.setImageDrawable(null)
         }
     }
@@ -487,6 +505,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
         renderedSoulSig = sig
 
         b.soulTagsSection.isVisible = soulTags.isNotEmpty()
+        b.dockIdleHint.isVisible = soulTags.isEmpty()
         b.soulTagsStrip.removeAllViews()
         if (soulTags.isEmpty()) return
 
@@ -496,13 +515,13 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             val pill = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(ctx.dp(6), ctx.dp(4), ctx.dp(10), ctx.dp(4))
+                setPadding(ctx.dp(6), ctx.dp(4), ctx.dp(9), ctx.dp(4))
                 background = ctx.ripple(
                     shape(
                         ctx.dpF(999f),
-                        if (isCurrent) 0x38FDE047 else 0x1AFFFFFF,
-                        if (isCurrent) 0x99FDE047.toInt() else 0x30FFFFFF,
-                        ctx.hairlinePx(),
+                        if (isCurrent) 0x2BFDE047 else Color.TRANSPARENT,
+                        if (isCurrent) 0x66FDE047 else Color.TRANSPARENT,
+                        if (isCurrent) ctx.hairlinePx() else 0,
                     ),
                     shape(ctx.dpF(999f), Color.WHITE),
                 )
@@ -518,26 +537,26 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
                     }
                 }
             }
-            val dot = ImageView(ctx).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = shape(ctx.dpF(99f), 0xFF1F2B47.toInt())
-                clipToOutline = true
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(v: View, outline: Outline) {
-                        outline.setOval(0, 0, v.width, v.height)
+            if (!st.previewUrl.isNullOrBlank()) {
+                val dot = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = shape(ctx.dpF(99f), 0xFF1F2B47.toInt())
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(v: View, outline: Outline) {
+                            outline.setOval(0, 0, v.width, v.height)
+                        }
                     }
                 }
-            }
-            if (!st.previewUrl.isNullOrBlank()) {
                 glide.load(GlideUtil.getUrl(st.previewUrl)).circleCrop().into(dot)
+                pill.addView(dot, LinearLayout.LayoutParams(ctx.dp(18), ctx.dp(18)).apply { marginEnd = ctx.dp(5) })
             }
-            pill.addView(dot, LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)).apply { marginEnd = ctx.dp(6) })
             pill.addView(
                 ctx.label(
                     st.displayTitle,
                     11.5f,
-                    if (isCurrent) 700 else 600,
-                    if (isCurrent) 0xFFFEF08A.toInt() else 0xEBF8FAFC.toInt(),
+                    if (isCurrent) 700 else 500,
+                    if (isCurrent) 0xFFFEF08A.toInt() else 0xCCF8FAFC.toInt(),
                 ).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -545,7 +564,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             )
             b.soulTagsStrip.addView(
                 pill,
-                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ctx.dp(7) },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ctx.dp(2) },
             )
         }
     }
@@ -568,24 +587,17 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             val isLast = idx == trail.lastIndex
             val chip = ctx.label(
                 entry.displayTitle,
-                11f,
-                if (isLast) 700 else 500,
-                if (isLast) Color.WHITE else 0xCCBAE6FD.toInt(),
+                10.5f,
+                if (isLast) 600 else 500,
+                if (isLast) 0xE6FFFFFF.toInt() else 0x8CE2E8F0.toInt(),
             ).apply {
-                setPadding(ctx.dp(10), ctx.dp(4), ctx.dp(10), ctx.dp(4))
-                background = ctx.ripple(
-                    shape(
-                        ctx.dpF(999f),
-                        if (isLast) 0x337DD3FC else 0x990A1022.toInt(),
-                        if (isLast) 0x777DD3FC else 0x26FFFFFF,
-                        ctx.hairlinePx(),
-                    ),
-                    shape(ctx.dpF(999f), Color.WHITE),
-                )
+                setPadding(ctx.dp(4), ctx.dp(2), ctx.dp(4), ctx.dp(2))
+                setShadowLayer(ctx.dpF(6f), 0f, ctx.dpF(1f), 0xB3030612.toInt())
                 isClickable = !isLast
                 isFocusable = !isLast
                 if (!isLast) {
-                    pressScale(0.95f)
+                    background = ctx.ripple(shape(ctx.dpF(999f), Color.TRANSPARENT), shape(ctx.dpF(999f), Color.WHITE))
+                    pressScale(0.94f)
                     setOnClickListener { v ->
                         WitHaptics.selection(v)
                         model.warpToTrailIndex(idx)
@@ -595,8 +607,8 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
             b.warpTrailContainer.addView(chip, LinearLayout.LayoutParams(-2, -2))
             if (!isLast) {
                 b.warpTrailContainer.addView(
-                    ctx.label("›", 12f, 600, 0x8094A3B8.toInt()).apply {
-                        setPadding(ctx.dp(5), 0, ctx.dp(5), 0)
+                    ctx.label("›", 11f, 500, 0x6694A3B8).apply {
+                        setPadding(ctx.dp(3), 0, ctx.dp(3), 0)
                     },
                 )
             }
@@ -647,7 +659,7 @@ class TagConstellationFragment : Fragment(R.layout.fragment_tag_constellation) {
         val ctx = requireContext()
         when (event) {
             is ConstellationEvent.FogCleared -> {
-                b.constellationCanvas.triggerFogRevealVfx(event.tag)
+                b.constellationCanvas.triggerFogRevealVfx(event.tag, focusCamera = event.focusCamera)
                 WitHaptics.confirm(b.constellationCanvas)
                 showFogCelebrationBanner(
                     ctx.getString(

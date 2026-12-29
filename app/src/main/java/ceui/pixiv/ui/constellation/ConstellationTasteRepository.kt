@@ -70,10 +70,28 @@ class ConstellationTasteRepository @Inject constructor(
         data class Failure(val message: String) : GraphFetchOutcome
     }
 
+    data class FusionPaginationCursor(
+        val primaryTag: String,
+        val secondaryTag: String,
+        val corpusNextCursor: String?,
+        val corpusSkipAiParam: Boolean,
+        val pixivExactNextUrl: String?,
+        val pixivPartialNextUrl: String?,
+        val pixivPartialTriggered: Boolean,
+    ) {
+        val hasMore: Boolean
+            get() = !corpusNextCursor.isNullOrBlank() ||
+                !pixivExactNextUrl.isNullOrBlank() ||
+                !pixivPartialNextUrl.isNullOrBlank() ||
+                !pixivPartialTriggered
+    }
+
     data class FusionFetchOutcome(
         val illusts: List<Illust>,
         val exactMatchCount: Int,
         val sourceKind: FusionSourceKind,
+        val nextCursor: FusionPaginationCursor? = null,
+        val hasMore: Boolean = false,
     )
 
     private val prefs: SharedPreferences by lazy {
@@ -632,14 +650,87 @@ class ConstellationTasteRepository @Inject constructor(
         }
     }
 
+    private data class CorpusDualPageResult(
+        val illusts: List<Illust>,
+        val nextCursor: String?,
+        val skipAiParam: Boolean,
+    )
+
+    private data class PixivDualPageResult(
+        val illusts: List<Illust>,
+        val exactNextUrl: String?,
+        val partialNextUrl: String?,
+        val partialTriggered: Boolean,
+    )
+
+    private suspend fun fetchCorpusDualPage(
+        primaryTag: String,
+        secondaryTag: String,
+        keysA: Set<String>,
+        keysB: Set<String>,
+        r18: Int,
+        excludeAi: Boolean,
+        cursor: String?,
+        skipAiParam: Boolean,
+    ): CorpusDualPageResult {
+        suspend fun queryOnce(useAiParam: Boolean) = pixshaftApiProvider.get().corpusWorks(
+            limit = 30,
+            cursor = cursor,
+            r18 = r18,
+            tag = primaryTag,
+            tag2 = secondaryTag,
+            kind = "illust",
+            sort = "popular",
+            ai = if (useAiParam && excludeAi) "exclude" else null,
+        )
+
+        var resolvedSkipAi = skipAiParam
+        val page = withTimeoutOrNull(4_500L) {
+            try {
+                queryOnce(useAiParam = !resolvedSkipAi)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (http: HttpException) {
+                // Non-MAX preview rejects `ai=exclude` with 403/426; retry without `ai` and filter client-side.
+                if (excludeAi && !resolvedSkipAi && (http.code() == 403 || http.code() == 426)) {
+                    resolvedSkipAi = true
+                    try {
+                        queryOnce(useAiParam = false)
+                    } catch (ce2: CancellationException) {
+                        throw ce2
+                    } catch (t2: Throwable) {
+                        Timber.w(t2, "fusion corpusWorks retry without ai failed for %s x %s", primaryTag, secondaryTag)
+                        null
+                    }
+                } else {
+                    Timber.w(http, "fusion corpusWorks HTTP %d for %s x %s", http.code(), primaryTag, secondaryTag)
+                    null
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "fusion corpusWorks failed for %s x %s", primaryTag, secondaryTag)
+                null
+            }
+        } ?: return CorpusDualPageResult(emptyList(), null, resolvedSkipAi)
+
+        val matched = page.illusts.filter { work ->
+            work.id > 0L &&
+                !work.isUnavailable &&
+                workMatchesTagKeys(work, keysA) &&
+                workMatchesTagKeys(work, keysB) &&
+                passesClientContentFilter(work, r18, excludeAi)
+        }
+        val next = page.next_cursor?.trim()?.takeIf { it.isNotEmpty() }
+        return CorpusDualPageResult(matched, next, resolvedSkipAi)
+    }
+
     /**
-     * Hybrid Dual-Tag Fusion loader (`starA ∩ starB`):
-     * 1. Queries first-party `/v1/corpus/works?tag=rarer&tag2=other` and verifies exact dual-tag membership
-     *    client-side (works immediately against live production even before backend `tag2` ships!).
-     * 2. Concurrently queries Pixiv's native exact-tag search (`"$tagA $tagB"`, uses viewer's own session,
-     *    zero Nana7mi borrow quota).
-     * 3. Merges, deduplicates, applies `IllustNovelFilter`, and ranks exact intersections by popularity.
-     * 4. Supplements seamlessly with `/v1/corpus/topic-updates` only if exact hits are sparse (< 6).
+     * Hybrid Dual-Tag Fusion loader (`starA ∩ starB`) with full cursor pagination:
+     * 1. Queries first-party `/v1/corpus/works?tag=rarer&tag2=other` (automatically retrying without
+     *    `ai=exclude` if a non-MAX preview returns 403 and pulling a 2nd page when page 1 is sparse).
+     * 2. Concurrently queries Pixiv's native exact-tag search (`"$tagA $tagB"`), checking filtered count
+     *    AFTER `passesClientContentFilter` before deciding whether to also pull `partial_match_for_tags`.
+     * 3. Preserves BOTH `corpusNextCursor` and Pixiv `next_url` so the results sheet scrolls seamlessly.
+     * 4. Supplements with `/v1/corpus/topic-updates` only if exact matches are sparse AND exhausted.
      */
     suspend fun fetchFusionWorks(
         starA: ConstellationNode,
@@ -656,36 +747,52 @@ class ConstellationTasteRepository @Inject constructor(
         val keysA = buildTagMatchKeys(starA)
         val keysB = buildTagMatchKeys(starB)
 
-        val (corpusExact, pixivExact) = coroutineScope {
+        val (corpusResult, pixivResult) = coroutineScope {
             val corpusJob = async {
-                withTimeoutOrNull(4_500L) {
-                    try {
-                        val page = pixshaftApiProvider.get().corpusWorks(
-                            limit = 30,
-                            r18 = r18,
-                            tag = primaryTag,
-                            tag2 = secondaryTag,
-                            kind = "illust",
-                            sort = "popular",
-                            ai = if (excludeAi) "exclude" else null,
-                        )
-                        page.illusts.filter { work ->
-                            workMatchesTagKeys(work, keysA) && workMatchesTagKeys(work, keysB)
-                        }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        Timber.w(t, "fusion corpusWorks failed for %s x %s", tagA, tagB)
-                        emptyList()
-                    }
-                }.orEmpty()
+                val p1 = fetchCorpusDualPage(
+                    primaryTag = primaryTag,
+                    secondaryTag = secondaryTag,
+                    keysA = keysA,
+                    keysB = keysB,
+                    r18 = r18,
+                    excludeAi = excludeAi,
+                    cursor = null,
+                    skipAiParam = false,
+                )
+                // If page 1 returned few filtered matches and the server still has a cursor, pull 1 more page now
+                if (p1.illusts.size < 18 && !p1.nextCursor.isNullOrBlank()) {
+                    val p2 = fetchCorpusDualPage(
+                        primaryTag = primaryTag,
+                        secondaryTag = secondaryTag,
+                        keysA = keysA,
+                        keysB = keysB,
+                        r18 = r18,
+                        excludeAi = excludeAi,
+                        cursor = p1.nextCursor,
+                        skipAiParam = p1.skipAiParam,
+                    )
+                    CorpusDualPageResult(
+                        illusts = p1.illusts + p2.illusts,
+                        nextCursor = p2.nextCursor,
+                        skipAiParam = p2.skipAiParam,
+                    )
+                } else {
+                    p1
+                }
             }
 
             val pixivJob = async {
-                if (SessionManager.loggedInUid <= 0L) return@async emptyList()
-                withTimeoutOrNull(5_500L) {
+                if (SessionManager.loggedInUid <= 0L) {
+                    return@async PixivDualPageResult(
+                        illusts = emptyList(),
+                        exactNextUrl = null,
+                        partialNextUrl = null,
+                        partialTriggered = true,
+                    )
+                }
+                withTimeoutOrNull(6_000L) {
                     try {
-                        val resp = Client.appApi.searchIllust(
+                        val exactResp = Client.appApi.searchIllust(
                             word = "$tagA $tagB",
                             sort = "date_desc",
                             startDate = null,
@@ -693,51 +800,76 @@ class ConstellationTasteRepository @Inject constructor(
                             searchTarget = "exact_match_for_tags",
                             searchAiType = if (excludeAi) 1 else null,
                         )
-                        val exact = resp.list.orEmpty()
-                        if (exact.size >= 6) {
-                            exact
+                        val exactFiltered = exactResp.list.orEmpty().filter { work ->
+                            work.id > 0L && !work.isUnavailable && passesClientContentFilter(work, r18, excludeAi)
+                        }
+                        val exactNext = exactResp.next_url?.trim()?.takeIf { it.isNotEmpty() }
+                        if (exactFiltered.size >= 15) {
+                            PixivDualPageResult(
+                                illusts = exactFiltered,
+                                exactNextUrl = exactNext,
+                                partialNextUrl = null,
+                                partialTriggered = false,
+                            )
                         } else {
-                            val partial = Client.appApi.searchIllust(
+                            val partialResp = Client.appApi.searchIllust(
                                 word = "$tagA $tagB",
                                 sort = "date_desc",
                                 startDate = null,
                                 endDate = null,
                                 searchTarget = "partial_match_for_tags",
                                 searchAiType = if (excludeAi) 1 else null,
-                            ).list.orEmpty()
-                            (exact + partial).distinctBy { it.id }
+                            )
+                            val partialFiltered = partialResp.list.orEmpty().filter { work ->
+                                work.id > 0L && !work.isUnavailable && passesClientContentFilter(work, r18, excludeAi)
+                            }
+                            PixivDualPageResult(
+                                illusts = (exactFiltered + partialFiltered).distinctBy { it.id },
+                                exactNextUrl = exactNext,
+                                partialNextUrl = partialResp.next_url?.trim()?.takeIf { it.isNotEmpty() },
+                                partialTriggered = true,
+                            )
                         }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
                         Timber.w(t, "fusion pixiv search skipped for %s x %s", tagA, tagB)
-                        emptyList()
+                        PixivDualPageResult(emptyList(), null, null, partialTriggered = true)
                     }
-                }.orEmpty()
+                } ?: PixivDualPageResult(emptyList(), null, null, partialTriggered = true)
             }
 
             corpusJob.await() to pixivJob.await()
         }
 
         val mergedExact = LinkedHashMap<Long, Illust>()
-        for (work in corpusExact + pixivExact) {
-            if (work.id <= 0L || work.isUnavailable) continue
-            if (!passesClientContentFilter(work, r18, excludeAi)) continue
+        for (work in corpusResult.illusts + pixivResult.illusts) {
             mergedExact.putIfAbsent(work.id, work)
         }
 
         val sortedExact = mergedExact.values.sortedByDescending { it.total_bookmarks ?: 0 }
         val exactCount = sortedExact.size
+        val nextCursor = FusionPaginationCursor(
+            primaryTag = primaryTag,
+            secondaryTag = secondaryTag,
+            corpusNextCursor = corpusResult.nextCursor,
+            corpusSkipAiParam = corpusResult.skipAiParam,
+            pixivExactNextUrl = pixivResult.exactNextUrl,
+            pixivPartialNextUrl = pixivResult.partialNextUrl,
+            pixivPartialTriggered = pixivResult.partialTriggered,
+        )
 
-        if (exactCount >= 6) {
+        if (exactCount >= 12 || nextCursor.hasMore) {
             return@withContext FusionFetchOutcome(
-                illusts = sortedExact.take(40),
-                exactMatchCount = min(exactCount, 40),
+                illusts = sortedExact,
+                exactMatchCount = exactCount,
                 sourceKind = FusionSourceKind.EXACT_INTERSECTION,
+                nextCursor = nextCursor.takeIf { it.hasMore },
+                hasMore = nextCursor.hasMore,
             )
         }
 
-        // Supplement sparse intersections with blended topic-updates so the user always sees rich art
+        // Supplement sparse exhausted intersections with blended topic-updates so the user always sees rich art
         val supplement = withTimeoutOrNull(3_500L) {
             try {
                 pixshaftApiProvider.get().corpusTopicUpdates(
@@ -767,13 +899,168 @@ class ConstellationTasteRepository @Inject constructor(
         }
 
         FusionFetchOutcome(
-            illusts = combined.take(40),
+            illusts = combined,
             exactMatchCount = exactCount,
             sourceKind = if (exactCount > 0 && combined.size == exactCount) {
                 FusionSourceKind.EXACT_INTERSECTION
             } else {
                 FusionSourceKind.HYBRID_EXPANDED
             },
+            nextCursor = null,
+            hasMore = false,
+        )
+    }
+
+    /**
+     * Fetches the next page of Dual-Tag Fusion results by advancing both `corpusWorks` (`next_cursor`)
+     * and Pixiv search (`next_url` + lazy `partial_match_for_tags` transition).
+     */
+    suspend fun fetchNextFusionPage(
+        starA: ConstellationNode,
+        starB: ConstellationNode,
+        r18: Int,
+        excludeAi: Boolean,
+        cursor: FusionPaginationCursor,
+        existingIds: Set<Long>,
+    ): FusionFetchOutcome = withContext(Dispatchers.IO) {
+        val tagA = starA.tag.trim()
+        val tagB = starB.tag.trim()
+        val keysA = buildTagMatchKeys(starA)
+        val keysB = buildTagMatchKeys(starB)
+        val seen = HashSet<Long>(existingIds)
+        val added = ArrayList<Illust>(32)
+
+        var cur = cursor
+        repeat(2) {
+            if (!cur.hasMore) return@repeat
+
+            val (corpusPage, pixivPage) = coroutineScope {
+                val corpusJob = async {
+                    val token = cur.corpusNextCursor
+                    if (token.isNullOrBlank()) {
+                        CorpusDualPageResult(emptyList(), null, cur.corpusSkipAiParam)
+                    } else {
+                        fetchCorpusDualPage(
+                            primaryTag = cur.primaryTag,
+                            secondaryTag = cur.secondaryTag,
+                            keysA = keysA,
+                            keysB = keysB,
+                            r18 = r18,
+                            excludeAi = excludeAi,
+                            cursor = token,
+                            skipAiParam = cur.corpusSkipAiParam,
+                        )
+                    }
+                }
+
+                val pixivJob = async {
+                    if (SessionManager.loggedInUid <= 0L) {
+                        return@async PixivDualPageResult(emptyList(), null, null, partialTriggered = true)
+                    }
+                    when {
+                        !cur.pixivExactNextUrl.isNullOrBlank() -> {
+                            val resp = withTimeoutOrNull(5_500L) {
+                                try {
+                                    Client.appApi.getNextIllust(cur.pixivExactNextUrl!!)
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    Timber.w(t, "fusion pixiv exact next page failed")
+                                    null
+                                }
+                            }
+                            val items = resp?.list.orEmpty().filter { work ->
+                                work.id > 0L && !work.isUnavailable && passesClientContentFilter(work, r18, excludeAi)
+                            }
+                            PixivDualPageResult(
+                                illusts = items,
+                                exactNextUrl = resp?.next_url?.trim()?.takeIf { it.isNotEmpty() },
+                                partialNextUrl = cur.pixivPartialNextUrl,
+                                partialTriggered = cur.pixivPartialTriggered,
+                            )
+                        }
+
+                        !cur.pixivPartialNextUrl.isNullOrBlank() -> {
+                            val resp = withTimeoutOrNull(5_500L) {
+                                try {
+                                    Client.appApi.getNextIllust(cur.pixivPartialNextUrl!!)
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    Timber.w(t, "fusion pixiv partial next page failed")
+                                    null
+                                }
+                            }
+                            val items = resp?.list.orEmpty().filter { work ->
+                                work.id > 0L && !work.isUnavailable && passesClientContentFilter(work, r18, excludeAi)
+                            }
+                            PixivDualPageResult(
+                                illusts = items,
+                                exactNextUrl = null,
+                                partialNextUrl = resp?.next_url?.trim()?.takeIf { it.isNotEmpty() },
+                                partialTriggered = true,
+                            )
+                        }
+
+                        !cur.pixivPartialTriggered -> {
+                            val resp = withTimeoutOrNull(5_500L) {
+                                try {
+                                    Client.appApi.searchIllust(
+                                        word = "$tagA $tagB",
+                                        sort = "date_desc",
+                                        startDate = null,
+                                        endDate = null,
+                                        searchTarget = "partial_match_for_tags",
+                                        searchAiType = if (excludeAi) 1 else null,
+                                    )
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    Timber.w(t, "fusion pixiv partial transition failed")
+                                    null
+                                }
+                            }
+                            val items = resp?.list.orEmpty().filter { work ->
+                                work.id > 0L && !work.isUnavailable && passesClientContentFilter(work, r18, excludeAi)
+                            }
+                            PixivDualPageResult(
+                                illusts = items,
+                                exactNextUrl = null,
+                                partialNextUrl = resp?.next_url?.trim()?.takeIf { it.isNotEmpty() },
+                                partialTriggered = true,
+                            )
+                        }
+
+                        else -> PixivDualPageResult(emptyList(), null, null, partialTriggered = true)
+                    }
+                }
+
+                corpusJob.await() to pixivJob.await()
+            }
+
+            val batchNew = ArrayList<Illust>(corpusPage.illusts.size + pixivPage.illusts.size)
+            for (work in corpusPage.illusts + pixivPage.illusts) {
+                if (seen.add(work.id)) batchNew.add(work)
+            }
+            batchNew.sortByDescending { it.total_bookmarks ?: 0 }
+            added.addAll(batchNew)
+
+            cur = cur.copy(
+                corpusNextCursor = corpusPage.nextCursor,
+                corpusSkipAiParam = corpusPage.skipAiParam,
+                pixivExactNextUrl = pixivPage.exactNextUrl,
+                pixivPartialNextUrl = pixivPage.partialNextUrl,
+                pixivPartialTriggered = pixivPage.partialTriggered,
+            )
+            if (added.size >= 10) return@repeat
+        }
+
+        FusionFetchOutcome(
+            illusts = added,
+            exactMatchCount = added.size,
+            sourceKind = FusionSourceKind.EXACT_INTERSECTION,
+            nextCursor = cur.takeIf { it.hasMore },
+            hasMore = cur.hasMore,
         )
     }
 

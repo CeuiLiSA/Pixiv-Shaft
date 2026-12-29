@@ -127,6 +127,9 @@ class ConstellationPhysicsEngine {
     var sonarActiveProgress: Float = -1f
         private set
 
+    // Cinematic smooth glide timer active right after warping to a new star
+    private var warpTransitionRemainingSec: Float = 0f
+
     fun findBody(tag: String): Body? = bodyByTag[tag.lowercase()]
 
     fun loadGraph(
@@ -134,9 +137,12 @@ class ConstellationPhysicsEngine {
         animateWarp: Boolean = true,
     ) {
         val prevPositions = HashMap<String, Pair<Float, Float>>(bodyList.size)
+        val prevRadii = HashMap<String, Float>(bodyList.size)
         for (i in bodyList.indices) {
             val b = bodyList[i]
-            prevPositions[b.tag.lowercase()] = b.x to b.y
+            val key = b.tag.lowercase()
+            prevPositions[key] = b.x to b.y
+            prevRadii[key] = b.baseRadius * b.currentScale
         }
 
         bodyList.clear()
@@ -145,6 +151,18 @@ class ConstellationPhysicsEngine {
         fusionCandidate = null
 
         val coreNode = graph.core
+        val coreKey = coreNode.tag.lowercase()
+        val prevCorePos = if (animateWarp) prevPositions[coreKey] else null
+        val prevCoreVisRadius = if (animateWarp) prevRadii[coreKey] else null
+        val anchorX = prevCorePos?.first ?: 0f
+        val anchorY = prevCorePos?.second ?: 0f
+
+        // Promote an on-screen star smoothly from its current visual radius without popping from 0
+        val coreStartScale = when {
+            !animateWarp -> 1f
+            prevCoreVisRadius != null -> (prevCoreVisRadius / CORE_RADIUS).coerceIn(0.45f, 0.96f)
+            else -> 0.54f
+        }
         val coreBody = Body(
             tag = coreNode.tag,
             x = 0f,
@@ -153,19 +171,20 @@ class ConstellationPhysicsEngine {
             orbitRadius = 0f,
             orbitAngle = 0f,
             orbitSpeed = 0f,
-            currentScale = if (animateWarp) 0.52f else 1f,
+            currentScale = coreStartScale,
             targetScale = 1f,
             spawnDelay = 0f,
-            spawnProgress = if (animateWarp) 0.15f else 1f,
+            spawnProgress = if (!animateWarp || prevCorePos != null) 1f else 0.25f,
             fogVeilAlpha = 0f,
             targetFogVeilAlpha = 0f,
+            highlightPulse = if (animateWarp) 0.9f else 0f,
             isCore = true,
             isExplored = true,
             affinityWeight = 1f,
             phaseOffset = 0f,
         )
         bodyList.add(coreBody)
-        bodyByTag[coreBody.tag.lowercase()] = coreBody
+        bodyByTag[coreKey] = coreBody
 
         val satellites = graph.satellites
         val maxScore = satellites.maxOfOrNull { it.affinityScore }?.coerceAtLeast(0.0001) ?: 1.0
@@ -222,17 +241,29 @@ class ConstellationPhysicsEngine {
 
                 val targetX = cos(baseAngle) * orbitRadius
                 val targetY = sin(baseAngle) * orbitRadius * PORTRAIT_Y_STRETCH
-                val prev = prevPositions[node.tag.lowercase()]
+                val satKey = node.tag.lowercase()
+                val prev = prevPositions[satKey]
+                val preservedOnScreen = animateWarp && prev != null && prevCorePos != null
 
-                val startX = if (animateWarp) {
-                    if (prev != null) prev.first * 0.42f else targetX * 0.24f
-                } else {
-                    targetX
+                // Stars already visible on screen (including the previous Core!) keep their exact
+                // screen position on frame 0 and glide smoothly to their new orbital slot.
+                val startX = when {
+                    !animateWarp -> targetX
+                    prev != null && prevCorePos != null -> prev.first - anchorX
+                    prev != null -> prev.first * 0.45f
+                    else -> targetX * 0.20f
                 }
-                val startY = if (animateWarp) {
-                    if (prev != null) prev.second * 0.42f else targetY * 0.24f
-                } else {
-                    targetY
+                val startY = when {
+                    !animateWarp -> targetY
+                    prev != null && prevCorePos != null -> prev.second - anchorY
+                    prev != null -> prev.second * 0.45f
+                    else -> targetY * 0.20f
+                }
+                val prevVisR = if (preservedOnScreen) prevRadii[satKey] else null
+                val startScale = when {
+                    !animateWarp -> 1f
+                    prevVisR != null -> (prevVisR / radius).coerceIn(0.65f, 1.35f)
+                    else -> 0.08f
                 }
 
                 val isFog = !node.isExplored
@@ -240,17 +271,17 @@ class ConstellationPhysicsEngine {
                     tag = node.tag,
                     x = startX,
                     y = startY,
-                    vx = if (animateWarp) cos(baseAngle) * 240f else 0f,
-                    vy = if (animateWarp) sin(baseAngle) * 240f * PORTRAIT_Y_STRETCH else 0f,
+                    vx = if (animateWarp && !preservedOnScreen) cos(baseAngle) * 115f else 0f,
+                    vy = if (animateWarp && !preservedOnScreen) sin(baseAngle) * 115f * PORTRAIT_Y_STRETCH else 0f,
                     baseRadius = radius,
                     orbitRadius = orbitRadius,
                     orbitAngle = baseAngle,
                     // Identical angular speed for every star in the same ring prevents clumping forever!
                     orbitSpeed = ringSpeeds[rIdx],
-                    currentScale = if (animateWarp) 0.12f else 1f,
+                    currentScale = startScale,
                     targetScale = 1f,
-                    spawnDelay = if (animateWarp) idx * 0.022f else 0f,
-                    spawnProgress = if (animateWarp) 0f else 1f,
+                    spawnDelay = if (animateWarp && !preservedOnScreen) 0.05f + idx * 0.032f else 0f,
+                    spawnProgress = if (!animateWarp || preservedOnScreen) 1f else 0f,
                     fogVeilAlpha = if (isFog) 1f else 0f,
                     targetFogVeilAlpha = if (isFog) 1f else 0f,
                     isCore = false,
@@ -259,7 +290,7 @@ class ConstellationPhysicsEngine {
                     phaseOffset = idx * 0.73f,
                 )
                 bodyList.add(body)
-                bodyByTag[body.tag.lowercase()] = body
+                bodyByTag[satKey] = body
             }
         }
 
@@ -271,9 +302,27 @@ class ConstellationPhysicsEngine {
         panVelX = 0f
         panVelY = 0f
         if (animateWarp) {
-            cameraZoom = defaultZoom + 0.24f
-            spawnShockwave(0f, 0f, 440f, 0.78f, ShockwaveKind.WARP, 0xFF7DD3FC.toInt())
+            warpTransitionRemainingSec = WARP_GLIDE_DURATION_SEC
+            if (prevCorePos != null) {
+                // Shift camera & active VFX by (-anchorX, -anchorY) so the newly promoted Core Star
+                // stays at its EXACT pixel coordinate on Frame 0 (even from far-panned views) and
+                // glides smoothly back toward targetCamera (0, 0).
+                cameraX -= anchorX
+                cameraY -= anchorY
+                for (i in activeShockwaves.indices) {
+                    activeShockwaves[i].x -= anchorX
+                    activeShockwaves[i].y -= anchorY
+                }
+                for (i in activeSparks.indices) {
+                    activeSparks[i].x -= anchorX
+                    activeSparks[i].y -= anchorY
+                }
+            } else {
+                cameraZoom = (defaultZoom + 0.14f).coerceAtMost(MAX_ZOOM)
+            }
+            spawnShockwave(0f, 0f, 440f, 0.92f, ShockwaveKind.WARP, 0xFF7DD3FC.toInt())
         } else {
+            warpTransitionRemainingSec = 0f
             cameraX = 0f
             cameraY = 0f
             cameraZoom = defaultZoom
@@ -282,6 +331,7 @@ class ConstellationPhysicsEngine {
 
     fun markExplored(tag: String, burstColor: Int = 0xFF38BDF8.toInt()) {
         val body = findBody(tag) ?: return
+        if (body.isExplored) return
         body.isExplored = true
         body.targetFogVeilAlpha = 0f
         body.highlightPulse = 1f
@@ -435,7 +485,12 @@ class ConstellationPhysicsEngine {
      * shockwave, or spark burst needs full 120Hz cadence; false when only ambient orbital drift runs.
      */
     fun hasHighFrequencyActivity(): Boolean {
-        if (draggedTag != null || activeShockwaves.isNotEmpty() || activeSparks.isNotEmpty() || sonarActiveProgress >= 0f) {
+        if (draggedTag != null ||
+            warpTransitionRemainingSec > 0f ||
+            activeShockwaves.isNotEmpty() ||
+            activeSparks.isNotEmpty() ||
+            sonarActiveProgress >= 0f
+        ) {
             return true
         }
         if (hypot(panVelX, panVelY) > 6f) return true
@@ -469,7 +524,12 @@ class ConstellationPhysicsEngine {
             panVelX = 0f
             panVelY = 0f
         }
-        val camAlpha = 1f - exp(-10.5f * dt)
+        if (warpTransitionRemainingSec > 0f) {
+            warpTransitionRemainingSec = max(0f, warpTransitionRemainingSec - dt)
+        }
+        val isWarpGliding = warpTransitionRemainingSec > 0f
+        val camK = if (isWarpGliding) WARP_CAMERA_K else STEADY_CAMERA_K
+        val camAlpha = 1f - exp(-camK * dt)
         cameraX += (targetCameraX - cameraX) * camAlpha
         cameraY += (targetCameraY - cameraY) * camAlpha
         cameraZoom += (targetCameraZoom - cameraZoom) * camAlpha
@@ -478,19 +538,20 @@ class ConstellationPhysicsEngine {
         val activeDragTag = draggedTag
         var draggedBody: Body? = null
         val n = bodyList.size
+        val activeSlotK = if (isWarpGliding) WARP_SLOT_SPRING_K else SLOT_SPRING_K
 
         for (i in 0 until n) {
             val b = bodyList[i]
             if (b.spawnDelay > 0f) {
                 b.spawnDelay = max(0f, b.spawnDelay - dt)
             } else if (b.spawnProgress < 1f) {
-                b.spawnProgress = min(1f, b.spawnProgress + dt * 3.1f)
+                b.spawnProgress = min(1f, b.spawnProgress + dt * 2.15f)
             }
 
             // Smooth fog veil transition + highlight pulse decay
-            b.fogVeilAlpha += (b.targetFogVeilAlpha - b.fogVeilAlpha) * (1f - exp(-7f * dt))
+            b.fogVeilAlpha += (b.targetFogVeilAlpha - b.fogVeilAlpha) * (1f - exp(-5.6f * dt))
             if (b.highlightPulse > 0f) {
-                b.highlightPulse = max(0f, b.highlightPulse - dt * 1.15f)
+                b.highlightPulse = max(0f, b.highlightPulse - dt * 1.05f)
             }
 
             val isDragged = activeDragTag != null && b.tag.equals(activeDragTag, ignoreCase = true)
@@ -500,7 +561,8 @@ class ConstellationPhysicsEngine {
 
             val easeSpawn = easeOutBack(b.spawnProgress)
             val desiredScale = b.targetScale * easeSpawn * (1f + 0.20f * b.dragLift)
-            b.currentScale += (desiredScale - b.currentScale) * (1f - exp(-14f * dt))
+            val scaleK = if (isWarpGliding) 6.5f else 14f
+            b.currentScale += (desiredScale - b.currentScale) * (1f - exp(-scaleK * dt))
 
             if (isDragged) {
                 // Tight spring tracking finger so dragging feels responsive yet organic
@@ -533,8 +595,8 @@ class ConstellationPhysicsEngine {
             // Smooth spring directly toward the star's portrait-spaced orbital slot
             val slotX = cos(b.orbitAngle) * idealR
             val slotY = sin(b.orbitAngle) * idealR * PORTRAIT_Y_STRETCH
-            val fx = (slotX - b.x) * SLOT_SPRING_K
-            val fy = (slotY - b.y) * SLOT_SPRING_K
+            val fx = (slotX - b.x) * activeSlotK
+            val fy = (slotY - b.y) * activeSlotK
 
             b.vx = (b.vx + fx * dt) * exp(-DAMPING * dt)
             b.vy = (b.vy + fy * dt) * exp(-DAMPING * dt)
@@ -722,7 +784,11 @@ class ConstellationPhysicsEngine {
         private const val DEFAULT_ZOOM_TRIPLE = 0.56f
         private const val DEFAULT_ZOOM_WIDE = 0.68f
         private const val DEFAULT_ZOOM_COMPACT = 0.88f
+        private const val STEADY_CAMERA_K = 10.5f
+        private const val WARP_CAMERA_K = 4.6f
+        private const val WARP_GLIDE_DURATION_SEC = 1.05f
         private const val SLOT_SPRING_K = 10.5f
+        private const val WARP_SLOT_SPRING_K = 6.2f
         private const val CORE_ANCHOR_K = 36f
         private const val REPULSION_K = 40f
         private const val DAMPING = 5.6f

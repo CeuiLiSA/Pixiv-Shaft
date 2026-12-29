@@ -41,6 +41,8 @@ class ConstellationViewModel @Inject constructor(
     private var crossEdgeJob: Job? = null
     private var searchJob: Job? = null
     private var fusionJob: Job? = null
+    private var fusionLoadMoreJob: Job? = null
+    private var activeFusionCursor: ConstellationTasteRepository.FusionPaginationCursor? = null
 
     fun initialize(initialTag: String?) {
         if (initialized) return
@@ -178,14 +180,16 @@ class ConstellationViewModel @Inject constructor(
         val nodeB = graph.findNode(tagB) ?: return
         if (nodeA.tag.equals(nodeB.tag, ignoreCase = true)) return
 
-        // Fusing an unexplored fog star also clears its fog!
-        markDiscoveredIfFog(nodeA)
-        markDiscoveredIfFog(nodeB)
+        // Fusing an unexplored fog star also clears its fog without shifting the camera!
+        markDiscoveredIfFog(nodeA, focusCamera = false)
+        markDiscoveredIfFog(nodeB, focusCamera = false)
 
         val pair = FusionPair(starA = nodeA, starB = nodeB)
         _events.tryEmit(ConstellationEvent.FusionTriggered(nodeA, nodeB))
 
         fusionJob?.cancel()
+        fusionLoadMoreJob?.cancel()
+        activeFusionCursor = null
         fusionJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -205,6 +209,7 @@ class ConstellationViewModel @Inject constructor(
                     r18 = currentR18,
                     excludeAi = excludeAi,
                 )
+                activeFusionCursor = result.nextCursor
                 val nextState = if (result.illusts.isEmpty()) {
                     FusionFeedState.Empty(pair)
                 } else {
@@ -213,6 +218,8 @@ class ConstellationViewModel @Inject constructor(
                         illusts = result.illusts,
                         exactMatchCount = result.exactMatchCount,
                         sourceKind = result.sourceKind,
+                        hasMore = result.hasMore,
+                        isLoadingMore = false,
                     )
                 }
                 _uiState.update { it.copy(fusionState = nextState) }
@@ -227,6 +234,67 @@ class ConstellationViewModel @Inject constructor(
         }
     }
 
+    fun loadMoreFusionWorks() {
+        val current = _uiState.value.fusionState as? FusionFeedState.Ready ?: return
+        if (current.isLoadingMore || !current.hasMore) return
+        val cursor = activeFusionCursor ?: return
+
+        _uiState.update { state ->
+            val ready = state.fusionState as? FusionFeedState.Ready ?: return@update state
+            if (ready.pair != current.pair) return@update state
+            state.copy(fusionState = ready.copy(isLoadingMore = true))
+        }
+
+        fusionLoadMoreJob?.cancel()
+        fusionLoadMoreJob = viewModelScope.launch {
+            val excludeAi = try {
+                IllustNovelFilter.isAiFilterEnabled()
+            } catch (_: Throwable) {
+                false
+            }
+            try {
+                val existingIds = current.illusts.mapTo(HashSet(current.illusts.size)) { it.id }
+                val next = repository.fetchNextFusionPage(
+                    starA = current.pair.starA,
+                    starB = current.pair.starB,
+                    r18 = currentR18,
+                    excludeAi = excludeAi,
+                    cursor = cursor,
+                    existingIds = existingIds,
+                )
+                activeFusionCursor = next.nextCursor
+                _uiState.update { state ->
+                    val ready = state.fusionState as? FusionFeedState.Ready ?: return@update state
+                    if (ready.pair != current.pair) return@update state
+                    val merged = if (next.illusts.isEmpty()) {
+                        ready.illusts
+                    } else {
+                        val seen = ready.illusts.mapTo(HashSet(ready.illusts.size + next.illusts.size)) { it.id }
+                        ready.illusts + next.illusts.filter { seen.add(it.id) }
+                    }
+                    val addedCount = merged.size - ready.illusts.size
+                    state.copy(
+                        fusionState = ready.copy(
+                            illusts = merged,
+                            exactMatchCount = ready.exactMatchCount + addedCount,
+                            hasMore = next.hasMore,
+                            isLoadingMore = false,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.w(t, "constellation fusion loadMore failed")
+                _uiState.update { state ->
+                    val ready = state.fusionState as? FusionFeedState.Ready ?: return@update state
+                    if (ready.pair != current.pair) return@update state
+                    state.copy(fusionState = ready.copy(isLoadingMore = false))
+                }
+            }
+        }
+    }
+
     fun openFusionResultsSheet() {
         if (_uiState.value.fusionState is FusionFeedState.Idle) return
         _uiState.update { it.copy(fusionPresentation = FusionPresentation.RESULTS_SHEET) }
@@ -234,6 +302,8 @@ class ConstellationViewModel @Inject constructor(
 
     fun dismissFusion() {
         fusionJob?.cancel()
+        fusionLoadMoreJob?.cancel()
+        activeFusionCursor = null
         _uiState.update {
             it.copy(
                 fusionState = FusionFeedState.Idle,
@@ -270,7 +340,7 @@ class ConstellationViewModel @Inject constructor(
         }
     }
 
-    private fun markDiscoveredIfFog(node: ConstellationNode) {
+    private fun markDiscoveredIfFog(node: ConstellationNode, focusCamera: Boolean) {
         if (node.isExplored) return
         val uid = SessionManager.loggedInUid
         val key = ConstellationTagNormalizer.canonicalKey(node.tag)
@@ -316,6 +386,7 @@ class ConstellationViewModel @Inject constructor(
                     tag = node.tag,
                     displayTitle = node.displayTitle,
                     sessionDiscoveries = _uiState.value.totalDiscoveredInSession,
+                    focusCamera = focusCamera,
                 ),
             )
         }
@@ -332,9 +403,17 @@ class ConstellationViewModel @Inject constructor(
         crossEdgeJob?.cancel()
         activeLoadJob = viewModelScope.launch {
             val uid = SessionManager.loggedInUid
+            var clearingFog = false
+            var fogRevealStartNanos = 0L
             if (clearFogIfNeeded) {
                 val node = _uiState.value.graph?.findNode(tag)
-                if (node != null) markDiscoveredIfFog(node)
+                if (node != null) {
+                    if (!node.isExplored) {
+                        clearingFog = true
+                        fogRevealStartNanos = System.nanoTime()
+                    }
+                    markDiscoveredIfFog(node, focusCamera = true)
+                }
             }
 
             val taste = tasteSnapshot ?: repository.loadLocalTasteSnapshot(uid).also {
@@ -363,6 +442,12 @@ class ConstellationViewModel @Inject constructor(
                 )
             ) {
                 is ConstellationTasteRepository.GraphFetchOutcome.Success -> {
+                    // Let the golden fog-dissolve veil & artwork reveal breathe before gliding into center
+                    if (clearingFog) {
+                        val elapsedMs = (System.nanoTime() - fogRevealStartNanos) / 1_000_000L
+                        val remainMs = FOG_REVEAL_MIN_BEAT_MS - elapsedMs
+                        if (remainMs > 0L) delay(remainMs)
+                    }
                     val graph = outcome.graph
                     _uiState.update { state ->
                         val nextTrail = if (appendTrail) {
@@ -442,5 +527,6 @@ class ConstellationViewModel @Inject constructor(
 
     companion object {
         private const val MAX_TRAIL_LENGTH = 8
+        private const val FOG_REVEAL_MIN_BEAT_MS = 480L
     }
 }

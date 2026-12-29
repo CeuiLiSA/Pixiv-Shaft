@@ -261,4 +261,98 @@ class ConstellationEngineTest {
         assertEquals(0f, settled.rotationZDeg, 0.001f)
         assertEquals(0f, settled.translationYFrac, 0.001f)
     }
+
+    @Test
+    fun `warping to an existing satellite preserves screen position continuity and glides smoothly to center`() {
+        val engine = ConstellationPhysicsEngine()
+        val initialGraph = sampleGraph()
+        engine.loadGraph(initialGraph, animateWarp = false)
+        repeat(90) { engine.step(1f / 60f) }
+
+        val cx = 205f
+        val cy = 440f
+        val fogBefore = requireNotNull(engine.findBody("星空"))
+        val coreBefore = requireNotNull(engine.findBody("初音ミク"))
+        val fogScreenBeforeX = engine.worldToScreenX(fogBefore.x, cx)
+        val fogScreenBeforeY = engine.worldToScreenY(fogBefore.y, cy)
+        val coreScreenBeforeX = engine.worldToScreenX(coreBefore.x, cx)
+        val coreScreenBeforeY = engine.worldToScreenY(coreBefore.y, cy)
+
+        // Warp to "星空" as the new core with "初音ミク" as a returning satellite
+        val nextCore = ConstellationNode(tag = "星空", workCount = 95_000, isCore = true, isExplored = true)
+        val nextSats = listOf(
+            ConstellationNode(tag = "初音ミク", workCount = 240_000, coCount = 12_000, affinityScore = 8.5, isExplored = true),
+            ConstellationNode(tag = "銀河", workCount = 45_000, coCount = 4_200, affinityScore = 7.0, isExplored = false),
+        )
+        val nextGraph = ConstellationGraph(
+            core = nextCore,
+            satellites = nextSats,
+            edges = nextSats.map { ConstellationEdge(nextCore.tag, it.tag, 0.7f, it.coCount) },
+        )
+
+        engine.loadGraph(nextGraph, animateWarp = true)
+        val promotedCore = requireNotNull(engine.findBody("星空"))
+        val returningSat = requireNotNull(engine.findBody("初音ミク"))
+
+        // Frame 0 continuity: ZERO jump in screen coordinates for promoted core & returning old core!
+        assertEquals(fogScreenBeforeX, engine.worldToScreenX(promotedCore.x, cx), 0.5f)
+        assertEquals(fogScreenBeforeY, engine.worldToScreenY(promotedCore.y, cy), 0.5f)
+        assertEquals(coreScreenBeforeX, engine.worldToScreenX(returningSat.x, cx), 0.5f)
+        assertEquals(coreScreenBeforeY, engine.worldToScreenY(returningSat.y, cy), 0.5f)
+
+        // Over ~1.5s of smooth glide, promoted core settles smoothly into dead-center screen
+        repeat(100) { engine.step(1f / 60f) }
+        assertEquals(cx, engine.worldToScreenX(promotedCore.x, cx), 2.5f)
+        assertEquals(cy, engine.worldToScreenY(promotedCore.y, cy), 2.5f)
+    }
+
+    @Test
+    fun `markExplored is idempotent and does not double spawn fog reveal bursts`() {
+        val engine = ConstellationPhysicsEngine()
+        engine.loadGraph(sampleGraph(), animateWarp = false)
+
+        engine.markExplored("星空")
+        val shockwavesAfterFirst = engine.shockwaves.size
+        val sparksAfterFirst = engine.sparks.size
+        assertEquals(1, shockwavesAfterFirst)
+        assertTrue(sparksAfterFirst > 0)
+
+        // Calling a second time (e.g., bindGraph + FogCleared event) must be a no-op
+        engine.markExplored("星空")
+        assertEquals(shockwavesAfterFirst, engine.shockwaves.size)
+        assertEquals(sparksAfterFirst, engine.sparks.size)
+    }
+
+    @Test
+    fun `warping from far panned camera preserves exact Frame-0 screen position without clamp jump`() {
+        val engine = ConstellationPhysicsEngine()
+        engine.loadGraph(sampleGraph(), animateWarp = false)
+        repeat(60) { engine.step(1f / 60f) }
+
+        val targetBefore = requireNotNull(engine.findBody("星空"))
+        val panSign = if (targetBefore.x >= 0f) 1f else -1f
+        engine.panByScreenDelta(panSign * 560f, 0f)
+        repeat(10) { engine.step(1f / 60f) }
+
+        val cx = 205f
+        val cy = 440f
+        val beforeScreenX = engine.worldToScreenX(targetBefore.x, cx)
+        val beforeScreenY = engine.worldToScreenY(targetBefore.y, cy)
+
+        val nextGraph = ConstellationGraph(
+            core = ConstellationNode(tag = "星空", workCount = 95_000, isCore = true, isExplored = true),
+            satellites = listOf(
+                ConstellationNode(tag = "初音ミク", workCount = 240_000, coCount = 12_000, affinityScore = 8.5, isExplored = true),
+            ),
+            edges = listOf(ConstellationEdge("星空", "初音ミク", 0.8f, 12_000)),
+        )
+        engine.loadGraph(nextGraph, animateWarp = true)
+        val promoted = requireNotNull(engine.findBody("星空"))
+        assertEquals(beforeScreenX, engine.worldToScreenX(promoted.x, cx), 0.5f)
+        assertEquals(beforeScreenY, engine.worldToScreenY(promoted.y, cy), 0.5f)
+
+        repeat(140) { engine.step(1f / 60f) }
+        assertEquals(cx, engine.worldToScreenX(promoted.x, cx), 3.0f)
+        assertEquals(cy, engine.worldToScreenY(promoted.y, cy), 3.0f)
+    }
 }

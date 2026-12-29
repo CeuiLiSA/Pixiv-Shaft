@@ -121,6 +121,8 @@ sealed interface FusionFeedState {
         val illusts: List<Illust>,
         val exactMatchCount: Int,
         val sourceKind: FusionSourceKind,
+        val hasMore: Boolean = false,
+        val isLoadingMore: Boolean = false,
     ) : FusionFeedState
     data class Empty(val pair: FusionPair) : FusionFeedState
     data class Error(val pair: FusionPair, val message: String) : FusionFeedState
@@ -159,6 +161,7 @@ sealed interface ConstellationEvent {
         val tag: String,
         val displayTitle: String,
         val sessionDiscoveries: Int,
+        val focusCamera: Boolean = false,
     ) : ConstellationEvent
 
     data class FusionTriggered(
