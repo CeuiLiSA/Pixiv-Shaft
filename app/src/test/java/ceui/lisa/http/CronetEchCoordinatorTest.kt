@@ -1271,4 +1271,54 @@ class CronetEchCoordinatorTest {
         assertEquals(secondGen, coordinator.currentFallbackGeneration())
         assertTrue(coordinator.getStatusSummary().fallbackPlainQuic)
     }
+
+    @Test
+    fun `tryFuseAfterRecentRefresh does not falsely fuse while acceptNewConfig is persisting new config`() {
+        val native = FakeNativeBridge()
+        val freshConfig = makeEchConfigList(0x61.toByte())
+        lateinit var coordinator: CronetEchCoordinator
+        var fuseResultDuringSave: Long? = -1L
+
+        val persistence = object : CronetEchConfigStore.Persistence {
+            var stored: CronetEchConfigStore.StoredEchConfig? = null
+
+            override fun load(): CronetEchConfigStore.StoredEchConfig? = stored
+            override fun save(bytes: ByteArray, source: String, updatedAtMs: Long) {
+                // Simulate concurrent stale rejection checking tryFuseAfterRecentRefresh before syncNativeConfig finishes.
+                fuseResultDuringSave = coordinator.tryFuseAfterRecentRefresh()
+                stored = CronetEchConfigStore.StoredEchConfig(bytes.copyOf(), source, updatedAtMs)
+            }
+            override fun clear() {
+                stored = null
+            }
+        }
+
+        coordinator = CronetEchCoordinator(
+            nativeBridge = native,
+            persistence = persistence,
+            tcpExchangeRunner = object : CronetEchCoordinator.TcpExchangeRunner {
+                override fun runExchange(
+                    edgeIp: String,
+                    timeoutMs: Long,
+                    cancelCheck: () -> Boolean,
+                ): CronetEchCoordinator.TcpExchangeOutcome =
+                    CronetEchCoordinator.TcpExchangeOutcome(null, null, "unused")
+            },
+            systemDnsFallback = object : CronetEchCoordinator.SystemDnsFallback {
+                override fun queryEchConfig(timeoutMs: Long, cancelCheck: () -> Boolean): ByteArray? =
+                    freshConfig.copyOf()
+            },
+            tryEchEnabledProvider = { true },
+            directConnectEnabledProvider = { true },
+            clockMs = { 1000L },
+        )
+
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 1L)
+        val res = coordinator.refreshEchConfig("104.18.42.239", force = true)
+        assertTrue(res.canUseEch)
+        assertTrue(res.configUpdated)
+        assertNull("Concurrent stale rejection during persistence.save must not fuse new config", fuseResultDuringSave)
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+        assertTrue(native.lastQuicEnabled)
+    }
 }

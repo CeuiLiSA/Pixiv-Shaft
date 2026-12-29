@@ -1388,6 +1388,128 @@ class CronetEdgeRouterTest {
     }
 
     @Test
+    fun `stale concurrent rejection after unchanged config verification reuses window without re-running refresh`() {
+        val baseConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x53 }
+        val native = FakeEchNativeBridge()
+        native.persistence.saved = CronetEchConfigStore.StoredEchConfig(
+            baseConfig.copyOf(),
+            CronetEchConfigStore.SOURCE_QUIC_RETRY,
+            100L,
+        )
+        val refreshProbeCalls = AtomicInteger(0)
+        val coordinator = newEchCoordinator(
+            native = native,
+            tcpExchange = { _, _, _ ->
+                refreshProbeCalls.incrementAndGet()
+                native.snapshot = native.snapshot.copy(
+                    tcpAcceptedCount = native.snapshot.tcpAcceptedCount + 1L,
+                )
+                CronetEchCoordinator.TcpExchangeOutcome(200, "h2", null)
+            },
+            quicExchange = { _, _, _ ->
+                CronetEchCoordinator.TcpExchangeOutcome(null, null, "ERR_QUIC_PROTOCOL_ERROR")
+            },
+        )
+        val engineCreates = AtomicInteger(0)
+        val router = newTestRouter(
+            engineCreator = { ip, _ ->
+                engineCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            echCoordinator = coordinator,
+        )
+        router.acquireActiveEngine()!!.release()
+
+        // Request A verifies unchanged config after rejection #1 and rotates engine.
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 1L)
+        val first = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(first.shouldRetryIdempotent)
+        assertTrue(first.echRecovered)
+        assertEquals(1, refreshProbeCalls.get())
+        assertEquals(2, engineCreates.get())
+
+        // Stale concurrent Request B from the same rejection #1 must neither fuse nor trigger a second refresh race.
+        val stale = router.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(stale.shouldRetryIdempotent)
+        assertTrue(stale.echRecovered)
+        assertEquals(1, refreshProbeCalls.get())
+        assertEquals(2, engineCreates.get())
+        assertFalse(coordinator.getStatusSummary().fallbackPlainQuic)
+    }
+
+    @Test
+    fun `sibling router rotates once on SAME_AS_CURRENT retry after other router fused to plain QUIC`() {
+        val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x54 }
+        val native = FakeEchNativeBridge()
+        val coordinator = newEchCoordinator(native)
+        native.quicRetryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 1L,
+            retrySeq = 1L,
+            quicRejectedCount = 1L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 1L,
+        )
+        assertEquals(
+            CronetEchCoordinator.PendingRetryAdoption.UPDATED,
+            coordinator.adoptPendingRetryConfig(),
+        )
+
+        val apiCreates = AtomicInteger(0)
+        val imageCreates = AtomicInteger(0)
+        val apiRouter = newTestRouter(
+            engineCreator = { ip, _ ->
+                apiCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            echCoordinator = coordinator,
+        )
+        val imageRouter = newTestRouter(
+            engineCreator = { ip, _ ->
+                imageCreates.incrementAndGet()
+                FakeCronetEngine(ip)
+            },
+            echCoordinator = coordinator,
+        )
+        apiRouter.acquireActiveEngine()!!.release()
+        imageRouter.acquireActiveEngine()!!.release()
+
+        // API router triggers plain-QUIC fallback.
+        native.snapshot = native.snapshot.copy(quicRejectedCount = 2L)
+        val apiOutcome = apiRouter.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertFalse(apiOutcome.echRecovered)
+        assertEquals(2, apiCreates.get())
+        assertEquals(1, imageCreates.get())
+
+        // Image router's old engine fails and produces a SAME_AS_CURRENT retry_configs -> must rotate once.
+        native.quicRetryBytes = freshConfig
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 2L,
+            retrySeq = 2L,
+            quicRejectedCount = 3L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 2L,
+        )
+        val imageSameAsCurrent = imageRouter.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(imageSameAsCurrent.shouldRetryIdempotent)
+        assertFalse(imageSameAsCurrent.echRecovered)
+        assertEquals(2, imageCreates.get())
+
+        // Another SAME_AS_CURRENT retry for the same fallback generation must not rotate again.
+        native.snapshot = native.snapshot.copy(
+            obsSeq = 3L,
+            retrySeq = 3L,
+            quicRejectedCount = 4L,
+            lastRetryIsQuic = true,
+            quicRetrySeq = 3L,
+        )
+        val imageDuplicate = imageRouter.onTransportFailureWithEch("104.18.42.239", observedQuicEchRejected = true)
+        assertTrue(imageDuplicate.shouldRetryIdempotent)
+        assertFalse(imageDuplicate.echRecovered)
+        assertEquals(2, imageCreates.get())
+    }
+
+    @Test
     fun `sibling router sharing coordinator rotates once when other router fuses to plain QUIC`() {
         val freshConfig = CronetEchConfigStore.seedBytes().copyOf().also { it[6] = 0x52 }
         val native = FakeEchNativeBridge()

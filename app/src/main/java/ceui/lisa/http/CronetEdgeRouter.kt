@@ -917,12 +917,17 @@ internal class CronetEdgeRouter(
         CronetEchCoordinator.PendingRetryAdoption.SAME_AS_CURRENT -> {
             // 服务端 retry_configs 与当前配置一致：拒绝来自旧配置/旧引擎的残留握手，
             // 重建引擎清掉旧连接后继续用当前 ECH 配置重试（带短冷却，避免并发拒绝反复轮换）。
-            val fallback = coordinator.isInPlainQuicFallback()
-            if (!fallback) rotateActiveEngineAfterEchUpdate(failedIp)
+            // 若另一套共享 Coordinator 的 Router 已触发普通 QUIC 回退，仍按熔断代数给当前 Router 补轮换一次。
+            val fallbackGeneration = coordinator.currentFallbackGeneration()
+            if (fallbackGeneration != null) {
+                rotateActiveEngineAfterEchUpdate(failedIp, fallbackGeneration = fallbackGeneration)
+            } else {
+                rotateActiveEngineAfterEchUpdate(failedIp)
+            }
             FailoverOutcome(
                 shouldRetryIdempotent = true,
                 activeIp = activeEdgeIp,
-                echRecovered = !fallback,
+                echRecovered = fallbackGeneration == null,
             )
         }
         CronetEchCoordinator.PendingRetryAdoption.NONE -> null
@@ -944,9 +949,9 @@ internal class CronetEdgeRouter(
                 echRecovered = false,
             )
         }
-        if (coordinator.wasRecentlyRefreshed()) {
-            // 刚刷新成功但本次拒绝来自刷新前旧引擎/旧握手的残留（并发请求可能已消费掉 pending 槽）：
-            // 重建引擎用当前新配置重试即可（带短冷却，避免 15s 窗口内反复清空连接池）。
+        if (coordinator.hasRecentRefreshWindow()) {
+            // 刚刷新/验证成功但本次拒绝来自刷新前旧引擎/旧握手的残留（并发请求可能已消费掉 pending 槽）：
+            // 重建引擎用当前新配置重试即可（带短冷却，避免 15s 窗口内反复清空连接池或重复起双引擎竞速）。
             rotateActiveEngineAfterEchUpdate(failedIp, force = false)
             return FailoverOutcome(
                 shouldRetryIdempotent = true,

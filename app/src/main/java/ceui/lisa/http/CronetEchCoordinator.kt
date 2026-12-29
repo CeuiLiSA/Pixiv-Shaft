@@ -326,10 +326,16 @@ internal class CronetEchCoordinator(
         if (fallbackToPlainQuic && fallbackGeneration > 0L) fallbackGeneration else null
     }
 
-    /** 最近一次 ECH 配置刷新是否仍在短窗口内（不代表刷新后的新配置被拒）。 */
+    /** 最近一次 ECH 配置刷新是否仍在短窗口内（仅配置字节实际变更时置位）。 */
     fun wasRecentlyRefreshed(): Boolean = synchronized(lock) {
         lastRefreshedAtMs != Long.MIN_VALUE &&
             clockMs() - lastRefreshedAtMs < RECENT_REFRESH_WINDOW_MS
+    }
+
+    /** 最近一次 ECH 配置更新或未变刷新验证是否仍在短窗口内，用于合并并发残留拒绝。 */
+    fun hasRecentRefreshWindow(): Boolean = synchronized(lock) {
+        val lastAnchor = maxOf(lastRefreshedAtMs, lastRefreshVerifiedAtMs)
+        lastAnchor != Long.MIN_VALUE && clockMs() - lastAnchor < RECENT_REFRESH_WINDOW_MS
     }
 
     fun fallbackToPlainQuic() {
@@ -1100,12 +1106,18 @@ internal class CronetEchCoordinator(
                                     lastProactiveProbeFailedAtMs = Long.MIN_VALUE
                                     lastProactiveConfirmedAtMs = clockMs()
                                     lastRefreshVerifiedAtMs = clockMs()
-                                }
-                                syncNativeConfig()
-                                synchronized(lock) {
                                     quicRejectedBaselineAfterRefresh = runCatching {
                                         nativeBridge.getObservationSnapshot().quicRejectedCount
                                     }.getOrDefault(0L)
+                                }
+                                syncNativeConfig()
+                                synchronized(lock) {
+                                    val postSyncRejected = runCatching {
+                                        nativeBridge.getObservationSnapshot().quicRejectedCount
+                                    }.getOrDefault(0L)
+                                    if (postSyncRejected > quicRejectedBaselineAfterRefresh) {
+                                        quicRejectedBaselineAfterRefresh = postSyncRejected
+                                    }
                                 }
                             }
                             winnerFound.set(true)
@@ -1190,15 +1202,21 @@ internal class CronetEchCoordinator(
             lastProactiveConfirmedAtMs = Long.MIN_VALUE
             lastRefreshedAtMs = clockMs()
             lastRefreshVerifiedAtMs = Long.MIN_VALUE
+            quicRejectedBaselineAfterRefresh = runCatching {
+                nativeBridge.getObservationSnapshot().quicRejectedCount
+            }.getOrDefault(0L)
             true
         }
         if (!updated) return false
         runCatching { persistence.save(bytes, source, nowWall) }
         syncNativeConfig()
         synchronized(lock) {
-            quicRejectedBaselineAfterRefresh = runCatching {
+            val postSyncRejected = runCatching {
                 nativeBridge.getObservationSnapshot().quicRejectedCount
             }.getOrDefault(0L)
+            if (postSyncRejected > quicRejectedBaselineAfterRefresh) {
+                quicRejectedBaselineAfterRefresh = postSyncRejected
+            }
         }
         return true
     }
