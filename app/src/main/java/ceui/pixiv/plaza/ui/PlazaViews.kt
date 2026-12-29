@@ -414,6 +414,10 @@ internal class PostView(
     private val images = PlazaIllustGrid(context).apply { orientation = VERTICAL }
     private val topicChip = context.label("", 12f, 600, palette.textAccent)
     private val reference = context.label("", 13f, 600, palette.textAccent)
+    private val stickerReactions = FlexboxLayout(context).apply {
+        flexWrap = FlexWrap.WRAP
+        isVisible = false
+    }
     private val reactions = FlexboxLayout(context).apply { flexWrap = FlexWrap.WRAP }
     private val comments = LinearLayout(context).apply { orientation = VERTICAL }
     private val commentPreviewFill = ColorUtils.compositeColors(palette.alpha08, palette.cardFill)
@@ -472,6 +476,7 @@ internal class PostView(
         group(images)
         group(topicChip, 10)
         group(reference)
+        group(stickerReactions, 10)
         group(reactions)
         group(comments, 12)
         group(commentsTitle)
@@ -574,6 +579,7 @@ internal class PostView(
         spacing(images, if (detail) 16 else 12)
         spacing(topicChip, if (detail) 14 else 10)
         spacing(reference, if (detail) 14 else 12)
+        spacing(stickerReactions, if (detail) 12 else 10)
         spacing(reactions, if (detail) 12 else 8)
         spacing(comments, 12)
         commentsTitle.layoutParams = (commentsTitle.layoutParams as LayoutParams).apply {
@@ -642,7 +648,7 @@ internal class PostView(
         images.isVisible = tiles.isNotEmpty()
         images.onMeasured = { bindImages(tiles) }
         bindImages(tiles)
-        bindReactions(post, busy, onLike, onReact, onReply)
+        bindReactions(post, busy, comment, onLike, onReact, onReply)
         bindComments(post, detail, comment, onReply)
         commentsTitle.isVisible = detail
         commentsTitle.bind(displayCommentCount ?: post.replyCount)
@@ -660,11 +666,14 @@ internal class PostView(
             name.textSize = 14f
             more.isVisible = false
             heading.gravity = Gravity.TOP
-            listOf(title, body, images, reference, reactions, comments, commentFooter).forEach { v ->
+            listOf(title, body, images, reference, stickerReactions, reactions, comments, commentFooter).forEach { v ->
                 spacing(
                     v,
                     if (v == body && post.title.isBlank()) -16
-                    else if (v == body) 4 else if (v == commentFooter) 8 else 12,
+                    else if (v == body) 4
+                    else if (v == reactions && stickerReactions.isVisible) 2
+                    else if (v == commentFooter) 8
+                    else 12,
                     44,
                 )
             }
@@ -720,11 +729,27 @@ internal class PostView(
     private fun bindReactions(
         post: PlazaPost,
         busy: Boolean,
+        comment: Boolean,
         onLike: (PlazaPost) -> Unit,
         onReact: (PlazaPost, String) -> Unit,
         onReply: ((PlazaPost) -> Unit)?,
     ) {
         reactions.removeAllViews()
+        val (squareStickers, pillReactions) = post.reactions.partition(::isSquareStickerReaction)
+        stickerReactions.bindSquareStickerReactions(
+            reactions = squareStickers,
+            palette = palette,
+            tileDp = if (comment) 68 else 76,
+            busy = busy,
+            onReact = { reaction -> onReact(post, reaction.emoji) },
+        )
+        (reactions.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val top = context.dp(if (squareStickers.isNotEmpty()) 2 else if (detailMode) 12 else 8)
+            if (lp.topMargin != top) {
+                lp.topMargin = top
+                reactions.layoutParams = lp
+            }
+        }
         val numbers = NumberFormat.getIntegerInstance(context.resources.configuration.locales[0])
         fun chip(
             text: String,
@@ -852,7 +877,7 @@ internal class PostView(
             }
             onLike(post)
         }
-        post.reactions.forEach { reaction ->
+        pillReactions.forEach { reaction ->
             val count = numbers.format(reaction.count)
             chip(
                 if (reaction.stickerId != null) count else "${reaction.emoji} $count",
@@ -1159,6 +1184,8 @@ internal class PostView(
         renderedTiles = null
         renderedWidth = -1
         clearImages()
+        stickerReactions.removeAllViews()
+        stickerReactions.isVisible = false
     }
 }
 

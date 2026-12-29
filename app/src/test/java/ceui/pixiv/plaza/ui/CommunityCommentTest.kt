@@ -359,6 +359,74 @@ class CommunityCommentTest {
         }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `shaft-chan comment reactions render as 68dp square tiles, reuse views in place, and bound badge at 2x font`() {
+        val base = RuntimeEnvironment.getApplication()
+        val config = Configuration(base.resources.configuration).apply { fontScale = 2f }
+        val ctx = ContextThemeWrapper(base.createConfigurationContext(config), R.style.AppTheme)
+        val glide = Glide.with(ctx)
+        val root = sampleComment(
+            id = 30L,
+            uid = 100L,
+            name = "meppoi",
+            text = "看到这个画单的人有福了",
+            reactions = listOf(
+                PlazaReaction("sticker:900001000005", 1234, selected = true, stickerId = 900001000005L),
+                PlazaReaction("😂", 2, selected = false),
+            ),
+        )
+        val view = CommentThreadView(ctx, glide, viewerUid = { 100L })
+        view.bind(root, targetOwnerUid = 100L, expansion = null, busyIds = emptySet(), callbacks = NoOpCommentCallbacks)
+        val widthPx = (360 * ctx.resources.displayMetrics.density).toInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        val tileSizePx = (68 * ctx.resources.displayMetrics.density).toInt()
+        val squareTile = findSquareStickerTiles(view, tileSizePx).single() as android.widget.FrameLayout
+        val artworkBefore = (0 until squareTile.childCount).map(squareTile::getChildAt)
+            .filterIsInstance<ceui.pixiv.sticker.StickerImageView>().single()
+        val badge = (0 until squareTile.childCount).map(squareTile::getChildAt)
+            .filterIsInstance<TextView>().single()
+        assertTrue(
+            "Badge width=${badge.measuredWidth} must stay inside tile=$tileSizePx at 2x fontScale",
+            badge.measuredWidth <= tileSizePx,
+        )
+        assertTrue(
+            "Badge height=${badge.measuredHeight} lineCount=${badge.lineCount} textSize=${badge.textSize} must not cover half of tile=$tileSizePx",
+            badge.measuredHeight <= tileSizePx / 2,
+        )
+
+        // Rebinding same sticker during busy/selected state transition reuses exact StickerImageView in place.
+        val updated = root.copy(
+            reactions = listOf(
+                PlazaReaction("sticker:900001000005", 1235, selected = false, stickerId = 900001000005L),
+                PlazaReaction("😂", 2, selected = false),
+            ),
+        )
+        view.bind(updated, targetOwnerUid = 100L, expansion = null, busyIds = setOf(30L), callbacks = NoOpCommentCallbacks)
+        val squareTileAfter = findSquareStickerTiles(view, tileSizePx).single() as android.widget.FrameLayout
+        val artworkAfter = (0 until squareTileAfter.childCount).map(squareTileAfter::getChildAt)
+            .filterIsInstance<ceui.pixiv.sticker.StickerImageView>().single()
+        org.junit.Assert.assertSame("StickerImageView must be reused across busy/selected rebinds", artworkBefore, artworkAfter)
+        assertEquals("1,235", badge.text.toString())
+        assertFalse(squareTileAfter.isEnabled)
+        view.clear()
+    }
+
+    private fun findSquareStickerTiles(root: View, expectedPx: Int): List<View> {
+        val out = ArrayList<View>()
+        if (root is android.widget.FrameLayout && root.width == expectedPx && root.height == expectedPx) {
+            out += root
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) out += findSquareStickerTiles(root.getChildAt(i), expectedPx)
+        }
+        return out
+    }
+
     @Test
     fun `artlist detail header renders three tabs including comments tab badge at narrow width and large font`() {
         val base = RuntimeEnvironment.getApplication()

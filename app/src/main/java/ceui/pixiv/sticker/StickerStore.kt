@@ -12,7 +12,11 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
 /** Disk transaction used only on Dispatchers.IO, serialized by StickerRepository. */
-class StickerStore(private val root: File, private val event: (String) -> Unit = {}) {
+class StickerStore(
+    private val root: File,
+    private val event: (String) -> Unit = {},
+    private val source: StickerSource = StickerSource.WEAVER,
+) {
     private val gson = Gson()
     private data class ExtractedFile(val path: String, val size: Long, val crc: Long)
     private data class Extraction(val sha256: String, val files: List<ExtractedFile>)
@@ -26,7 +30,7 @@ class StickerStore(private val root: File, private val event: (String) -> Unit =
     }
 
     fun savedCatalog(): StickerCatalog? = File(root, "catalog.json").takeIf { it.isFile }?.let {
-        gson.fromJson(it.readText(), StickerCatalog::class.java).also { catalog -> catalog.validate() }
+        gson.fromJson(it.readText(), StickerCatalog::class.java).also { catalog -> catalog.validate(source) }
     }
 
     fun prepare(
@@ -35,7 +39,7 @@ class StickerStore(private val root: File, private val event: (String) -> Unit =
         progress: (String, Long, Long) -> Unit,
         checkCancelled: () -> Unit = {},
     ): Ready {
-        catalog.validate()
+        catalog.validate(source)
         check(root.mkdirs() || root.isDirectory)
         val raw = gson.toJson(catalog)
         val generation = hash(raw.toByteArray())
@@ -65,7 +69,12 @@ class StickerStore(private val root: File, private val event: (String) -> Unit =
                 partial.delete()
                 try {
                     progress("download", completed, total)
-                    event("download_start url=${StickerDownloadSource.url(pkg)} destination=${partial.path}")
+                    val downloadUrl = if (source == StickerSource.SHAFT_CHAN) {
+                        StickerDownloadSource.cdnUrl(pkg)
+                    } else {
+                        StickerDownloadSource.url(pkg)
+                    }
+                    event("download_start url=$downloadUrl destination=${partial.path}")
                     download(pkg, partial) { bytes -> checkCancelled(); progress("download", completed + bytes, total) }
                     check(partial.length() == pkg.size && hash(partial, checkCancelled) == pkg.sha256) { "Sticker ZIP checksum mismatch" }
                     check(partial.renameTo(zip)) { "Cannot commit sticker ZIP" }
@@ -145,6 +154,21 @@ class StickerStore(private val root: File, private val event: (String) -> Unit =
 
     private fun resolveImages(catalog: StickerCatalog): Map<Long, List<Pair<Int, File>>> {
         val images = linkedMapOf<Long, List<Pair<Int, File>>>()
+        if (source == StickerSource.SHAFT_CHAN) {
+            val pack = catalog.packs.getValue(StickerCatalog.SHAFT_CHAN_TYPE)
+            val pkg = pack.pkgList.single()
+            val filesRoot = File(root, "packages/${pkg.sha256}/files")
+            for (sticker in pack.stickers()) {
+                val local = sticker.media.resourceList.sortedBy { it.width }.map { resource ->
+                    val relative = URI(resource.url).path.removePrefix("/")
+                    val file = safeChild(filesRoot, relative)
+                    check(file.isFile && file.length() > 0) { "Missing local sticker ${sticker.stickerId}" }
+                    resource.width to file
+                }
+                images[sticker.stickerId] = local
+            }
+            return images
+        }
         for (pack in catalog.packs.values) for (sticker in pack.stickers()) {
             val local = pack.pkgList.map { pkg ->
                 val resource = sticker.media.resourceList.firstOrNull {

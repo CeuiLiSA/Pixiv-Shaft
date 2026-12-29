@@ -329,6 +329,10 @@ private class CommentEntryView(
         orientation = HORIZONTAL
         isVisible = false
     }
+    private val stickerReactionsBox = FlexboxLayout(context).apply {
+        flexWrap = FlexWrap.WRAP
+        isVisible = false
+    }
     private val reactionsBox = FlexboxLayout(context).apply {
         flexWrap = FlexWrap.WRAP
     }
@@ -384,6 +388,7 @@ private class CommentEntryView(
         rightCol.addView(bodyView, LayoutParams(-1, -2).apply { topMargin = context.dp(5) })
         rightCol.addView(seeAllView, LayoutParams(-2, -2).apply { topMargin = context.dp(2) })
         rightCol.addView(mediaRow, LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
+        rightCol.addView(stickerReactionsBox, LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
         rightCol.addView(reactionsBox, LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
 
         val footerRow = LinearLayout(context).apply {
@@ -638,8 +643,25 @@ private class CommentEntryView(
             callbacks.onLike(comment)
         }
 
-        // 2. Emoji & sticker reaction pills
-        comment.reactions.forEach { reaction ->
+        // 2. Illustrated Shaft-chan sticker reactions render as square tiles above compact pills.
+        val (squareStickers, pillReactions) = comment.reactions.partition(::isSquareStickerReaction)
+        stickerReactionsBox.bindSquareStickerReactions(
+            reactions = squareStickers,
+            palette = palette,
+            tileDp = 68,
+            busy = busy,
+            onReact = { reaction -> callbacks.onReact(comment, reaction.emoji) },
+        )
+        (reactionsBox.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val top = context.dp(if (squareStickers.isNotEmpty()) 2 else 6)
+            if (lp.topMargin != top) {
+                lp.topMargin = top
+                reactionsBox.layoutParams = lp
+            }
+        }
+
+        // 3. Compact emoji & Weaver sticker reaction pills
+        pillReactions.forEach { reaction ->
             val count = numbers.format(reaction.count)
             addPill(
                 text = if (reaction.stickerId != null) count else "${reaction.emoji} $count",
@@ -679,6 +701,8 @@ private class CommentEntryView(
         renderedAvatarKey = null
         clearMediaViews()
         renderedImageKeys = null
+        stickerReactionsBox.removeAllViews()
+        stickerReactionsBox.isVisible = false
     }
 
     companion object {

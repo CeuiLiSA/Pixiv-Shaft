@@ -81,6 +81,10 @@
 -keep,allowobfuscation class ceui.pixiv.sticker.StickerPackage
 -keep,allowobfuscation class ceui.pixiv.sticker.StickerPack
 -keep,allowobfuscation class ceui.pixiv.sticker.StickerCatalog
+-keep,allowobfuscation class ceui.pixiv.sticker.RemoteStickerCatalog
+-keep,allowobfuscation class ceui.pixiv.sticker.RemoteStickerPackage
+-keep,allowobfuscation class ceui.pixiv.sticker.RemoteStickerEntry
+-keep,allowobfuscation class ceui.pixiv.sticker.RemoteStickerResource
 -keep,allowobfuscation class ceui.pixiv.sticker.StickerStore$Extraction
 -keep,allowobfuscation class ceui.pixiv.sticker.StickerStore$ExtractedFile
 -keepclassmembers class ceui.pixiv.plaza.PlazaImage { <fields>; }
@@ -104,6 +108,10 @@
 -keepclassmembers class ceui.pixiv.sticker.StickerPackage { <fields>; }
 -keepclassmembers class ceui.pixiv.sticker.StickerPack { <fields>; }
 -keepclassmembers class ceui.pixiv.sticker.StickerCatalog { <fields>; }
+-keepclassmembers class ceui.pixiv.sticker.RemoteStickerCatalog { <fields>; }
+-keepclassmembers class ceui.pixiv.sticker.RemoteStickerPackage { <fields>; }
+-keepclassmembers class ceui.pixiv.sticker.RemoteStickerEntry { <fields>; }
+-keepclassmembers class ceui.pixiv.sticker.RemoteStickerResource { <fields>; }
 -keepclassmembers class ceui.pixiv.sticker.StickerStore$Extraction { <fields>; }
 -keepclassmembers class ceui.pixiv.sticker.StickerStore$ExtractedFile { <fields>; }
 

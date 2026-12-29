@@ -144,6 +144,45 @@ class PlazaLayoutTest {
     }
 
     @Test
+    fun `shaft-chan post reactions render as 76dp square tiles and clear on recycle`() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme)
+        val withSticker = PlazaPost(
+            1,
+            42,
+            "Author",
+            "Body",
+            1,
+            null,
+            null,
+            null,
+            0,
+            0,
+            false,
+            emptyList(),
+            reactions = listOf(PlazaReaction("sticker:900001000001", 4, selected = true, stickerId = 900001000001L)),
+        )
+        val view = PostView(context, { 42L })
+        view.bind(withSticker, false, false, {}, {}, { _, _, _ -> })
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(context.dp(360), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        val expectedPx = context.dp(76)
+        fun countTiles(v: View): Int {
+            var count = if (v is android.widget.FrameLayout && v.width == expectedPx && v.height == expectedPx) 1 else 0
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) count += countTiles(v.getChildAt(i))
+            }
+            return count
+        }
+        assertEquals(1, countTiles(view))
+        view.bind(withSticker.copy(reactions = emptyList()), false, false, {}, {}, { _, _, _ -> })
+        assertEquals(0, countTiles(view))
+        view.clear()
+    }
+
+    @Test
     fun `detail composer keeps text and send reachable on narrow screens with large fonts`() {
         val app = RuntimeEnvironment.getApplication()
         for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {

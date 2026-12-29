@@ -204,4 +204,118 @@ class StickerStoreTest {
         })
         assertThrows(IllegalArgumentException::class.java) { badHost.validate() }
     }
+
+    @Test fun `shaft-chan CDN pack installs single multi-resolution archive and maps 64 to 128, 256 to 256, 512 to 512`() {
+        val archive = ByteArrayOutputStream().also { buffer ->
+            ZipOutputStream(buffer).use { zip ->
+                for (size in listOf(128, 256, 512)) {
+                    zip.putNextEntry(ZipEntry("$size/01_reading.webp"))
+                    zip.write("shaft-$size-webp-bytes".toByteArray())
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val sha = StickerStore.hash(archive)
+        val zipUrl = "https://dl.pixshaft.com/stickers/shaft-chan/v1/packages/shaft-chan-v1-all.zip"
+        val remoteJson = """
+            {
+              "schemaVersion": 1,
+              "packId": "shaft-chan",
+              "version": "1.0.0",
+              "title": "Shaft 娘",
+              "baseUrl": "https://dl.pixshaft.com/stickers/shaft-chan/v1",
+              "pkg": { "url": "$zipUrl", "size": ${archive.size}, "sha256": "$sha" },
+              "stickers": [
+                {
+                  "stickerId": 900001000001,
+                  "key": "01_reading",
+                  "name": "在看呢",
+                  "resources": [
+                    { "width": 128, "height": 128, "path": "128/01_reading.webp" },
+                    { "width": 256, "height": 256, "path": "256/01_reading.webp" },
+                    { "width": 512, "height": 512, "path": "512/01_reading.webp" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val catalog = Gson().fromJson(remoteJson, RemoteStickerCatalog::class.java).toStickerCatalog()
+        assertEquals(StickerSource.SHAFT_CHAN, StickerCatalog.sourceFor(900001000001L))
+        assertEquals(StickerSource.WEAVER, StickerCatalog.sourceFor(650863185465585230L))
+
+        val root = folder.newFolder()
+        val store = StickerStore(root, source = StickerSource.SHAFT_CHAN)
+        var downloads = 0
+        val ready = store.prepare(catalog, { pkg, file, progress ->
+            assertEquals(zipUrl, StickerDownloadSource.cdnUrl(pkg))
+            downloads++
+            file.writeBytes(archive)
+            progress(file.length())
+        }, { _, _, _ -> })
+
+        assertEquals(1, downloads)
+        assertTrue(store.hasReadyMarker(ready.generation))
+        assertTrue(store.isUnchanged(ready))
+        assertTrue(ready.file(900001000001L, 64)!!.invariantSeparatorsPath.endsWith("/128/01_reading.webp"))
+        assertTrue(ready.file(900001000001L, 128)!!.invariantSeparatorsPath.endsWith("/128/01_reading.webp"))
+        assertTrue(ready.file(900001000001L, 256)!!.invariantSeparatorsPath.endsWith("/256/01_reading.webp"))
+        assertTrue(ready.file(900001000001L, 512)!!.invariantSeparatorsPath.endsWith("/512/01_reading.webp"))
+
+        val reopened = store.reopen()!!
+        assertEquals(ready.generation, reopened.generation)
+        assertEquals(ready.images.keys, reopened.images.keys)
+        assertEquals(900001000001L, store.savedCatalog()!!.packs.getValue(StickerCatalog.SHAFT_CHAN_TYPE).stickers().single().stickerId)
+    }
+
+    @Test fun `shaft-chan remote catalog rejects out-of-range IDs, traversal paths, and foreign URLs`() {
+        val sha = "b".repeat(64)
+        val valid = RemoteStickerCatalog(
+            schemaVersion = 1,
+            packId = "shaft-chan",
+            version = "1.0.0",
+            title = "Shaft 娘",
+            baseUrl = "https://dl.pixshaft.com/stickers/shaft-chan/v1",
+            pkg = RemoteStickerPackage("https://dl.pixshaft.com/stickers/shaft-chan/v1/packages/shaft-chan-v1-all.zip", 100L, sha),
+            stickers = listOf(
+                RemoteStickerEntry(
+                    stickerId = 900001000001L,
+                    key = "01_reading",
+                    name = "在看呢",
+                    resources = listOf(
+                        RemoteStickerResource(128, 128, "128/01_reading.webp"),
+                        RemoteStickerResource(256, 256, "256/01_reading.webp"),
+                        RemoteStickerResource(512, 512, "512/01_reading.webp"),
+                    ),
+                ),
+            ),
+        )
+        valid.toStickerCatalog()
+        val entry = valid.stickers!!.single()
+        assertThrows(IllegalArgumentException::class.java) {
+            valid.copy(stickers = listOf(entry.copy(stickerId = 650863185465585230L))).toStickerCatalog()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            valid.copy(pkg = valid.pkg!!.copy(url = "https://evil.example/stickers/shaft-chan/v1/all.zip")).toStickerCatalog()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            valid.copy(
+                stickers = listOf(
+                    entry.copy(
+                        resources = listOf(
+                            RemoteStickerResource(128, 128, "128/../escape.webp"),
+                            RemoteStickerResource(256, 256, "256/01_reading.webp"),
+                            RemoteStickerResource(512, 512, "512/01_reading.webp"),
+                        ),
+                    ),
+                ),
+            ).toStickerCatalog()
+        }
+        // Gson can populate Kotlin non-null fields with null when remote JSON is partial/malformed.
+        assertThrows(IllegalArgumentException::class.java) {
+            Gson().fromJson("{}", RemoteStickerCatalog::class.java).toStickerCatalog()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Gson().fromJson("""{"schemaVersion":1,"packId":"shaft-chan"}""", RemoteStickerCatalog::class.java).toStickerCatalog()
+        }
+    }
 }

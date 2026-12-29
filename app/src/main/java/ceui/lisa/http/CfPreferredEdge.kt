@@ -35,6 +35,7 @@ object CfPreferredDns : Dns {
         add("pixshaft.com")
         add("api.pixshaft.com")
         add("media.pixshaft.com")
+        add("dl.pixshaft.com")
     }
 
     @JvmStatic

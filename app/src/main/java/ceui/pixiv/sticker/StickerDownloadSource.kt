@@ -1,12 +1,15 @@
 package ceui.pixiv.sticker
 
+import ceui.lisa.http.FirstPartyCronetInterceptor
 import ceui.lisa.http.GithubProxy
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 
-/** Content-addressed release assets; the legacy catalog URL is never downloaded. */
+/** Content-addressed release assets and first-party CDN archives; legacy COS URLs are never fetched. */
 internal object StickerDownloadSource {
     const val RELEASE_BASE = "https://github.com/CeuiLiSA/Pixiv-Shaft/releases/download/sticker-assets/"
 
@@ -22,9 +25,21 @@ internal object StickerDownloadSource {
         return GithubProxy.wrap("$RELEASE_BASE${pkg.sha256}.zip")
     }
 
+    fun cdnUrl(pkg: StickerPackage): String {
+        require(digest.matches(pkg.sha256)) { "Missing CDN sticker ZIP checksum" }
+        require(StickerCatalog.isAllowedCdnPackageUri(URI(pkg.url))) { "Unexpected CDN sticker URL" }
+        return pkg.url
+    }
+
     fun allows(url: HttpUrl, proxyPrefix: String = GithubProxy.currentPrefix()): Boolean {
-        if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() ||
-            url.password.isNotEmpty() || url.fragment != null) return false
+        if (!url.isHttps ||
+            url.port != 443 ||
+            url.username.isNotEmpty() ||
+            url.password.isNotEmpty() ||
+            url.fragment != null
+        ) {
+            return false
+        }
         if (url.host == RELEASE_CDN_HOST) return true
         // 直连与「已插加速前缀」两种形态共用同一套校验：末段必须是内容寻址的 <sha256>.zip，
         // 且整串 URL 必须**正好等于**用当前加速前缀包出来的那条 —— 于是既不会因为前缀而误杀，
@@ -39,6 +54,27 @@ internal object StickerDownloadSource {
             url.encodedPath.endsWith("/" + RELEASE_BASE.removePrefix("https://") + name)
     }
 
+    /** First-party Cloudflare R2 CDN (`dl.pixshaft.com`) serves catalog JSON and ZIP bundles directly. */
+    fun allowsCdn(url: HttpUrl): Boolean {
+        if (!url.isHttps ||
+            url.port != 443 ||
+            url.username.isNotEmpty() ||
+            url.password.isNotEmpty() ||
+            url.query != null ||
+            url.fragment != null
+        ) {
+            return false
+        }
+        if (url.host != StickerCatalog.CDN_HOST) return false
+        val path = url.encodedPath
+        return '%' !in path &&
+            path.startsWith(StickerCatalog.SHAFT_CHAN_PATH_PREFIX) &&
+            (path.endsWith(".zip") || path.endsWith(".json")) &&
+            ".." !in path &&
+            "//" !in path &&
+            url.pathSegments.none { it.isEmpty() || it == "." || it == ".." }
+    }
+
     fun client(base: OkHttpClient): OkHttpClient = base.newBuilder()
         .followRedirects(true)
         .followSslRedirects(false)
@@ -48,4 +84,28 @@ internal object StickerDownloadSource {
             chain.proceed(chain.request())
         }
         .build()
+
+    /**
+     * Enforces [allowsCdn] ahead of any application interceptor (such as [FirstPartyCronetInterceptor])
+     * and disables redirects on both Cronet and OkHttp fallback transports.
+     */
+    fun cdnClient(base: OkHttpClient): OkHttpClient {
+        val builder = base.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .callTimeout(2, TimeUnit.MINUTES)
+        val guard = Interceptor { chain ->
+            if (!allowsCdn(chain.request().url)) throw IOException("Unexpected CDN sticker download host")
+            chain.proceed(chain.request())
+        }
+        val existing = builder.interceptors()
+        for (index in existing.indices) {
+            if (existing[index] is FirstPartyCronetInterceptor) {
+                existing[index] = FirstPartyCronetInterceptor(followRedirects = false)
+            }
+        }
+        existing.add(0, guard)
+        builder.addNetworkInterceptor(guard)
+        return builder.build()
+    }
 }

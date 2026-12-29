@@ -63,4 +63,53 @@ class StickerDownloadSourceTest {
         assertFalse(base.followRedirects)
         assertTrue(base.networkInterceptors.isEmpty())
     }
+
+    @Test fun `first-party CDN policy permits dl pixshaft stickers and forbids redirects or foreign hosts`() {
+        val cdnZip = "https://dl.pixshaft.com/stickers/shaft-chan/v1/packages/shaft-chan-v1-all.zip"
+        val cdnPkg = StickerPackage(512, 512, cdnZip, "", 4108218L, checksum)
+        assertEquals(cdnZip, StickerDownloadSource.cdnUrl(cdnPkg))
+        assertThrows(IllegalArgumentException::class.java) {
+            StickerDownloadSource.cdnUrl(cdnPkg.copy(url = "https://evil.test/stickers/shaft-chan/v1/all.zip"))
+        }
+
+        for (url in listOf(
+            StickerCatalog.SHAFT_CHAN_CATALOG_URL,
+            cdnZip,
+            "https://dl.pixshaft.com/stickers/shaft-chan/v1/catalog.json",
+        )) {
+            assertTrue(url, StickerDownloadSource.allowsCdn(url.toHttpUrl()))
+        }
+        for (url in listOf(
+            cdnZip.replace("https:", "http:"),
+            cdnZip.replace("dl.pixshaft.com/", "dl.pixshaft.com:8443/"),
+            cdnZip.replace("dl.pixshaft.com/", "dl.pixshaft.com.evil.test/"),
+            "https://dl.pixshaft.com/releases/preview/v4.9.16/app.apk",
+            "https://dl.pixshaft.com/stickers/shaft-chan/v1/512/01_reading.webp",
+            "$cdnZip?sig=1",
+            "$cdnZip#frag",
+            cdnZip.replace("dl.pixshaft.com/", "u:p@dl.pixshaft.com/"),
+            "https://dl.pixshaft.com/stickers/shaft-chan/v1//all.zip",
+            "https://dl.pixshaft.com/stickers/shaft-chan/%2e%2e/releases/app.zip",
+            "https://api.pixshaft.com/stickers/shaft-chan/catalog.json",
+        )) {
+            assertFalse(url, StickerDownloadSource.allowsCdn(url.toHttpUrl()))
+        }
+
+        val base = OkHttpClient.Builder()
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                fail("Downstream interceptor must not execute for blocked CDN URL: ${chain.request().url}")
+                chain.proceed(chain.request())
+            }
+            .build()
+        val cdnClient = StickerDownloadSource.cdnClient(base)
+        assertFalse(cdnClient.followRedirects)
+        assertFalse(cdnClient.followSslRedirects)
+        assertEquals(2, cdnClient.interceptors.size)
+        assertEquals(1, cdnClient.networkInterceptors.size)
+        assertTrue(base.followRedirects)
+        assertThrows(java.io.IOException::class.java) {
+            cdnClient.newCall(okhttp3.Request.Builder().url("https://evil.test/stickers/shaft-chan/catalog.json").build()).execute()
+        }
+    }
 }

@@ -946,7 +946,7 @@ class FirstPartyCronetInterceptor(
         private const val MAX_FOLLOW_UPS = 20
 
         internal val FIRST_PARTY_CF_HOSTS: List<String> =
-            listOf("pixshaft.com", "api.pixshaft.com", "media.pixshaft.com")
+            listOf("pixshaft.com", "api.pixshaft.com", "media.pixshaft.com", "dl.pixshaft.com")
 
         private val sExecutor: ExecutorService =
             Executors.newCachedThreadPool(daemonThreadFactory("first-party-cronet-"))

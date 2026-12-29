@@ -273,7 +273,19 @@ class ChatMessageAdapter(
             tvContent.visibility = if (msg.stickerId == null && !msg.hasAttachment) View.VISIBLE else View.GONE
             attachmentView.bind(msg.takeIf { it.hasAttachment })
             stickerView.visibility = if (msg.stickerId != null) View.VISIBLE else View.GONE
-            stickerView.bind(msg.stickerId, resourceSize = 128)
+            if (msg.stickerId != null) {
+                val isShaftChan = ceui.pixiv.sticker.StickerCatalog.isShaftChanStickerId(msg.stickerId)
+                val targetPx = ((if (isShaftChan) 136 else 64) * d).toInt()
+                val lp = stickerView.layoutParams
+                if (lp.width != targetPx || lp.height != targetPx) {
+                    lp.width = targetPx
+                    lp.height = targetPx
+                    stickerView.layoutParams = lp
+                }
+                stickerView.bind(msg.stickerId, resourceSize = if (isShaftChan) 512 else 128)
+            } else {
+                stickerView.bind(null)
+            }
             stickerView.setOnLongClickListener { v ->
                 WitHaptics.prepareLongClick(v)
                 itemView.performLongClick()

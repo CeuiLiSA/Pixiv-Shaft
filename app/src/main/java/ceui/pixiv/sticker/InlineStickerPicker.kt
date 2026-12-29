@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ceui.pixiv.services.appServices
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -19,29 +20,37 @@ internal class InlineStickerPicker(
     context: Context,
     container: FrameLayout,
     owner: LifecycleOwner,
-    state: StateFlow<StickerState> = context.appServices().stickerRepository.state,
-    prepare: () -> Unit = { context.appServices().stickerRepository.prepare(recheck = true) },
+    stateFor: (StickerSource) -> StateFlow<StickerState> = { source -> context.appServices().stickerRepository.state(source) },
+    prepare: (StickerSource) -> Unit = { source -> context.appServices().stickerRepository.prepare(source, recheck = true) },
     selected: (Sticker) -> Unit,
 ) {
     private val active = MutableStateFlow(false)
 
     init {
         owner.lifecycleScope.launch {
-            // Lazily build once; retain category and scroll position across keyboard switches.
+            // Lazily build once; retain selected category and per-tab scroll position across keyboard switches.
             var content: StickerPicker.PickerContent? = null
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 active.collectLatest { visible ->
                     if (!visible) return@collectLatest
-                    StickerLog.i("panel_requested inline=true state=%s", state.value.javaClass.simpleName)
-                    prepare()
-                    val picker = content ?: StickerPicker.PickerContent(context, prepare, inline = true)
-                        .also { content = it }
-                    // Validate before attaching, including after a generation changes while hidden.
                     val onSelected: (Sticker) -> Unit = { if (active.value) selected(it) }
-                    picker.render(state.value, { state.value }, onSelected)
+                    val picker = content ?: StickerPicker.PickerContent(
+                        context = context,
+                        prepare = prepare,
+                        currentState = { source -> stateFor(source).value },
+                        inline = true,
+                        selected = onSelected,
+                    ).also { content = it }
+                    picker.onBecameVisible()
                     container.addView(picker, FrameLayout.LayoutParams(-1, -1))
                     try {
-                        state.collect { picker.render(it, { state.value }, onSelected) }
+                        coroutineScope {
+                            StickerSource.values().forEach { source ->
+                                launch {
+                                    stateFor(source).collect { state -> picker.render(source, state) }
+                                }
+                            }
+                        }
                     } finally {
                         // GONE alone does not detach children: explicitly release Glide requests.
                         container.removeView(picker)
@@ -52,7 +61,9 @@ internal class InlineStickerPicker(
         }
     }
 
-    fun setActive(value: Boolean) { active.value = value }
+    fun setActive(value: Boolean) {
+        active.value = value
+    }
 }
 
 /** Observes GONE directly; a GONE child is not guaranteed another layout callback. */
