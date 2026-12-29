@@ -1,0 +1,511 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#050814">
+
+    <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
+        android:id="@+id/constellation_glass_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#050814">
+
+    <!-- Child 0: Full-bleed 120Hz AGSL Nebula + Spring-Gravity Starfield Canvas -->
+    <ceui.pixiv.ui.constellation.ConstellationCanvasView
+        android:id="@+id/constellation_canvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Floating Top HUD Bar -->
+    <LinearLayout
+        android:id="@+id/constellation_top_hud"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Back Glass Orb -->
+            <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+                android:id="@+id/btn_back_glass"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                app:wit_glassInteractive="true"
+                app:wit_glassMaterial="clear"
+                app:wit_glassTone="dark">
+
+                <ImageView
+                    android:id="@+id/btn_back_icon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/string_14"
+                    android:src="@drawable/ic_toolbar_back_24"
+                    app:tint="#F5FFFFFF" />
+            </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+            <!-- Center Telemetry & Jump Capsule -->
+            <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+                android:id="@+id/hud_core_capsule"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                app:wit_glassInteractive="true"
+                app:wit_glassMaterial="clear"
+                app:wit_glassTone="dark">
+
+                <LinearLayout
+                    android:id="@+id/hud_core_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:minHeight="42dp"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/hud_core_title"
+                        style="@style/textMontserratBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/tag_constellation_title"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:id="@+id/hud_core_telemetry"
+                        style="@style/textMontserratMedium"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:textColor="#CCBAE6FD"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+            </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+            <!-- Fog Sonar Radar Glass Orb -->
+            <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+                android:id="@+id/btn_sonar_glass"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
+                app:wit_glassInteractive="true"
+                app:wit_glassMaterial="clear"
+                app:wit_glassTone="dark">
+
+                <ImageView
+                    android:id="@+id/btn_sonar_icon"
+                    android:layout_width="19dp"
+                    android:layout_height="19dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/tag_constellation_sonar"
+                    android:src="@drawable/ic_setcat_sparkle"
+                    app:tint="#FDE68A" />
+            </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+
+            <!-- Search / Jump Star Glass Orb -->
+            <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+                android:id="@+id/btn_search_glass"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                app:wit_glassInteractive="true"
+                app:wit_glassMaterial="clear"
+                app:wit_glassTone="dark">
+
+                <ImageView
+                    android:id="@+id/btn_search_icon"
+                    android:layout_width="19dp"
+                    android:layout_height="19dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/tag_constellation_jump_hint"
+                    android:src="@drawable/ic_search_black_24dp"
+                    app:tint="#F5FFFFFF" />
+            </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+        </LinearLayout>
+
+        <!-- Warp Trail Breadcrumb Strip -->
+        <HorizontalScrollView
+            android:id="@+id/warp_trail_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/warp_trail_container"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- Live Magnetic Fusion Capture Banner -->
+        <TextView
+            android:id="@+id/fusion_live_banner"
+            style="@style/textMontserratBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="10dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="16dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="7dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+
+        <!-- Fog-of-War Discovery Celebration Banner -->
+        <TextView
+            android:id="@+id/fog_discovery_banner"
+            style="@style/textMontserratBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="15dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="15dp"
+            android:paddingBottom="6dp"
+            android:textColor="#FFFEF08A"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Centered Loading / Error / Upgrade Overlay -->
+    <LinearLayout
+        android:id="@+id/constellation_state_overlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/constellation_loading_spinner"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:indeterminateTint="#7DD3FC" />
+
+        <TextView
+            android:id="@+id/constellation_state_message"
+            style="@style/textMontserratMedium"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:maxWidth="280dp"
+            android:text="@string/tag_constellation_loading"
+            android:textColor="#E2E8F0"
+            android:textSize="13.5sp" />
+
+        <TextView
+            android:id="@+id/constellation_state_action"
+            style="@style/textMontserratBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="20dp"
+            android:paddingTop="9dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="9dp"
+            android:text="@string/retry"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Floating Bottom Morphing Liquid Glass Dock -->
+    <FrameLayout
+        android:id="@+id/constellation_bottom_host"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <ceui.pixiv.witstudio.widget.WitLiquidGlassView
+            android:id="@+id/bottom_dock_glass"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:wit_glassCornerRadius="26dp"
+            app:wit_glassInteractive="true"
+            app:wit_glassMaterial="clear"
+            app:wit_glassTone="dark">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <!-- Idle Mode: 30-Day Soul Tags Rail + Gesture Tip + Core Works CTA -->
+                <LinearLayout
+                    android:id="@+id/dock_idle_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="12dp">
+
+                    <LinearLayout
+                        android:id="@+id/soul_tags_section"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/soul_tags_heading"
+                            style="@style/textMontserratBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="7dp"
+                            android:letterSpacing="0.06"
+                            android:text="@string/tag_constellation_soul_heading"
+                            android:textColor="#CCFDE68A"
+                            android:textSize="10.5sp" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:overScrollMode="never"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/soul_tags_strip"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/dock_idle_hint"
+                            style="@style/textMontserratMedium"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="@string/tag_constellation_gesture_hint"
+                            android:textColor="#CCCBD5E1"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/btn_recenter"
+                            style="@style/textMontserratBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="11dp"
+                            android:paddingTop="7dp"
+                            android:paddingEnd="11dp"
+                            android:paddingBottom="7dp"
+                            android:text="@string/tag_constellation_recenter"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/btn_core_works"
+                            style="@style/textMontserratBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="13dp"
+                            android:paddingTop="7dp"
+                            android:paddingEnd="13dp"
+                            android:paddingBottom="7dp"
+                            android:text="@string/tag_constellation_open_works"
+                            android:textColor="#FF07111F"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Focused Star Inspector Mode -->
+                <LinearLayout
+                    android:id="@+id/dock_inspector_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="12dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/inspector_thumb"
+                            android:layout_width="46dp"
+                            android:layout_height="46dp"
+                            android:importantForAccessibility="no"
+                            android:scaleType="centerCrop" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/inspector_title"
+                                    style="@style/textMontserratBold"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:textColor="#FFFFFFFF"
+                                    android:textSize="15sp" />
+
+                                <TextView
+                                    android:id="@+id/inspector_status_badge"
+                                    style="@style/textMontserratBold"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:paddingStart="7dp"
+                                    android:paddingTop="2dp"
+                                    android:paddingEnd="7dp"
+                                    android:paddingBottom="2dp"
+                                    android:textSize="10sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/inspector_meta"
+                                style="@style/textMontserratMedium"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:fontFeatureSettings="tnum"
+                                android:maxLines="1"
+                                android:textColor="#BFE2E8F0"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="11dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btn_inspector_warp"
+                            style="@style/textMontserratBold"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginEnd="7dp"
+                            android:layout_weight="1.15"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/tag_constellation_action_warp"
+                            android:textColor="#FF07111F"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/btn_inspector_fuse"
+                            style="@style/textMontserratBold"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginEnd="7dp"
+                            android:layout_weight="1.15"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/tag_constellation_action_fuse"
+                            android:textColor="#FFFEF08A"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/btn_inspector_works"
+                            style="@style/textMontserratBold"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="0.82"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/tag_constellation_action_works"
+                            android:textColor="#F1F5F9"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+        </ceui.pixiv.witstudio.widget.WitLiquidGlassView>
+    </FrameLayout>
+
+    </ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>
+
+    <!-- Fullscreen 120Hz Clow-Card Dual-Star Fusion Summoning Overlay (outside glass root for zero blur overhead) -->
+    <ceui.pixiv.ui.constellation.ConstellationFusionCardOverlay
+        android:id="@+id/fusion_card_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+</FrameLayout>

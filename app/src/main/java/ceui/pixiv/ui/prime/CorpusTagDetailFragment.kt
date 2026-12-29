@@ -458,6 +458,9 @@ class CorpusTagDetailFragment :
                     initialKind = model.query.value.kind,
                 )
             },
+            onOpenConstellation = {
+                CorpusNavigation.openConstellation(ctx, tagName)
+            },
         ).also { heroView = it }
 
         val sheet = CorpusCurvedSheetHeaderView(ctx).also { sheetHeader = it }
@@ -708,6 +711,7 @@ private class TagDetailHeroView(
     private val onAuthorLongClick: (ceui.loxia.User) -> Unit,
     onSeeAllAuthors: () -> Unit,
     private val onRelatedTagClick: (TagGraphRelatedItem) -> Unit,
+    onOpenConstellation: () -> Unit,
 ) : CorpusAtmosphericHeroBase(context, glide) {
 
     private val relatedContainer = LinearLayout(context).apply {
@@ -762,6 +766,10 @@ private class TagDetailHeroView(
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            addView(
+                buildGlassPill(context.getString(R.string.tag_constellation_open_from_tag), R.drawable.ic_setcat_sparkle, onOpenConstellation),
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) },
+            )
             addView(
                 buildGlassPill(context.getString(R.string.corpus_tag_detail_pixiv_search), R.drawable.ic_search_black_24dp, onPixivSearch),
                 LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) },

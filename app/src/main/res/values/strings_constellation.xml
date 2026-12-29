@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">审美引力星图</string>
+    <string name="discover_rank_desc_tag_constellation">物理星图漫游 · 迷雾开荒 · 双星融合出图</string>
+    <string name="rank_gate_benefit_tag_constellation">解锁 530 万作品离线语义星图、迷雾开荒与双标签磁吸融合</string>
+    <string name="tag_constellation_entry_pill">审美星图</string>
+    <string name="tag_constellation_open_from_tag">星图漫游</string>
+    <string name="tag_constellation_loading">正在校准星域引力场…</string>
+    <string name="tag_constellation_error">星图数据加载失败，请稍后重试</string>
+    <string name="tag_constellation_max_gate_desc">审美引力星图依赖离线共现图谱，需 MAX 会员解锁完整漫游</string>
+    <string name="tag_constellation_hud_telemetry">✦ 已点亮 %1$d/%2$d 星域 · 迷雾 %3$d</string>
+    <string name="tag_constellation_sonar">迷雾雷达扫描</string>
+    <string name="tag_constellation_jump_title">跃迁至任意星域</string>
+    <string name="tag_constellation_jump_hint">输入中文 / 日文 / 英文标签跃迁…</string>
+    <string name="tag_constellation_soul_heading">★ 近 30 天灵魂星域</string>
+    <string name="tag_constellation_soul_empty">多逛逛作品，这里会自动点亮你的专属灵魂星域</string>
+    <string name="tag_constellation_presets_heading">✦ 热门引力星团</string>
+    <string name="tag_constellation_gesture_hint">拖拽两颗星相撞即可「融合出图」 · 点星探索 · 捏合缩放</string>
+    <string name="tag_constellation_recenter">居中</string>
+    <string name="tag_constellation_open_works">看作品 →</string>
+    <string name="tag_constellation_badge_fog">✦ 未探索迷雾</string>
+    <string name="tag_constellation_badge_lit">● 已点亮</string>
+    <string name="tag_constellation_badge_soul">★ 灵魂星域</string>
+    <string name="tag_constellation_meta_co">共现 %1$s 作</string>
+    <string name="tag_constellation_meta_total">收录 %1$s 作</string>
+    <string name="tag_constellation_action_warp">跃迁至此星</string>
+    <string name="tag_constellation_action_clear_fog">✦ 驱散迷雾跃迁</string>
+    <string name="tag_constellation_action_fuse">⚡ 与核心融合</string>
+    <string name="tag_constellation_action_works">作品库</string>
+    <string name="tag_constellation_fusion_approaching">⚡ 靠近融合：%1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ 松手释放双星融合：%1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ 迷雾驱散！解锁星域「%1$s」 · 本次开荒 +%2$d</string>
+    <string name="tag_constellation_fusion_loading">正在捕获双标签交集作品…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ 精确双标签交集 · %1$d 幅作品</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ 精确交集 %1$d 幅 · 共融合 %2$d 幅精选</string>
+    <string name="tag_constellation_fusion_zero">暂无可见交集作品</string>
+    <string name="tag_constellation_fusion_empty">这对星体在当前分级筛选下暂无可见交集，可试试在 Pixiv 深度搜索</string>
+    <string name="tag_constellation_fusion_save_channel">+ 存为兴趣频道</string>
+    <string name="tag_constellation_fusion_pixiv_search">Pixiv 深度搜</string>
+    <string name="tag_constellation_channel_saved">已保存兴趣频道「%1$s」</string>
+    <string name="tag_constellation_card_crest">✦ 星辰融合牌 ✦</string>
+    <string name="tag_constellation_card_cta">点击卡牌 · 开启双星作品流 →</string>
+    <string name="tag_constellation_card_summoning">✦ 正在凝聚双星共鸣作品…</string>
+    <string name="tag_constellation_card_found">✦ 共鸣降临 · %1$d 幅双星作品</string>
+    <string name="tag_constellation_card_dismiss">返回星图</string>
+</resources>

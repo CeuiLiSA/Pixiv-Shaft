@@ -52,6 +52,7 @@ class DiscoverRankPolicyTest {
 
         val maxRoutes = listOf(
             TemplateRoute.TAG_RANK,
+            TemplateRoute.TAG_CONSTELLATION,
             TemplateRoute.CORPUS_LIBRARY,
             TemplateRoute.CORPUS_TAG_DETAIL,
             TemplateRoute.CORPUS_ARTIST_WORKS,
@@ -167,7 +168,7 @@ class DiscoverRankPolicyTest {
             assertFalse("${spec.route} must be hidden in Lite", DiscoverRankPolicy.isAvailable(spec.route, isLite = true))
             assertTrue("${spec.route} must stay in full builds", DiscoverRankPolicy.isAvailable(spec.route, isLite = false))
         }
-        assertEquals(22, DiscoverRankPolicy.allGatedSpecs().size)
+        assertEquals(23, DiscoverRankPolicy.allGatedSpecs().size)
         listOf(
             TemplateRoute.CORPUS_TOPIC_AUTHORS,
             TemplateRoute.CORPUS_TOPIC_UPDATES,

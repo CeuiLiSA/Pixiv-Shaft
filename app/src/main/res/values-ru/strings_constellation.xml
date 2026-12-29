@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">Созвездие тегов</string>
+    <string name="discover_rank_desc_tag_constellation">Гравитационная карта · Туман открытий · Слияние тегов</string>
+    <string name="rank_gate_benefit_tag_constellation">Доступ к графу 5,3 млн работ, карте открытий и слиянию двух тегов</string>
+    <string name="tag_constellation_entry_pill">Созвездие</string>
+    <string name="tag_constellation_open_from_tag">Карта тегов</string>
+    <string name="tag_constellation_loading">Калибровка гравитационного поля…</string>
+    <string name="tag_constellation_error">Не удалось загрузить карту тегов</string>
+    <string name="tag_constellation_max_gate_desc">Для полного доступа к Созвездию тегов требуется подписка MAX</string>
+    <string name="tag_constellation_hud_telemetry">✦ Открыто %1$d/%2$d · Туман %3$d</string>
+    <string name="tag_constellation_sonar">Радар тумана</string>
+    <string name="tag_constellation_jump_title">Прыжок к любому тегу</string>
+    <string name="tag_constellation_jump_hint">Поиск тегов (EN / JP / CN)…</string>
+    <string name="tag_constellation_soul_heading">★ Ваши теги за 30 дней</string>
+    <string name="tag_constellation_soul_empty">Смотрите больше работ, чтобы зажечь личные звёзды</string>
+    <string name="tag_constellation_presets_heading">✦ Популярные скопления</string>
+    <string name="tag_constellation_gesture_hint">Столкните две звезды для слияния · Нажмите для обзора · Зум щипком</string>
+    <string name="tag_constellation_recenter">Центр</string>
+    <string name="tag_constellation_open_works">Работы →</string>
+    <string name="tag_constellation_badge_fog">✦ Туман</string>
+    <string name="tag_constellation_badge_lit">● Открыто</string>
+    <string name="tag_constellation_badge_soul">★ Любимый</string>
+    <string name="tag_constellation_meta_co">Совм. %1$s</string>
+    <string name="tag_constellation_meta_total">Всего %1$s</string>
+    <string name="tag_constellation_action_warp">Перейти</string>
+    <string name="tag_constellation_action_clear_fog">✦ Рассеять туман</string>
+    <string name="tag_constellation_action_fuse">⚡ Слить с центром</string>
+    <string name="tag_constellation_action_works">Работы</string>
+    <string name="tag_constellation_fusion_approaching">⚡ Сближение: %1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ Отпустите для слияния: %1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ Туман рассеян! Открыт сектор «%1$s» · +%2$d</string>
+    <string name="tag_constellation_fusion_loading">Поиск пересечения двух тегов…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ Точное пересечение · %1$d работ</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ Точных %1$d · всего %2$d работ</string>
+    <string name="tag_constellation_fusion_zero">Нет доступных работ</string>
+    <string name="tag_constellation_fusion_empty">Нет видимых пересечений по текущим фильтрам. Попробуйте поиск Pixiv.</string>
+    <string name="tag_constellation_fusion_save_channel">+ В канал</string>
+    <string name="tag_constellation_fusion_pixiv_search">Поиск Pixiv</string>
+    <string name="tag_constellation_channel_saved">Канал «%1$s» сохранён</string>
+    <string name="tag_constellation_card_crest">✦ КАРТА СЛИЯНИЯ ✦</string>
+    <string name="tag_constellation_card_cta">Нажмите карту · Смотреть работы →</string>
+    <string name="tag_constellation_card_summoning">✦ Призыв пересекающихся работ…</string>
+    <string name="tag_constellation_card_found">✦ Резонанс открыт · %1$d работ</string>
+    <string name="tag_constellation_card_dismiss">Вернуться к карте</string>
+</resources>

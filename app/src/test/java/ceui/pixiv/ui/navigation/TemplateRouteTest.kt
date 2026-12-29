@@ -143,6 +143,7 @@ class TemplateRouteTest {
             "CORPUS_TOPIC_AUTHORS" to "CorpusTopicAuthors",
             "CORPUS_TOPIC_UPDATES" to "CorpusTopicUpdates",
             "CORPUS_SEARCH" to "CorpusSearch",
+            "TAG_CONSTELLATION" to "TagConstellation",
             "CORPUS_ARTIST_WORKS" to "CorpusArtistWorks",
             "ARTIST_HUB" to "ArtistHub",
             "MY_ILLUST_COLLECTION" to "我的插画收藏",

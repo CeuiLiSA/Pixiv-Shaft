@@ -426,6 +426,9 @@ class CorpusHubFragment : Fragment(R.layout.fragment_corpus_hub), CorpusHeroCove
             onStatsClick = {
                 selectTab(CorpusHubTab.STATS, trigger = Analytics.CorpusTabTrigger.HERO_PULSE)
             },
+            onConstellationClick = {
+                CorpusNavigation.openConstellation(ctx)
+            },
         )
         val tabBar = CorpusStickyTabBarView(
             context = ctx,
@@ -663,6 +666,7 @@ private class CorpusHubHeroView(
     glide: RequestManager,
     onSearchClick: () -> Unit,
     onStatsClick: () -> Unit,
+    onConstellationClick: () -> Unit,
 ) : CorpusAtmosphericHeroBase(context, glide) {
 
     private val statsPillText = context.label("", 11.5f, 600, 0xF0FFFFFF.toInt()).apply {
@@ -804,10 +808,62 @@ private class CorpusHubHeroView(
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(16) },
         )
 
-        // Compact live archive pulse ticker
+        // Compact live archive pulse ticker + Tag Constellation quick launcher
+        val constellationPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(12), context.dp(5), context.dp(12), context.dp(5))
+            background = context.ripple(
+                shape(context.dpF(999f), 0x337DD3FC, 0x667DD3FC, context.hairlinePx()),
+                shape(context.dpF(999f), Color.WHITE),
+            )
+            isClickable = true
+            isFocusable = true
+            pressScale(0.95f)
+            setOnClickListener { v ->
+                WitHaptics.selection(v)
+                onConstellationClick()
+            }
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_setcat_sparkle)
+                    imageTintList = ColorStateList.valueOf(0xFFFEF08A.toInt())
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                LinearLayout.LayoutParams(context.dp(13), context.dp(13)).apply {
+                    marginEnd = context.dp(6)
+                },
+            )
+            addView(
+                context.label(
+                    context.getString(R.string.tag_constellation_entry_pill),
+                    11.5f,
+                    700,
+                    Color.WHITE,
+                ),
+                LinearLayout.LayoutParams(-2, -2),
+            )
+        }
+        val pillRow = FlexboxLayout(context).apply {
+            flexWrap = FlexWrap.WRAP
+            alignItems = AlignItems.CENTER
+            addView(
+                constellationPill,
+                FlexboxLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = context.dp(8)
+                    topMargin = context.dp(4)
+                },
+            )
+            addView(
+                statsPill,
+                FlexboxLayout.LayoutParams(-2, -2).apply {
+                    topMargin = context.dp(4)
+                },
+            )
+        }
         heroContent.addView(
-            statsPill,
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(12) },
+            pillRow,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(10) },
         )
     }
 

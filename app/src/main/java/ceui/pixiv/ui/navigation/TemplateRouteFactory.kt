@@ -468,6 +468,10 @@ object TemplateRouteFactory {
                 )
             TemplateRoute.CORPUS_SEARCH ->
                 CorpusSearchFragment.newInstance(intent.extras)
+            TemplateRoute.TAG_CONSTELLATION ->
+                ceui.pixiv.ui.constellation.TagConstellationFragment.newInstance(
+                    intent.getStringExtra(ceui.pixiv.ui.constellation.TagConstellationFragment.ARG_INITIAL_TAG),
+                )
             TemplateRoute.CORPUS_ARTIST_WORKS ->
                 CorpusArtistWorksFragment.newInstance(
                     artistId = intent.getLongExtra(CorpusNavigation.ARG_ARTIST_ID, 0L),

@@ -121,6 +121,9 @@ enum class TemplateRoute(@JvmField val key: String) {
     /** 站内极速检索工作台（V2 作品/画师搜索 + 主站作品库检索）。 */
     CORPUS_SEARCH("CorpusSearch"),
 
+    /** 审美引力星图（离线 NPMI 共现图谱 · 物理弹簧漫游 · 迷雾开荒 · 双星融合出图）。 */
+    TAG_CONSTELLATION("TagConstellation"),
+
     /** 指定画师的站内高赞作品库（插画与小说）。 */
     CORPUS_ARTIST_WORKS("CorpusArtistWorks"),
 

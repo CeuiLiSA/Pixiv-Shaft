@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">Konstelasi Tag</string>
+    <string name="discover_rank_desc_tag_constellation">Peta gravitasi · Jelajah kabut · Fusi dua bintang</string>
+    <string name="rank_gate_benefit_tag_constellation">Buka peta semantik 5,3 juta karya, jelajah kabut, dan fusi dua tag</string>
+    <string name="tag_constellation_entry_pill">Konstelasi</string>
+    <string name="tag_constellation_open_from_tag">Jelajah Peta</string>
+    <string name="tag_constellation_loading">Mengkalibrasi medan gravitasi…</string>
+    <string name="tag_constellation_error">Gagal memuat data konstelasi</string>
+    <string name="tag_constellation_max_gate_desc">Konstelasi Tag penuh memerlukan langganan MAX</string>
+    <string name="tag_constellation_hud_telemetry">✦ Terbuka %1$d/%2$d · Kabut %3$d</string>
+    <string name="tag_constellation_sonar">Radar kabut</string>
+    <string name="tag_constellation_jump_title">Lompat ke Bintang Mana Saja</string>
+    <string name="tag_constellation_jump_hint">Cari tag EN / JP / CN…</string>
+    <string name="tag_constellation_soul_heading">★ Bintang Utama 30 Hari</string>
+    <string name="tag_constellation_soul_empty">Jelajahi lebih banyak karya untuk menyalakan bintang favoritmu</string>
+    <string name="tag_constellation_presets_heading">✦ Gugus Populer</string>
+    <string name="tag_constellation_gesture_hint">Seret dua bintang untuk fusi · Ketuk untuk lihat · Cubit untuk zoom</string>
+    <string name="tag_constellation_recenter">Tengah</string>
+    <string name="tag_constellation_open_works">Karya →</string>
+    <string name="tag_constellation_badge_fog">✦ Kabut Baru</string>
+    <string name="tag_constellation_badge_lit">● Terjelajahi</string>
+    <string name="tag_constellation_badge_soul">★ Bintang Utama</string>
+    <string name="tag_constellation_meta_co">%1$s bersama</string>
+    <string name="tag_constellation_meta_total">%1$s karya</string>
+    <string name="tag_constellation_action_warp">Lompat ke Sini</string>
+    <string name="tag_constellation_action_clear_fog">✦ Buka Kabut &amp; Lompat</string>
+    <string name="tag_constellation_action_fuse">⚡ Fusi × Inti</string>
+    <string name="tag_constellation_action_works">Karya</string>
+    <string name="tag_constellation_fusion_approaching">⚡ Mendekati Fusi: %1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ Lepas untuk Fusi: %1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ Kabut Terbuka! Menemukan \"%1$s\" · +%2$d</string>
+    <string name="tag_constellation_fusion_loading">Mengambil karya irisan dua tag…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ Irisan Tepat · %1$d karya</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ %1$d tepat · %2$d karya gabungan</string>
+    <string name="tag_constellation_fusion_zero">Belum ada karya irisan yang tampil</string>
+    <string name="tag_constellation_fusion_empty">Tidak ada karya cocok dengan filter saat ini. Coba cari di Pixiv.</string>
+    <string name="tag_constellation_fusion_save_channel">+ Simpan Kanal</string>
+    <string name="tag_constellation_fusion_pixiv_search">Cari Pixiv</string>
+    <string name="tag_constellation_channel_saved">Kanal \"%1$s\" tersimpan</string>
+    <string name="tag_constellation_card_crest">✦ KARTU FUSI BINTANG ✦</string>
+    <string name="tag_constellation_card_cta">Ketuk Kartu · Lihat Hasil Fusi →</string>
+    <string name="tag_constellation_card_summoning">✦ Memanggil karya resonansi ganda…</string>
+    <string name="tag_constellation_card_found">✦ Resonansi Muncul · %1$d karya</string>
+    <string name="tag_constellation_card_dismiss">Kembali ke Peta</string>
+</resources>

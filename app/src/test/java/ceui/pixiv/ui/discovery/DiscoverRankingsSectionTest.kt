@@ -88,6 +88,7 @@ class DiscoverRankingsSectionTest {
             TemplateRoute.NOVEL_LENGTH_RANK,
             TemplateRoute.TRENDING_ARTISTS,
             TemplateRoute.TAG_RANK,
+            TemplateRoute.TAG_CONSTELLATION,
             TemplateRoute.CORPUS_LIBRARY,
             TemplateRoute.ARTIST_HUB,
             TemplateRoute.ARTIST_AVG_RANK,
@@ -131,6 +132,7 @@ class DiscoverRankingsSectionTest {
         assertFalse(TemplateRoute.CONSISTENT_ARTISTS in byCategory[DiscoverRankCategory.FEATURED].orEmpty())
         assertEquals(
             listOf(
+                TemplateRoute.TAG_CONSTELLATION,
                 TemplateRoute.TAG_RANK,
                 TemplateRoute.CORPUS_LIBRARY,
                 TemplateRoute.SINGLE_WORKS,
@@ -362,6 +364,7 @@ class DiscoverRankingsSectionTest {
             "trending_artists" to TemplateRoute.TRENDING_ARTISTS,
             "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
             "tag_rank" to TemplateRoute.TAG_RANK,
+            "tag_constellation" to TemplateRoute.TAG_CONSTELLATION,
             "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
             "artist_hub" to TemplateRoute.ARTIST_HUB,
             "month_rank" to TemplateRoute.MONTH_RANK,

@@ -91,6 +91,25 @@ object CorpusNavigation {
 
     @JvmStatic
     @JvmOverloads
+    fun openConstellation(
+        context: Context,
+        initialTag: String? = null,
+    ) {
+        if (!CorpusTopicSupport.isAvailable()) return
+        context.startActivity(
+            Intent(context, TemplateActivity::class.java)
+                .putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.TAG_CONSTELLATION.key)
+                .apply {
+                    val clean = initialTag?.trim().orEmpty()
+                    if (clean.isNotEmpty()) {
+                        putExtra(ceui.pixiv.ui.constellation.TagConstellationFragment.ARG_INITIAL_TAG, clean)
+                    }
+                },
+        )
+    }
+
+    @JvmStatic
+    @JvmOverloads
     fun openArtistWorks(
         context: Context,
         artistId: Long,

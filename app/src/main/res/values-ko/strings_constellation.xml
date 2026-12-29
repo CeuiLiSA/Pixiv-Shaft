@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">태그 중력 성도</string>
+    <string name="discover_rank_desc_tag_constellation">물리 성도 탐험 · 미탐색 안개 개척 · 2태그 융합</string>
+    <string name="rank_gate_benefit_tag_constellation">530만 작품 오프라인 시맨틱 성도, 안개 개척, 더블 태그 융합 잠금 해제</string>
+    <string name="tag_constellation_entry_pill">태그 성도</string>
+    <string name="tag_constellation_open_from_tag">성도 탐험</string>
+    <string name="tag_constellation_loading">성역 중력장 보정 중…</string>
+    <string name="tag_constellation_error">성도 데이터를 불러오지 못했습니다</string>
+    <string name="tag_constellation_max_gate_desc">태그 중력 성도의 전체 탐색에는 MAX 멤버십이 필요합니다</string>
+    <string name="tag_constellation_hud_telemetry">✦ 점등 %1$d/%2$d · 안개 %3$d</string>
+    <string name="tag_constellation_sonar">안개 레이더 스캔</string>
+    <string name="tag_constellation_jump_title">임의의 성역으로 워프</string>
+    <string name="tag_constellation_jump_hint">한국어 / 일본어 / 영어 태그 검색…</string>
+    <string name="tag_constellation_soul_heading">★ 최근 30일 소울 성역</string>
+    <string name="tag_constellation_soul_empty">작품을 둘러보면 나만의 소울 성역이 자동으로 점등됩니다</string>
+    <string name="tag_constellation_presets_heading">✦ 인기 중력 성단</string>
+    <string name="tag_constellation_gesture_hint">두 별을 드래그해 융합 · 탭하여 탐색 · 핀치로 확대</string>
+    <string name="tag_constellation_recenter">중앙</string>
+    <string name="tag_constellation_open_works">작품 보기 →</string>
+    <string name="tag_constellation_badge_fog">✦ 미탐색 안개</string>
+    <string name="tag_constellation_badge_lit">● 탐색 완료</string>
+    <string name="tag_constellation_badge_soul">★ 소울 성역</string>
+    <string name="tag_constellation_meta_co">공출현 %1$s작</string>
+    <string name="tag_constellation_meta_total">수록 %1$s작</string>
+    <string name="tag_constellation_action_warp">이 별로 워프</string>
+    <string name="tag_constellation_action_clear_fog">✦ 안개 걷고 워프</string>
+    <string name="tag_constellation_action_fuse">⚡ 중심과 융합</string>
+    <string name="tag_constellation_action_works">작품 라이브러리</string>
+    <string name="tag_constellation_fusion_approaching">⚡ 융합 접근: %1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ 놓아서 융합: %1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ 안개 해제! \"%1$s\" 성역 해금 · 이번 세션 +%2$d</string>
+    <string name="tag_constellation_fusion_loading">교차 태그 작품을 수집하는 중…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ 정확한 이중 태그 교차 · %1$d작품</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ 정확 일치 %1$d작 · 총 %2$d작 융합</string>
+    <string name="tag_constellation_fusion_zero">표시할 교차 작품이 없습니다</string>
+    <string name="tag_constellation_fusion_empty">현재 필터 조건에서 표시할 교차 작품이 없습니다. Pixiv에서 검색해 보세요.</string>
+    <string name="tag_constellation_fusion_save_channel">+ 채널 저장</string>
+    <string name="tag_constellation_fusion_pixiv_search">Pixiv 검색</string>
+    <string name="tag_constellation_channel_saved">채널 \"%1$s\" 저장 완료</string>
+    <string name="tag_constellation_card_crest">✦ 성신 융합 카드 ✦</string>
+    <string name="tag_constellation_card_cta">카드 탭 · 융합 작품 보기 →</string>
+    <string name="tag_constellation_card_summoning">✦ 이중 별 공명 작품을 모으는 중…</string>
+    <string name="tag_constellation_card_found">✦ 공명 현현 · %1$d 작품</string>
+    <string name="tag_constellation_card_dismiss">성도로 돌아가기</string>
+</resources>

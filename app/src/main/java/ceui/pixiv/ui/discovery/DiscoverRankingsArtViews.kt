@@ -393,6 +393,18 @@ internal class RankingBadgeArtView(
                 drawDot(canvas, w * 0.80f, h * 0.22f, 2f * unit)
             }
 
+            RankArtStyle.TAG_CONSTELLATION -> {
+                motifPaint.color = Color.argb(82, 186, 230, 253)
+                canvas.drawLine(w * 0.22f, h * 0.72f, w * 0.48f, h * 0.46f, motifPaint)
+                canvas.drawLine(w * 0.48f, h * 0.46f, w * 0.78f, h * 0.26f, motifPaint)
+                canvas.drawLine(w * 0.48f, h * 0.46f, w * 0.76f, h * 0.70f, motifPaint)
+                canvas.drawCircle(w * 0.48f, h * 0.46f, 15f * unit, motifPaint)
+                drawDot(canvas, w * 0.22f, h * 0.72f, 2.2f * unit)
+                drawDot(canvas, w * 0.48f, h * 0.46f, 3.2f * unit)
+                drawDot(canvas, w * 0.78f, h * 0.26f, 2.6f * unit)
+                drawDot(canvas, w * 0.76f, h * 0.70f, 2.0f * unit)
+            }
+
             RankArtStyle.YEAR_ARCHIVE -> {
                 canvas.drawLine(6f * unit, h * 0.78f, w - 6f * unit, h * 0.78f, motifPaint)
                 drawDot(canvas, w * 0.24f, h * 0.78f, 2.4f * unit)
@@ -434,6 +446,7 @@ internal class RankingBadgeArtView(
             RankArtStyle.TRENDING_FLAME -> Triple(0xFFDC2626.toInt(), 0xFFF97316.toInt(), 0xFFFED7AA.toInt())
             RankArtStyle.AVG_STAR -> Triple(0xFFB45309.toInt(), 0xFFEAB308.toInt(), 0xFFFEF08A.toInt())
             RankArtStyle.TAG_LAYERS -> Triple(0xFF0E7490.toInt(), 0xFF14B8A6.toInt(), 0xFF99F6E4.toInt())
+            RankArtStyle.TAG_CONSTELLATION -> Triple(0xFF1E1B4B.toInt(), 0xFF4F46E5.toInt(), 0xFF7DD3FC.toInt())
             RankArtStyle.CORPUS_RADAR -> Triple(0xFFBE185D.toInt(), 0xFFF43F5E.toInt(), 0xFFFECDD3.toInt())
             RankArtStyle.NEW_BLOOM -> Triple(0xFF047857.toInt(), 0xFF34D399.toInt(), 0xFFA7F3D0.toInt())
             RankArtStyle.YEAR_ARCHIVE -> Triple(0xFF78350F.toInt(), 0xFFD97706.toInt(), 0xFFFDE68A.toInt())

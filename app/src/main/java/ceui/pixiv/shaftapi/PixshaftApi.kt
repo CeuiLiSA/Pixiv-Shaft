@@ -106,6 +106,7 @@ interface PixshaftApi {
         @Query("cursor") cursor: String? = null,
         @Query("r18") r18: Int = 0,
         @Query("tag") tag: String? = null,
+        @Query("tag2") tag2: String? = null,
         @Query("keyword") keyword: String? = null,
         @Query("artist") artist: Long? = null,
         @Query("kind") kind: String? = null,

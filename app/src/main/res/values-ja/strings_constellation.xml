@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">タグ引力星図</string>
+    <string name="discover_rank_desc_tag_constellation">物理星図探索 · 未踏の霧開拓 · 2タグ融合</string>
+    <string name="rank_gate_benefit_tag_constellation">530万作品の共起星図、未踏タグ開拓、2タグ磁力融合を解放</string>
+    <string name="tag_constellation_entry_pill">タグ星図</string>
+    <string name="tag_constellation_open_from_tag">星図で探索</string>
+    <string name="tag_constellation_loading">星域の引力場を構築中…</string>
+    <string name="tag_constellation_error">星図データの読み込みに失敗しました</string>
+    <string name="tag_constellation_max_gate_desc">タグ引力星図の完全利用には MAX プランが必要です</string>
+    <string name="tag_constellation_hud_telemetry">✦ 点灯 %1$d/%2$d · 未踏 %3$d</string>
+    <string name="tag_constellation_sonar">未踏レーダー</string>
+    <string name="tag_constellation_jump_title">任意の星域へワープ</string>
+    <string name="tag_constellation_jump_hint">日本語 / 英語 / 中国語でタグ検索…</string>
+    <string name="tag_constellation_soul_heading">★ 直近30日のソウルタグ</string>
+    <string name="tag_constellation_soul_empty">作品を閲覧すると、あなたのソウル星域が点灯します</string>
+    <string name="tag_constellation_presets_heading">✦ 注目クラスター</string>
+    <string name="tag_constellation_gesture_hint">2つの星をドラッグして融合 · タップで詳細 · ピンチで拡大</string>
+    <string name="tag_constellation_recenter">中央へ</string>
+    <string name="tag_constellation_open_works">作品を見る →</string>
+    <string name="tag_constellation_badge_fog">✦ 未踏の霧</string>
+    <string name="tag_constellation_badge_lit">● 探索済み</string>
+    <string name="tag_constellation_badge_soul">★ ソウル星域</string>
+    <string name="tag_constellation_meta_co">共起 %1$s 件</string>
+    <string name="tag_constellation_meta_total">収録 %1$s 件</string>
+    <string name="tag_constellation_action_warp">ワープ探索</string>
+    <string name="tag_constellation_action_clear_fog">✦ 霧を晴らしてワープ</string>
+    <string name="tag_constellation_action_fuse">⚡ 中心と融合</string>
+    <string name="tag_constellation_action_works">作品庫</string>
+    <string name="tag_constellation_fusion_approaching">⚡ 融合接近：%1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ 離して融合：%1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ 霧を晴らしました！「%1$s」を解放 · 今回 +%2$d</string>
+    <string name="tag_constellation_fusion_loading">2タグ交差作品を探索中…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ 完全一致交差 · %1$d 作品</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ 完全一致 %1$d 件 · 計 %2$d 作品</string>
+    <string name="tag_constellation_fusion_zero">表示可能な交差作品はありません</string>
+    <string name="tag_constellation_fusion_empty">現在のフィルター条件では交差作品が見つかりませんでした</string>
+    <string name="tag_constellation_fusion_save_channel">+ チャンネル保存</string>
+    <string name="tag_constellation_fusion_pixiv_search">Pixiv検索</string>
+    <string name="tag_constellation_channel_saved">チャンネル「%1$s」を保存しました</string>
+    <string name="tag_constellation_card_crest">✦ 星辰融合カード ✦</string>
+    <string name="tag_constellation_card_cta">カードをタップ · 融合作品を見る →</string>
+    <string name="tag_constellation_card_summoning">✦ 双星共鳴作品を召喚中…</string>
+    <string name="tag_constellation_card_found">✦ 共鳴顕現 · %1$d 作品</string>
+    <string name="tag_constellation_card_dismiss">星図へ戻る</string>
+</resources>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">Tag Constellation</string>
+    <string name="discover_rank_desc_tag_constellation">Gravity starfield · Fog-of-war explorer · Dual-star fusion</string>
+    <string name="rank_gate_benefit_tag_constellation">Unlock the 5.3M-work semantic starfield, fog-of-war discovery, and dual-star fusion</string>
+    <string name="tag_constellation_entry_pill">Starfield</string>
+    <string name="tag_constellation_open_from_tag">Explore Graph</string>
+    <string name="tag_constellation_loading">Calibrating gravity field…</string>
+    <string name="tag_constellation_error">Unable to load constellation data</string>
+    <string name="tag_constellation_max_gate_desc">Tag Constellation uses the offline co-occurrence graph and requires MAX</string>
+    <string name="tag_constellation_hud_telemetry">✦ Lit %1$d/%2$d · Fog %3$d</string>
+    <string name="tag_constellation_sonar">Fog radar ping</string>
+    <string name="tag_constellation_jump_title">Warp to Any Star</string>
+    <string name="tag_constellation_jump_hint">Search EN / JP / CN tags to warp…</string>
+    <string name="tag_constellation_soul_heading">★ 30-Day Soul Stars</string>
+    <string name="tag_constellation_soul_empty">Browse more artworks to light up your personal soul stars</string>
+    <string name="tag_constellation_presets_heading">✦ Featured Clusters</string>
+    <string name="tag_constellation_gesture_hint">Drag two stars together to fuse · Tap to inspect · Pinch to zoom</string>
+    <string name="tag_constellation_recenter">Center</string>
+    <string name="tag_constellation_open_works">Works →</string>
+    <string name="tag_constellation_badge_fog">✦ Uncharted Fog</string>
+    <string name="tag_constellation_badge_lit">● Explored</string>
+    <string name="tag_constellation_badge_soul">★ Soul Star</string>
+    <string name="tag_constellation_meta_co">%1$s co-works</string>
+    <string name="tag_constellation_meta_total">%1$s works</string>
+    <string name="tag_constellation_action_warp">Warp Here</string>
+    <string name="tag_constellation_action_clear_fog">✦ Clear Fog &amp; Warp</string>
+    <string name="tag_constellation_action_fuse">⚡ Fuse × Core</string>
+    <string name="tag_constellation_action_works">Works</string>
+    <string name="tag_constellation_fusion_approaching">⚡ Approaching Fusion: %1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ Release to Fuse: %1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ Fog Cleared! Discovered \"%1$s\" · +%2$d this run</string>
+    <string name="tag_constellation_fusion_loading">Capturing dual-tag intersection works…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ Exact Intersection · %1$d works</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ %1$d exact · %2$d blended works</string>
+    <string name="tag_constellation_fusion_zero">No visible intersecting works</string>
+    <string name="tag_constellation_fusion_empty">No visible matches under current filters. Try deep search on Pixiv.</string>
+    <string name="tag_constellation_fusion_save_channel">+ Save Channel</string>
+    <string name="tag_constellation_fusion_pixiv_search">Pixiv Search</string>
+    <string name="tag_constellation_channel_saved">Saved channel \"%1$s\"</string>
+    <string name="tag_constellation_card_crest">✦ STARLIGHT CARD ✦</string>
+    <string name="tag_constellation_card_cta">Tap Card · Open Fusion Works →</string>
+    <string name="tag_constellation_card_summoning">✦ Gathering dual-star resonance…</string>
+    <string name="tag_constellation_card_found">✦ Resonance Ready · %1$d works</string>
+    <string name="tag_constellation_card_dismiss">Back to Starfield</string>
+</resources>

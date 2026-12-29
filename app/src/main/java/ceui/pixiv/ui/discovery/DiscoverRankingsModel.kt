@@ -41,6 +41,7 @@ enum class RankArtStyle {
     TRENDING_FLAME,
     AVG_STAR,
     TAG_LAYERS,
+    TAG_CONSTELLATION,
     CORPUS_RADAR,
     NEW_BLOOM,
     YEAR_ARCHIVE,
@@ -219,6 +220,13 @@ object DiscoverRankingsCatalog {
         ),
         DiscoverRankCategory.TAGS to listOf(
             RankCardEntry(
+                route = TemplateRoute.TAG_CONSTELLATION,
+                titleRes = R.string.tag_constellation_title,
+                subtitleRes = R.string.discover_rank_desc_tag_constellation,
+                iconRes = R.drawable.ic_setcat_sparkle,
+                artStyle = RankArtStyle.TAG_CONSTELLATION,
+            ),
+            RankCardEntry(
                 route = TemplateRoute.TAG_RANK,
                 titleRes = R.string.tag_rank,
                 subtitleRes = R.string.discover_rank_desc_tag,
@@ -329,6 +337,7 @@ object DiscoverRankingsCatalog {
         "trending_artists" to TemplateRoute.TRENDING_ARTISTS,
         "artist_avg_rank" to TemplateRoute.ARTIST_AVG_RANK,
         "tag_rank" to TemplateRoute.TAG_RANK,
+        "tag_constellation" to TemplateRoute.TAG_CONSTELLATION,
         "corpus_library" to TemplateRoute.CORPUS_LIBRARY,
         "artist_hub" to TemplateRoute.ARTIST_HUB,
         "month_rank" to TemplateRoute.MONTH_RANK,

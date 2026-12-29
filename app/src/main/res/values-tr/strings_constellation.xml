@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tag_constellation_title">Etiket Takımyıldızı</string>
+    <string name="discover_rank_desc_tag_constellation">Çekim yıldız haritası · Sis keşfi · Çift yıldız birleştirme</string>
+    <string name="rank_gate_benefit_tag_constellation">5,3M eserlik anlamsal yıldız haritası, sis keşfi ve çift etiket birleştirmeyi açın</string>
+    <string name="tag_constellation_entry_pill">Yıldız Haritası</string>
+    <string name="tag_constellation_open_from_tag">Haritada Keşfet</string>
+    <string name="tag_constellation_loading">Çekim alanı kalibre ediliyor…</string>
+    <string name="tag_constellation_error">Takımyıldızı verileri yüklenemedi</string>
+    <string name="tag_constellation_max_gate_desc">Tam Etiket Takımyıldızı keşfi için MAX üyeliği gerekir</string>
+    <string name="tag_constellation_hud_telemetry">✦ Aydınlatılan %1$d/%2$d · Sis %3$d</string>
+    <string name="tag_constellation_sonar">Sis radarı</string>
+    <string name="tag_constellation_jump_title">Herhangi Bir Yıldıza Atla</string>
+    <string name="tag_constellation_jump_hint">EN / JP / CN etiket ara…</string>
+    <string name="tag_constellation_soul_heading">★ Son 30 Günün Ruh Yıldızları</string>
+    <string name="tag_constellation_soul_empty">Kişisel yıldızlarını aydınlatmak için daha fazla eser gez</string>
+    <string name="tag_constellation_presets_heading">✦ Öne Çıkan Kümeler</string>
+    <string name="tag_constellation_gesture_hint">Birleştirmek için iki yıldızı sürükle · Dokun · Kıstırıp yakınlaştır</string>
+    <string name="tag_constellation_recenter">Ortala</string>
+    <string name="tag_constellation_open_works">Eserler →</string>
+    <string name="tag_constellation_badge_fog">✦ Keşfedilmemiş Sis</string>
+    <string name="tag_constellation_badge_lit">● Keşfedildi</string>
+    <string name="tag_constellation_badge_soul">★ Ruh Yıldızı</string>
+    <string name="tag_constellation_meta_co">%1$s ortak</string>
+    <string name="tag_constellation_meta_total">%1$s eser</string>
+    <string name="tag_constellation_action_warp">Buraya Atla</string>
+    <string name="tag_constellation_action_clear_fog">✦ Sisi Aç &amp; Atla</string>
+    <string name="tag_constellation_action_fuse">⚡ Merkezle Birleştir</string>
+    <string name="tag_constellation_action_works">Eserler</string>
+    <string name="tag_constellation_fusion_approaching">⚡ Birleşmeye Yaklaşıyor: %1$s × %2$s</string>
+    <string name="tag_constellation_fusion_locked">✦ Birleştirmek İçin Bırak: %1$s × %2$s</string>
+    <string name="tag_constellation_fog_cleared_banner">✦ Sis Açıldı! \"%1$s\" keşfedildi · +%2$d</string>
+    <string name="tag_constellation_fusion_loading">Çift etiket kesişimi aranıyor…</string>
+    <string name="tag_constellation_fusion_exact_count">✦ Tam Kesişim · %1$d eser</string>
+    <string name="tag_constellation_fusion_hybrid_count">✦ %1$d tam · toplam %2$d eser</string>
+    <string name="tag_constellation_fusion_zero">Görünür kesişen eser yok</string>
+    <string name="tag_constellation_fusion_empty">Mevcut filtrelerde görünür sonuç yok. Pixiv aramasını deneyin.</string>
+    <string name="tag_constellation_fusion_save_channel">+ Kanal Kaydet</string>
+    <string name="tag_constellation_fusion_pixiv_search">Pixiv Ara</string>
+    <string name="tag_constellation_channel_saved">\"%1$s\" kanalı kaydedildi</string>
+    <string name="tag_constellation_card_crest">✦ YILDIZ KARTI ✦</string>
+    <string name="tag_constellation_card_cta">Karta Dokun · Sonuçları Aç →</string>
+    <string name="tag_constellation_card_summoning">✦ Çift yıldız eserleri çağrılıyor…</string>
+    <string name="tag_constellation_card_found">✦ Rezonans Hazır · %1$d eser</string>
+    <string name="tag_constellation_card_dismiss">Haritaya Dön</string>
+</resources>

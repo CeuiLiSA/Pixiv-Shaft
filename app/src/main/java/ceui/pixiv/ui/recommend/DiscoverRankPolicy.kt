@@ -94,6 +94,13 @@ object DiscoverRankPolicy {
             benefitLineRes = R.string.rank_gate_benefit_tag,
         ),
         RankAccessSpec(
+            route = TemplateRoute.TAG_CONSTELLATION,
+            requiredTier = MembershipTier.MAX,
+            titleRes = R.string.tag_constellation_title,
+            unlockHeadlineRes = R.string.rank_gate_headline_max,
+            benefitLineRes = R.string.rank_gate_benefit_tag_constellation,
+        ),
+        RankAccessSpec(
             route = TemplateRoute.CORPUS_LIBRARY,
             requiredTier = MembershipTier.MAX,
             titleRes = R.string.corpus_library,
