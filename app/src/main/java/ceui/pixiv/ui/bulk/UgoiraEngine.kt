@@ -17,7 +17,6 @@ import ceui.pixiv.download.LowSpeedPolicy
 import ceui.pixiv.download.ParallelRangeTransfer
 import ceui.pixiv.download.StageStore
 import ceui.pixiv.services.appServices
-import ceui.lisa.utils.AnimatedGifEncoder
 import ceui.lisa.utils.Params
 import ceui.pixiv.ui.interpolate.RifeInterpolator
 import ceui.pixiv.ui.interpolate.RifePrefs
@@ -250,6 +249,15 @@ object UgoiraEngine {
             .onFailure { Timber.tag(UGOIRA_LOG_TAG).w(it, "[save] illust=%d 完整 pipeline 失败,回退老链路", illust.id) }
             .isSuccess
         return if (ok) exportForSave(illust) else null
+    }
+
+    /**
+     * 给 legacy Java 链路（[ceui.lisa.utils.PixivOperate.encodeGifV2]）复用的 GIF 编码入口。
+     * 与 V3 链路走同一套 Rust 编码器（[NativeUgoiraGifEncoder]），不关闭 [out]。
+     */
+    @JvmStatic
+    fun encodeGifForLegacy(files: List<File>, delaysMs: List<Int>, out: OutputStream) {
+        encodeFramesToGif(files, delaysMs, out)
     }
 
     /** [exportForSave] 的 mp4 分支。压不出来返回 null(调用方降级 GIF)。 */
@@ -1103,12 +1111,11 @@ internal suspend fun downloadZipTo(
  * 帧延迟优先取 [GifResponse.ugoira_metadata].frames（每帧独立），fallback 到
  * [GifResponse.getDelay]（单值），再 fallback 到默认 60ms。
  *
- * 直接 BitmapFactory.decodeFile + recycle —— 同步阻塞，谁调用谁负责进 IO 线程。
- * 100 帧的常见 ugoira 在 Pixel 上 ~1s 完成。[onProgress] 每帧回一次 0..100。
+ * 由 Rust 编码器（[NativeUgoiraGifEncoder]）在 native 侧多核并行解码、全局 Wu 量化、
+ * 帧间透明差异裁剪与 LZW 压缩 —— 同步阻塞，谁调用谁负责进 IO 线程。[onProgress] 每帧回一次 0..100。
  *
  * **不持有/不关闭 [out]** —— 调用方负责（[BufferedOutputStream.use] / V3 WriteHandle
- * 的 onFinish 收尾）。这里调 [AnimatedGifEncoder.finish] 写出 GIF trailer 即可，
- * 不要再 close。
+ * 的 onFinish 收尾）。这里写出 GIF trailer 即可，不要再 close。
  */
 internal fun encodeFramesToGif(
     unzipFolder: File,
@@ -1256,75 +1263,12 @@ internal suspend fun writeFramesDir(
 /** 帧转码并行度。IO + native 编解码混合,4 路足以吃满而不炸内存(每路峰值 2 张 Bitmap)。 */
 private const val FRAME_CONVERT_PARALLELISM = 4
 
-/** 全局调色板的训练样本预算(像素数)。约 360KB buffer,一次训练替代 N 次逐帧训练。 */
-private const val PALETTE_SAMPLE_PIXELS = 120_000
-
-/** 最多抽几帧参与全局调色板训练 —— 均匀铺满整条动图,不是只看开头。 */
-private const val PALETTE_SAMPLE_FRAMES = 8
-
-/** 样本少于这个数就不值得建全局调色板(帧太小,逐帧量化本来也不慢)。 */
-private const val PALETTE_MIN_SAMPLE_PIXELS = 1_000
-
-/**
- * 帧内取样的跳跃步长(大素数)。**不能用线性步长** `i*nPix/take` —— 它在 take 整除 nPix
- * 时退化成精确的固定步长,一旦该步长与图宽有大公约数就只采到那么几列像素,颜色分布严重
- * 失真。实测(600x600、40 帧合成动画)线性取址在 take=1500 时步长恰为 240、gcd(240,600)=120,
- * 只覆盖 5 个列,RMSE 从 4.4 劣化到 11.7;换成素数跳跃后各档稳定在 4.3~4.9。
- *
- * `i * 104729 % nPix` 在 gcd(104729, nPix)=1 时能遍历全部像素位置,取前 take 个即均匀散布。
- * 104729 是素数且不含 2/3/5 因子,正常图片的 w*h 不可能含它作因子,互质恒成立。
- */
-private const val PALETTE_STRIDE_PRIME = 104_729L
-
-/**
- * 从整条动图里均匀抽样像素,喂给 [AnimatedGifEncoder.setGlobalPalette] 训练全局调色板。
- * 返回 BGR 三元组数组(与编码器内部 `pixels` 布局一致);样本不足或帧全解码失败时返回
- * null,调用方退回原来的逐帧调色板。
- *
- * 抽样策略两处都有意为之:
- *  - **帧维度**均匀取 [PALETTE_SAMPLE_FRAMES] 张铺满整条动图,而不是只看开头几帧 ——
- *    后半段才出现的颜色也要进调色板,否则那几帧会被映射到差很远的近似色。
- *  - **帧内**用 [PALETTE_STRIDE_PRIME] 素数跳跃取址,避开「固定步长与图宽有公约数 →
- *    只采到某几列」的失真(NeuQuant 内部用素数步长也是为了这个)。
- *
- * 成本是额外解码最多 8 帧(600x600 JPEG 约几十 ms),换掉 N-1 次 NeuQuant.learn()。
- */
-private fun buildGlobalPalette(files: List<File>): ByteArray? {
-    if (files.isEmpty()) return null
-    val pickCount = minOf(files.size, PALETTE_SAMPLE_FRAMES)
-    val perFrame = PALETTE_SAMPLE_PIXELS / pickCount
-    val buf = ByteArray(PALETTE_SAMPLE_PIXELS * 3)
-    var w = 0
-    for (p in 0 until pickCount) {
-        val file = files[(p.toLong() * files.size / pickCount).toInt()]
-        val bmp: Bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: continue
-        try {
-            val nPix = bmp.width * bmp.height
-            if (nPix <= 0) continue
-            val row = IntArray(nPix)
-            bmp.getPixels(row, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-            val take = minOf(perFrame, nPix)
-            for (i in 0 until take) {
-                val px = row[(i.toLong() * PALETTE_STRIDE_PRIME % nPix).toInt()]
-                buf[w++] = (px and 0xFF).toByte()           // B
-                buf[w++] = ((px shr 8) and 0xFF).toByte()   // G
-                buf[w++] = ((px shr 16) and 0xFF).toByte()  // R
-            }
-        } finally {
-            bmp.recycle()
-        }
-    }
-    if (w / 3 < PALETTE_MIN_SAMPLE_PIXELS) return null
-    return if (w == buf.size) buf else buf.copyOf(w)
-}
-
 /**
  * 把帧序列的真实延迟量化成 GIF 能表达的延迟(必为 10ms 的整数倍)。
  *
- * GIF 的延迟单位是 cs(10ms),且 [AnimatedGifEncoder.setDelay] 是**截断**取整 ——
- * 逐帧独立取整会让一圈总时长整体漂移(25ms 全被截成 20ms 就是快 20%)。所以按
- * **累积时间轴**量化:第 i 帧的结束时刻四舍五入到 10ms,差值才是本帧延迟,单帧误差
- * ≤5ms 且不累积,一圈总时长与帧序列(和 mp4)一致。
+ * GIF 的延迟单位是 cs(10ms) —— 逐帧独立截断取整会让一圈总时长整体漂移(25ms 全被截成
+ * 20ms 就是快 20%)。所以按**累积时间轴**量化:第 i 帧的结束时刻四舍五入到 10ms,差值才是
+ * 本帧延迟,单帧误差 ≤5ms 且不累积,一圈总时长与帧序列(和 mp4)一致。
  *
  * 有了这一层,补帧产出的延迟就可以是任意毫秒数([RifeInterpolator.splitDelays] 因此
  * 不必再自己对齐 10ms,那会让插出来的帧偏离正确时刻),容器的粒度限制留在容器这一层。
@@ -1345,31 +1289,22 @@ internal fun gifFrameDelaysMs(delaysMs: List<Int>, frameCount: Int): List<Int> {
     return out
 }
 
-/** 按显式 [delaysMs] 逐帧编码(RIFE 补帧后延迟已减半,不再来自 metadata)。 */
+/** 按显式 [delaysMs] 编码 GIF89a(RIFE 补帧后延迟已减半,不再来自 metadata)。 */
 internal fun encodeFramesToGif(
     files: List<File>,
     delaysMs: List<Int>,
     out: OutputStream,
     onProgress: (Int) -> Unit = {},
 ) {
-    val encoder = AnimatedGifEncoder()
-    encoder.start(out)
-    encoder.setRepeat(0) // 无限循环
-    // 全局调色板:消掉逐帧调色板导致的帧间闪烁,同时省掉 N-1 次 NeuQuant 训练。
-    // 抽样失败(帧全解不开)就退回逐帧,不影响出片。
-    buildGlobalPalette(files)?.let { encoder.setGlobalPalette(it) }
-    val total = files.size
-    val gifDelays = gifFrameDelaysMs(delaysMs, files.size)
-    for ((i, f) in files.withIndex()) {
-        encoder.setDelay(gifDelays[i])
-        val bmp: Bitmap? = BitmapFactory.decodeFile(f.absolutePath)
-        if (bmp != null) {
-            encoder.addFrame(bmp)
-            bmp.recycle()
-        } else {
-            Timber.tag(UGOIRA_PIPELINE_TAG).w("[UGOIRA] decode frame failed $f")
-        }
-        onProgress((i + 1) * 100 / total)
-    }
-    encoder.finish()
+    if (files.isEmpty()) throw IllegalStateException("no frames to encode")
+    val gifDelaysMs = gifFrameDelaysMs(delaysMs, files.size)
+    val delaysCs = IntArray(gifDelaysMs.size) { (gifDelaysMs[it] / 10).coerceAtLeast(1) }
+    NativeUgoiraGifEncoder.encode(
+        files = files,
+        delaysCs = delaysCs,
+        out = out,
+        repeat = 0,
+        context = runCatching { Shaft.getContext() }.getOrNull(),
+        onProgress = onProgress,
+    )
 }

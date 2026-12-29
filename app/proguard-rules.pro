@@ -237,6 +237,14 @@
 -keepclassmembers,includedescriptorclasses class ceui.lisa.http.CronetEchNative {
     public static boolean verifyCloudflareFallbackCertChain(byte[][]);
 }
+-keepclasseswithmembernames,includedescriptorclasses class ceui.pixiv.ui.bulk.NativeUgoiraGifEncoder {
+    native <methods>;
+}
+-keepclassmembers,includedescriptorclasses class ceui.pixiv.ui.bulk.NativeUgoiraGifEncoder$CallbackBridge {
+    public void writeChunk(byte[], int);
+    public void reportProgress(int);
+    public byte[] decodeFallbackRgba(java.lang.String);
+}
 
 # Android test dependencies that also exist on the app runtime classpath are loaded from the
 # target APK. The release runner calls this before test discovery, so it must survive target R8.

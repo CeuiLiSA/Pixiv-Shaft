@@ -1,0 +1,30 @@
+[package]
+name = "shaft_ugoira"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+description = "Native Rust GIF89a encoder for Pixiv-Shaft Ugoira animations"
+
+[lib]
+name = "shaft_ugoira"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# All crates below are MIT / Apache-2.0 / Zlib licensed (GPLv2 compatible).
+jni = { version = "0.21", default-features = false }
+png = "0.17"
+rayon = "1.10"
+weezl = "0.1"
+zune-jpeg = "0.4"
+
+[dev-dependencies]
+gif = "0.13"
+jpeg-encoder = "0.6"
+tempfile = "3.14"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

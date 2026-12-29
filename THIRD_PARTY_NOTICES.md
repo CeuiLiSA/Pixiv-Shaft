@@ -15,6 +15,17 @@ shaders, adapted only to the local package and application utility APIs.
 
 The full GPL v2 license text is available in [LICENSE](./LICENSE).
 
+## Rust Ugoira GIF Encoder Crates
+
+Pixiv-Shaft builds a native Rust GIF89a encoder (`app/src/main/rust/shaft_ugoira`, linked as
+`libshaft_ugoira.so`) using the following permissively licensed crates (all GPLv2-compatible):
+
+- `jni` (`0.21`) — MIT / Apache-2.0 (https://github.com/jni-rs/jni-rs)
+- `zune-jpeg` (`0.4`) — MIT / Apache-2.0 / Zlib (https://github.com/etemesi254/zune-image)
+- `png` (`0.17`) — MIT / Apache-2.0 (https://github.com/image-rs/image-png)
+- `weezl` (`0.1`) — MIT / Apache-2.0 (https://github.com/image-rs/lzw)
+- `rayon` (`1.10`) — MIT / Apache-2.0 (https://github.com/rayon-rs/rayon)
+
 ## dregex
 
 Pixiv-Shaft bundles the `dregex` DFA regular-expression engine as a Maven dependency

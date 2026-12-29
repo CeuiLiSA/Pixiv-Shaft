@@ -16,7 +16,7 @@ enum class UgoiraPhase {
     DOWNLOAD_ZIP,   // 占 ugoira 总耗时大头的 zip 流式下载
     EXTRACT,        // unzip → cacheDir
     INTERPOLATE,    // RIFE AI 补帧(可选,开关开启且模型在位才走)
-    ENCODE,         // AnimatedGifEncoder 编 GIF + commit 进 V3 WriteHandle（串行）
+    ENCODE, // Rust GIF 编码（或 MP4 压制）+ commit 进 V3 WriteHandle（串行）
 }
 
 /** "正在下载" tab 渲染用的 ugoira 行快照（rowId 用 download_queue.id；bean 给缩略图 / 标题 / 详情跳转）。 */

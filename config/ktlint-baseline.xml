@@ -2995,76 +2995,73 @@
         <error line="15" column="1" source="standard:kdoc" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/ui/bulk/QueueDownloadManager.kt">
-        <error line="422" column="27" source="standard:no-multi-spaces" />
-        <error line="516" column="34" source="standard:no-multi-spaces" />
-        <error line="636" column="1" source="standard:indent" />
-        <error line="675" column="56" source="standard:no-multi-spaces" />
-        <error line="728" column="53" source="standard:argument-list-wrapping" />
-        <error line="749" column="1" source="standard:indent" />
-        <error line="761" column="49" source="standard:argument-list-wrapping" />
-        <error line="808" column="34" source="standard:wrapping" />
-        <error line="809" column="1" source="standard:indent" />
-        <error line="809" column="25" source="standard:chain-wrapping" />
-        <error line="809" column="77" source="standard:wrapping" />
-        <error line="829" column="46" source="standard:argument-list-wrapping" />
-        <error line="829" column="49" source="standard:argument-list-wrapping" />
-        <error line="832" column="40" source="standard:no-multi-spaces" />
-        <error line="836" column="29" source="standard:argument-list-wrapping" />
-        <error line="854" column="43" source="standard:multiline-if-else" />
-        <error line="855" column="22" source="standard:multiline-if-else" />
-        <error line="856" column="44" source="standard:no-multi-spaces" />
-        <error line="888" column="33" source="standard:argument-list-wrapping" />
-        <error line="888" column="53" source="standard:argument-list-wrapping" />
-        <error line="950" column="21" source="standard:chain-wrapping" />
-        <error line="951" column="21" source="standard:chain-wrapping" />
-        <error line="951" column="61" source="standard:wrapping" />
-        <error line="981" column="1" source="standard:indent" />
-        <error line="982" column="1" source="standard:indent" />
-        <error line="1136" column="37" source="standard:argument-list-wrapping" />
-        <error line="1136" column="57" source="standard:argument-list-wrapping" />
-        <error line="1165" column="9" source="standard:spacing-between-declarations-with-comments" />
-        <error line="1171" column="9" source="standard:spacing-between-declarations-with-comments" />
-        <error line="1176" column="9" source="standard:spacing-between-declarations-with-comments" />
+        <error line="420" column="27" source="standard:no-multi-spaces" />
+        <error line="514" column="34" source="standard:no-multi-spaces" />
+        <error line="634" column="1" source="standard:indent" />
+        <error line="673" column="56" source="standard:no-multi-spaces" />
+        <error line="726" column="53" source="standard:argument-list-wrapping" />
+        <error line="747" column="1" source="standard:indent" />
+        <error line="759" column="49" source="standard:argument-list-wrapping" />
+        <error line="806" column="34" source="standard:wrapping" />
+        <error line="807" column="1" source="standard:indent" />
+        <error line="807" column="25" source="standard:chain-wrapping" />
+        <error line="807" column="77" source="standard:wrapping" />
+        <error line="827" column="46" source="standard:argument-list-wrapping" />
+        <error line="827" column="49" source="standard:argument-list-wrapping" />
+        <error line="830" column="40" source="standard:no-multi-spaces" />
+        <error line="834" column="29" source="standard:argument-list-wrapping" />
+        <error line="852" column="43" source="standard:multiline-if-else" />
+        <error line="853" column="22" source="standard:multiline-if-else" />
+        <error line="854" column="44" source="standard:no-multi-spaces" />
+        <error line="886" column="33" source="standard:argument-list-wrapping" />
+        <error line="886" column="53" source="standard:argument-list-wrapping" />
+        <error line="948" column="21" source="standard:chain-wrapping" />
+        <error line="949" column="21" source="standard:chain-wrapping" />
+        <error line="949" column="61" source="standard:wrapping" />
+        <error line="979" column="1" source="standard:indent" />
+        <error line="980" column="1" source="standard:indent" />
+        <error line="1134" column="37" source="standard:argument-list-wrapping" />
+        <error line="1134" column="57" source="standard:argument-list-wrapping" />
+        <error line="1163" column="9" source="standard:spacing-between-declarations-with-comments" />
+        <error line="1169" column="9" source="standard:spacing-between-declarations-with-comments" />
+        <error line="1174" column="9" source="standard:spacing-between-declarations-with-comments" />
+        <error line="1180" column="9" source="standard:spacing-between-declarations-with-comments" />
         <error line="1182" column="9" source="standard:spacing-between-declarations-with-comments" />
         <error line="1184" column="9" source="standard:spacing-between-declarations-with-comments" />
         <error line="1186" column="9" source="standard:spacing-between-declarations-with-comments" />
         <error line="1188" column="9" source="standard:spacing-between-declarations-with-comments" />
         <error line="1190" column="9" source="standard:spacing-between-declarations-with-comments" />
-        <error line="1192" column="9" source="standard:spacing-between-declarations-with-comments" />
-        <error line="1194" column="1" source="standard:no-blank-line-before-rbrace" />
-        <error line="1198" column="1" source="standard:no-consecutive-blank-lines" />
+        <error line="1192" column="1" source="standard:no-blank-line-before-rbrace" />
+        <error line="1196" column="1" source="standard:no-consecutive-blank-lines" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/ui/bulk/UgoiraEngine.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="169" column="64" source="standard:no-multi-spaces" />
-        <error line="170" column="45" source="standard:no-multi-spaces" />
-        <error line="171" column="53" source="standard:no-multi-spaces" />
-        <error line="271" column="35" source="standard:argument-list-wrapping" />
-        <error line="331" column="61" source="standard:argument-list-wrapping" />
-        <error line="331" column="73" source="standard:argument-list-wrapping" />
-        <error line="560" column="39" source="standard:argument-list-wrapping" />
-        <error line="596" column="25" source="standard:argument-list-wrapping" />
-        <error line="596" column="41" source="standard:argument-list-wrapping" />
-        <error line="596" column="59" source="standard:argument-list-wrapping" />
-        <error line="611" column="33" source="standard:argument-list-wrapping" />
-        <error line="611" column="51" source="standard:argument-list-wrapping" />
-        <error line="611" column="73" source="standard:argument-list-wrapping" />
-        <error line="696" column="29" source="standard:argument-list-wrapping" />
-        <error line="697" column="48" source="standard:argument-list-wrapping" />
-        <error line="697" column="68" source="standard:argument-list-wrapping" />
-        <error line="713" column="42" source="standard:argument-list-wrapping" />
-        <error line="713" column="55" source="standard:argument-list-wrapping" />
-        <error line="733" column="54" source="standard:argument-list-wrapping" />
-        <error line="733" column="90" source="standard:argument-list-wrapping" />
-        <error line="781" column="21" source="standard:argument-list-wrapping" />
-        <error line="781" column="37" source="standard:argument-list-wrapping" />
-        <error line="781" column="55" source="standard:argument-list-wrapping" />
-        <error line="1125" column="59" source="standard:function-expression-body" />
-        <error line="1309" column="51" source="standard:no-multi-spaces" />
-        <error line="1310" column="59" source="standard:no-multi-spaces" />
-        <error line="1311" column="60" source="standard:no-multi-spaces" />
-        <error line="1334" column="23" source="standard:no-multi-spaces" />
-        <error line="1335" column="24" source="standard:no-multi-spaces" />
+        <error line="168" column="64" source="standard:no-multi-spaces" />
+        <error line="169" column="45" source="standard:no-multi-spaces" />
+        <error line="170" column="53" source="standard:no-multi-spaces" />
+        <error line="279" column="35" source="standard:argument-list-wrapping" />
+        <error line="339" column="61" source="standard:argument-list-wrapping" />
+        <error line="339" column="73" source="standard:argument-list-wrapping" />
+        <error line="568" column="39" source="standard:argument-list-wrapping" />
+        <error line="604" column="25" source="standard:argument-list-wrapping" />
+        <error line="604" column="41" source="standard:argument-list-wrapping" />
+        <error line="604" column="59" source="standard:argument-list-wrapping" />
+        <error line="619" column="33" source="standard:argument-list-wrapping" />
+        <error line="619" column="51" source="standard:argument-list-wrapping" />
+        <error line="619" column="73" source="standard:argument-list-wrapping" />
+        <error line="704" column="29" source="standard:argument-list-wrapping" />
+        <error line="705" column="48" source="standard:argument-list-wrapping" />
+        <error line="705" column="68" source="standard:argument-list-wrapping" />
+        <error line="721" column="42" source="standard:argument-list-wrapping" />
+        <error line="721" column="55" source="standard:argument-list-wrapping" />
+        <error line="741" column="54" source="standard:argument-list-wrapping" />
+        <error line="741" column="90" source="standard:argument-list-wrapping" />
+        <error line="789" column="21" source="standard:argument-list-wrapping" />
+        <error line="789" column="37" source="standard:argument-list-wrapping" />
+        <error line="789" column="55" source="standard:argument-list-wrapping" />
+        <error line="1132" column="59" source="standard:function-expression-body" />
+        <error line="1278" column="23" source="standard:no-multi-spaces" />
+        <error line="1279" column="24" source="standard:no-multi-spaces" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/ui/bulk/UgoiraTask.kt">
         <error line="3" column="1" source="standard:import-ordering" />
@@ -3077,7 +3074,6 @@
         <error line="16" column="19" source="standard:no-multi-spaces" />
         <error line="17" column="14" source="standard:no-multi-spaces" />
         <error line="18" column="18" source="standard:no-multi-spaces" />
-        <error line="19" column="13" source="standard:no-multi-spaces" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/ui/bulk/UgoiraVideoEncoder.kt">
         <error line="3" column="1" source="standard:import-ordering" />

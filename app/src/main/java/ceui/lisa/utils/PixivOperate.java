@@ -5,8 +5,6 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
@@ -18,13 +16,12 @@ import androidx.core.content.ContextCompat;
 import ceui.pixiv.utils.AppFileUtils;
 import ceui.pixiv.witstudio.dialog.WitTipDialog;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -685,69 +682,53 @@ public class PixivOperate {
                     throw new IOException("cannot list gif frames in " + parentFile);
                 }
 
-                List<File> allFiles = Arrays.asList(listfile);
-                Collections.sort(allFiles, new Comparator<File>() {
-                    @Override
-                    public int compare(File o1, File o2) {
-                        if (Integer.parseInt(o1.getName().substring(0, o1.getName().length() - 4)) >
-                                Integer.parseInt(o2.getName().substring(0, o2.getName().length() - 4))) {
-                            return 1;
-                        } else {
-                            return -1;
-                        }
+                List<File> allFiles = new ArrayList<>();
+                for (File f : listfile) {
+                    if (f != null && f.isFile()) {
+                        allFiles.add(f);
                     }
+                }
+                Collections.sort(allFiles, (o1, o2) -> {
+                    int n1 = parseFrameOrder(o1.getName());
+                    int n2 = parseFrameOrder(o2.getName());
+                    if (n1 != n2) {
+                        return Integer.compare(n1, n2);
+                    }
+                    return o1.getName().compareTo(o2.getName());
                 });
 
                 File gifFile = LegacyFile.gifResultFile(context, illustsBean);
                 Common.showLog("gifFile " + gifFile.getPath());
 
-                AnimatedGifEncoder animatedGifEncoder = new AnimatedGifEncoder();
-                // finish() does not close this stream (closeStream is false after start(OutputStream)).
-                try (FileOutputStream outStream = new FileOutputStream(gifFile.getPath())) {
-                    animatedGifEncoder.start(outStream);
-                    animatedGifEncoder.setRepeat(0); // 无限循环
-
-                    int frameCount = allFiles.size();
-
-                    GifResponse gifResponse = UgoiraMetadataCache.get(illustsBean.getId());
-                    int delayMs = 60;
-                    if (gifResponse != null) {
-                        List<FramesBean> framesBeans = gifResponse.getUgoira_metadata().getFrames();
-                        if (frameCount == framesBeans.size()) {
-                            Common.showLog("使用返回的delay 00");
-
-                            for (int i = 0; i < frameCount; i++) {
-                                Bitmap bitmap = BitmapFactory.decodeFile(allFiles.get(i).getPath());
-                                Common.showLog("编码中 00 " + frameCount + " " + (i + 1));
-                                animatedGifEncoder.setDelay(framesBeans.get(i).getDelay());
-                                animatedGifEncoder.addFrame(bitmap);
-                                if (bitmap != null) bitmap.recycle();
-                            }
-                        } else {
-                            delayMs = gifResponse.getDelay();
-                            Common.showLog("使用返回的delay 11");
-                            for (int i = 0; i < frameCount; i++) {
-                                Bitmap bitmap = BitmapFactory.decodeFile(allFiles.get(i).getPath());
-                                Common.showLog("编码中 00 " + frameCount);
-                                animatedGifEncoder.setDelay(delayMs);
-                                animatedGifEncoder.addFrame(bitmap);
-                                if (bitmap != null) bitmap.recycle();
-                            }
+                int frameCount = allFiles.size();
+                List<Integer> delays = new ArrayList<>(frameCount);
+                GifResponse gifResponse = UgoiraMetadataCache.get(illustsBean.getId());
+                if (gifResponse != null) {
+                    List<FramesBean> framesBeans = gifResponse.getUgoira_metadata() != null
+                            ? gifResponse.getUgoira_metadata().getFrames() : null;
+                    if (framesBeans != null && frameCount == framesBeans.size()) {
+                        Common.showLog("使用返回的delay 00");
+                        for (int i = 0; i < frameCount; i++) {
+                            delays.add(framesBeans.get(i).getDelay());
                         }
                     } else {
-                        Common.showLog("使用返回的delay 22");
+                        int delayMs = gifResponse.getDelay();
+                        Common.showLog("使用返回的delay 11");
                         for (int i = 0; i < frameCount; i++) {
-                            Common.showLog("编码中 00 " + frameCount);
-                            Bitmap bitmap = BitmapFactory.decodeFile(allFiles.get(i).getPath());
-                            animatedGifEncoder.setDelay(delayMs);
-                            animatedGifEncoder.addFrame(bitmap);
-                            if (bitmap != null) bitmap.recycle();
+                            delays.add(delayMs);
                         }
                     }
+                } else {
+                    Common.showLog("使用返回的delay 22");
+                    for (int i = 0; i < frameCount; i++) {
+                        delays.add(60);
+                    }
+                }
 
-                    Common.showLog("allFiles size " + frameCount);
-
-                    animatedGifEncoder.finish();
+                Common.showLog("allFiles size " + frameCount);
+                try (BufferedOutputStream outStream =
+                             new BufferedOutputStream(new FileOutputStream(gifFile.getPath()))) {
+                    ceui.pixiv.ui.bulk.UgoiraEngine.encodeGifForLegacy(allFiles, delays, outStream);
                 }
 
                 if (autoSave) {
@@ -762,7 +743,7 @@ public class PixivOperate {
 
                 // 旧的 FragmentSingleUgora 靠 PLAY_GIF 广播刷新播放,页面已删、无接收方;
                 // 内联播放走 UgoiraEngine(collect 进度,不靠广播),故不再发。
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Common.showLog("encodeGifV2 error: " + e.getClass().getName() + " " + e.getMessage());
                 e.printStackTrace();
                 gifEncodingWorkSet.remove(illustsBean.getId());
@@ -771,11 +752,21 @@ public class PixivOperate {
                     if (gifFile.exists()) {
                         gifFile.delete();
                     }
-                } catch (Exception ex) {
+                } catch (Throwable ex) {
                     ex.printStackTrace();
                 }
             }
         });
+    }
+
+    private static int parseFrameOrder(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        String stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+        try {
+            return Integer.parseInt(stem);
+        } catch (NumberFormatException ignored) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     public static void unzipAndPlay(Context context, Illust illustsBean) {

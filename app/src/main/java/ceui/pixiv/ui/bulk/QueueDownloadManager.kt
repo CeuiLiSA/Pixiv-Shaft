@@ -264,17 +264,15 @@ class QueueDownloadManager internal constructor(
     }
 
     /**
-     * Ugoira 任务专用 scope。independent of [scope] 的主循环 —— ugoira 一条要
-     * 几秒到几十秒（zip 下载 + 解压 + AnimatedGifEncoder 编码），不能压在
-     * loopJob 单协程里阻塞 illust 并发。
+     * Ugoira 任务专用 scope。independent of [scope] 的主循环 —— ugoira 一条包含
+     * zip 下载、解压与编码，不能压在 loopJob 单协程里阻塞 illust 并发。
      */
     private val ugoiraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Ugoira encode 步骤的串行许可。zip 下载 / 解压都是 IO-bound，让它们 maxConc
-     * 个同时跑没问题；只有 ENCODE 一步会把整段 PNG 序列 decode 成 Bitmap +
-     * AnimatedGifEncoder 全帧驻留，并行多了 OOM。所以只串行 encode 这一步，下载
-     * 解压并发 —— pipeline 上能同时看到 maxConc 条 ugoira。
+     * 个同时跑没问题；ENCODE 内部（Rust rayon 并行编码 / MediaCodec 硬件压制）本身会
+     * 吃满多核并控内存预算，串行执行既避免多条争抢核心与峰值内存，又让首条更快出片。
      */
     private val ugoiraEncodeSem = Semaphore(1)
 
