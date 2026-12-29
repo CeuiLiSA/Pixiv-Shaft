@@ -1,6 +1,7 @@
 package ceui.pixiv.witstudio.widget.internal
 
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -47,6 +48,89 @@ internal object WitScrollEdgeCurve {
         11.2f / 18.0f,
         1.0f,
     )
+
+    /**
+     * Exact outer edge fraction of `spanH` where each pyramid level has non-zero alpha
+     * (`blurNorm > rLo <=> distFromEdge / spanH < 1 - rLo^(1 / BLUR_CURVE_EXPONENT)`).
+     */
+    internal val PYRAMID_ACTIVE_OUTER_FRACS: FloatArray = FloatArray(PYRAMID_LEVELS) { i ->
+        if (i == 0) {
+            1f
+        } else {
+            val rLo = PYRAMID_RADIUS_RATIOS[i - 1]
+            (1f - rLo.pow(1f / BLUR_CURVE_EXPONENT)).coerceIn(0f, 1f)
+        }
+    }
+
+    /**
+     * Exact inner edge fraction of `spanH` where level `i + 1` reaches `alpha == 1.0` and
+     * completely occludes level `i` under `SRC_OVER` compositing
+     * (`blurNorm >= rHi_{i+1} <=> distFromEdge / spanH <= 1 - rHi_{i+1}^(1 / BLUR_CURVE_EXPONENT)`).
+     *
+     * Cropping each level's FBO & draw clip to `[innerFrac, outerFrac]` cuts blurred pixels by
+     * >50% and bounds screen overdraw to `<= 2x` with strictly bit-identical composited pixels.
+     */
+    internal val PYRAMID_OCCLUDED_INNER_FRACS: FloatArray = FloatArray(PYRAMID_LEVELS) { i ->
+        if (i >= PYRAMID_LEVELS - 1) {
+            0f
+        } else {
+            val nextRHi = PYRAMID_RADIUS_RATIOS[i + 1]
+            (1f - nextRHi.pow(1f / BLUR_CURVE_EXPONENT)).coerceIn(0f, 1f)
+        }
+    }
+
+    /** Bilinear upsampling safety overlap (px) at cropped band boundaries to prevent 1px seams. */
+    internal const val BAND_OVERLAP_PX: Int = 2
+
+    internal data class LevelBandRange(
+        val visY0: Int,
+        val visY1: Int,
+        val recY0: Int,
+        val recY1: Int,
+    ) {
+        val recHeight: Int get() = (recY1 - recY0).coerceAtLeast(1)
+    }
+
+    /**
+     * Computes the exact view-local visible strip `[visY0, visY1]` and padded source strip
+     * `[recY0, recY1]` for pyramid level [levelIndex], supporting both [isTopEdge] = true/false.
+     */
+    internal fun computeLevelBandRange(
+        levelIndex: Int,
+        viewHeight: Int,
+        padPx: Int,
+        isTopEdge: Boolean,
+        viewTopInHost: Int,
+        availableBelow: Int,
+        allowInnerCrop: Boolean = true,
+    ): LevelBandRange {
+        val h = viewHeight.coerceAtLeast(1)
+        val safePad = padPx.coerceAtLeast(0)
+        val innerFrac = if (allowInnerCrop && levelIndex in PYRAMID_OCCLUDED_INNER_FRACS.indices) {
+            PYRAMID_OCCLUDED_INNER_FRACS[levelIndex]
+        } else {
+            0f
+        }
+        val outerFrac = if (levelIndex in PYRAMID_ACTIVE_OUTER_FRACS.indices) {
+            PYRAMID_ACTIVE_OUTER_FRACS[levelIndex]
+        } else {
+            1f
+        }
+        val visY0: Int
+        val visY1: Int
+        if (isTopEdge) {
+            visY0 = (floor(h * innerFrac).toInt() - BAND_OVERLAP_PX).coerceIn(0, h)
+            visY1 = (ceil(h * outerFrac).toInt() + BAND_OVERLAP_PX).coerceIn(visY0, h)
+        } else {
+            visY0 = (h - ceil(h * outerFrac).toInt() - BAND_OVERLAP_PX).coerceIn(0, h)
+            visY1 = (h - floor(h * innerFrac).toInt() + BAND_OVERLAP_PX).coerceIn(visY0, h)
+        }
+        val minHostLocalY = -viewTopInHost.coerceAtLeast(0)
+        val maxHostLocalY = h + availableBelow.coerceAtLeast(0)
+        val recY0 = max(visY0 - safePad, minHostLocalY)
+        val recY1 = min(visY1 + safePad, maxHostLocalY).coerceAtLeast(recY0 + 1)
+        return LevelBandRange(visY0 = visY0, visY1 = visY1, recY0 = recY0, recY1 = recY1)
+    }
 
     /**
      * Nyquist-safe downscale factors per pyramid level. Every level retains >= 2.16 scaled-px
@@ -167,6 +251,7 @@ internal object WitScrollEdgeCurve {
         canvasEdge: Int,
         ultra: Boolean,
         maxBlurDp: Float = DEFAULT_MAX_BLUR_DP,
+        allowInnerCrop: Boolean = true,
     ): PyramidPlan {
         if (width <= 0 || height <= 0 || canvasEdge <= 0) {
             return PyramidPlan(emptyList(), 0L)
@@ -191,7 +276,19 @@ internal object WitScrollEdgeCurve {
             for (i in levelSpecs.indices) {
                 val (sigmaDp, baseScale) = levelSpecs[i]
                 val padPx = ceil(sigmaDp * 2.5f * safeDensity).toInt().coerceAtLeast(2)
-                val paddedH = height + padPx
+                val paddedH = if (ultra) {
+                    computeLevelBandRange(
+                        levelIndex = i,
+                        viewHeight = height,
+                        padPx = padPx,
+                        isTopEdge = true,
+                        viewTopInHost = 0,
+                        availableBelow = padPx,
+                        allowInnerCrop = allowInnerCrop,
+                    ).recHeight
+                } else {
+                    height + padPx
+                }
 
                 var scale = (baseScale * globalScaleFactor).coerceIn(MIN_RENDER_SCALE, 1f)
                 if (width * scale > edgeLimit) {

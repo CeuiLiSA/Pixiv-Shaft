@@ -94,7 +94,9 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
             val clamped = value.coerceIn(0f, 1f)
             if (field == clamped) return
             field = clamped
-            invalidateOptics()
+            if (style == Style.HARD) {
+                invalidateOpticsLocalOnly()
+            }
         }
 
     /**
@@ -122,8 +124,18 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         set(value) {
             val normalized = if (value < 0) -1 else value
             if (field == normalized) return
+            val previous = field
             field = normalized
-            invalidateOptics()
+            val hardZeroFlipped = style == Style.HARD &&
+                ((if (previous >= 0) previous else anchorHeightPx) <= 0) !=
+                ((if (normalized >= 0) normalized else anchorHeightPx) <= 0)
+            val softCropFlipped = style == Style.SOFT && (previous < 0) != (normalized < 0)
+            if (hardZeroFlipped || softCropFlipped) {
+                invalidateOptics()
+                (parent as? View)?.invalidate()
+            } else {
+                invalidateOpticsLocalOnly()
+            }
         }
 
     /** Soft melt-out tail length (dp) below [anchorHeightPx] where blur & veil dissolve to zero. */
@@ -156,7 +168,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         set(value) {
             if (field == value) return
             field = value
-            invalidateOptics()
+            invalidateOpticsLocalOnly()
         }
 
     /** Overall strength multiplier (`0..1`) applied to the soft surface veil. */
@@ -165,14 +177,14 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
             val clamped = value.coerceIn(0f, 1f)
             if (field == clamped) return
             field = clamped
-            invalidateOptics()
+            invalidateOpticsLocalOnly()
         }
 
     public var tone: WitLiquidGlassView.Tone = WitLiquidGlassView.Tone.THEME
         set(value) {
             if (field == value) return
             field = value
-            invalidateOptics()
+            invalidateOpticsLocalOnly()
         }
 
     /**
@@ -220,10 +232,33 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     private var lastCanvasEdge: Int = 4096
     private var liveOpticsDirty: Boolean = true
     private var fallbackOpticsDirty: Boolean = true
+    private var suppressNextHostInvalidate: Boolean = false
+
+    // Cached PatchPlan eliminating 2-3x per-frame allocations at 120Hz scroll.
+    private var cachedPatchW: Int = -1
+    private var cachedPatchH: Int = -1
+    private var cachedPatchDensity: Float = -1f
+    private var cachedPatchCanvasEdge: Int = -1
+    private var cachedPatchQuality: WitLiquidGlassQuality? = null
+    private var cachedPatchStyle: Style? = null
+    private var cachedPatchMaxBlurDp: Float = -1f
+    private var cachedPatchHardActive: Boolean = false
+    private var cachedPatchInnerCrop: Boolean = true
+    private var cachedPatchRefractionAvailable: Boolean = true
+    private var cachedPatchPlan: WitLiquidGlassBudget.PatchPlan? = null
 
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fallbackHairlinePaint = Paint()
     private var fallbackShader: LinearGradient? = null
+
+    internal val hasLiveBackdrop: Boolean
+        get() = Build.VERSION.SDK_INT >= 31 && renderer?.hasBackdrop == true
+
+    internal fun consumeSkipHostInvalidate(): Boolean {
+        if (!suppressNextHostInvalidate) return false
+        suppressNextHostInvalidate = false
+        return true
+    }
 
     init {
         isClickable = false
@@ -290,34 +325,72 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     internal fun planPatch(canvasEdge: Int): WitLiquidGlassBudget.PatchPlan {
         lastCanvasEdge = canvasEdge
         val q = effectiveQuality
-        if (!q.isLiveEnabled || width <= 0 || height <= 0) {
-            return WitLiquidGlassBudget.PatchPlan(0L, 1f)
+        val w = width
+        val h = height
+        if (!q.isLiveEnabled || w <= 0 || h <= 0) {
+            return EMPTY_PATCH_PLAN
         }
-        if (style == Style.HARD) {
-            val activeAnchor = if (visualAnchorHeightPx >= 0) visualAnchorHeightPx else anchorHeightPx
-            if (activeAnchor <= 0) {
-                return WitLiquidGlassBudget.PatchPlan(0L, 1f)
-            }
+        val activeHard = if (style == Style.HARD) {
+            (if (visualAnchorHeightPx >= 0) visualAnchorHeightPx else anchorHeightPx) > 0
+        } else {
+            true
+        }
+        if (style == Style.HARD && !activeHard) {
+            return EMPTY_PATCH_PLAN
+        }
+        val d = density
+        val allowInnerCrop = visualAnchorHeightPx < 0
+        val refractionAvailable = WitLiquidGlassBackend.REFRACTION.available
+        val cached = cachedPatchPlan
+        if (cached != null &&
+            cachedPatchW == w &&
+            cachedPatchH == h &&
+            cachedPatchDensity == d &&
+            cachedPatchCanvasEdge == canvasEdge &&
+            cachedPatchQuality == q &&
+            cachedPatchStyle == style &&
+            cachedPatchMaxBlurDp == maxBlurRadiusDp &&
+            cachedPatchHardActive == activeHard &&
+            cachedPatchInnerCrop == allowInnerCrop &&
+            cachedPatchRefractionAvailable == refractionAvailable
+        ) {
+            return cached
+        }
+
+        val computed = if (style == Style.HARD) {
             val hardPlan = WitScrollEdgeCurve.planHardPass(
-                width = width,
-                height = height,
-                density = density,
+                width = w,
+                height = h,
+                density = d,
                 canvasEdge = canvasEdge,
                 maxBlurDp = maxBlurRadiusDp,
             )
-            return WitLiquidGlassBudget.PatchPlan(hardPlan?.pixels ?: 0L, 1f)
+            WitLiquidGlassBudget.PatchPlan(hardPlan?.pixels ?: 0L, 1f)
+        } else {
+            val ultra = q == WitLiquidGlassQuality.ULTRA && Build.VERSION.SDK_INT >= 33 && refractionAvailable
+            val plan = WitScrollEdgeCurve.planPyramid(
+                width = w,
+                height = h,
+                density = d,
+                canvasEdge = canvasEdge,
+                ultra = ultra,
+                maxBlurDp = maxBlurRadiusDp,
+                allowInnerCrop = allowInnerCrop,
+            )
+            WitLiquidGlassBudget.PatchPlan(plan.totalPixels, 1f)
         }
-        val ultra = q == WitLiquidGlassQuality.ULTRA && Build.VERSION.SDK_INT >= 33 &&
-            WitLiquidGlassBackend.REFRACTION.available
-        val plan = WitScrollEdgeCurve.planPyramid(
-            width = width,
-            height = height,
-            density = density,
-            canvasEdge = canvasEdge,
-            ultra = ultra,
-            maxBlurDp = maxBlurRadiusDp,
-        )
-        return WitLiquidGlassBudget.PatchPlan(plan.totalPixels, 1f)
+        cachedPatchW = w
+        cachedPatchH = h
+        cachedPatchDensity = d
+        cachedPatchCanvasEdge = canvasEdge
+        cachedPatchQuality = q
+        cachedPatchStyle = style
+        cachedPatchMaxBlurDp = maxBlurRadiusDp
+        cachedPatchHardActive = activeHard
+        cachedPatchInnerCrop = allowInnerCrop
+        cachedPatchRefractionAvailable = refractionAvailable
+        cachedPatchPlan = computed
+        return computed
     }
 
     internal fun onHostQualityChanged() {
@@ -343,17 +416,19 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         val wantUltra = effectiveQuality == WitLiquidGlassQuality.ULTRA && Build.VERSION.SDK_INT >= 33 &&
             WitLiquidGlassBackend.REFRACTION.available
         val wantHard = style == Style.HARD
+        val wantRuntimeStd = !wantHard && !wantUltra && Build.VERSION.SDK_INT >= 33 &&
+            WitLiquidGlassBackend.REFRACTION.available
         val rendererMatches = when (val r = renderer) {
             null -> true
             is WitScrollEdgeHardRenderer -> wantHard && r.useUltraShader == wantUltra
             is WitScrollEdgeUltraRenderer -> !wantHard && wantUltra
-            is WitScrollEdgeStandardRenderer -> !wantHard && !wantUltra
+            is WitScrollEdgeStandardRenderer -> !wantHard && !wantUltra && r.useRuntimeMask == wantRuntimeStd
             else -> false
         }
         if (!rendererMatches) {
             discardRenderer()
         }
-        val current = renderer ?: createRenderer(wantHard, wantUltra)?.also {
+        val current = renderer ?: createRenderer(wantHard, wantUltra, wantRuntimeStd)?.also {
             renderer = it
             liveOpticsDirty = true
         } ?: return
@@ -369,6 +444,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
                 canvasEdge = lastCanvasEdge,
                 maxBlurDp = maxBlurRadiusDp,
                 isTopEdge = edge == Edge.TOP,
+                allowInnerCrop = visualAnchorHeightPx < 0,
             )
         }
         if (changed == null) {
@@ -381,7 +457,7 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     }
 
     @RequiresApi(31)
-    private fun createRenderer(hard: Boolean, ultra: Boolean): WitScrollEdgeRenderer? {
+    private fun createRenderer(hard: Boolean, ultra: Boolean, runtimeStd: Boolean): WitScrollEdgeRenderer? {
         if (hard) {
             if (ultra && Build.VERSION.SDK_INT >= 33) {
                 WitLiquidGlassBackend.REFRACTION.attempt { WitScrollEdgeHardRenderer(useUltraShader = true) }
@@ -392,7 +468,11 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
         if (ultra && Build.VERSION.SDK_INT >= 33) {
             WitLiquidGlassBackend.REFRACTION.attempt { WitScrollEdgeUltraRenderer() }?.let { return it }
         }
-        return WitLiquidGlassBackend.BACKDROP.attempt { WitScrollEdgeStandardRenderer() }
+        if (runtimeStd && Build.VERSION.SDK_INT >= 33) {
+            WitLiquidGlassBackend.REFRACTION.attempt { WitScrollEdgeStandardRenderer(useRuntimeMask = true) }
+                ?.let { return it }
+        }
+        return WitLiquidGlassBackend.BACKDROP.attempt { WitScrollEdgeStandardRenderer(useRuntimeMask = false) }
     }
 
     @RequiresApi(31)
@@ -563,7 +643,29 @@ public class WitScrollEdgeBlurView @JvmOverloads public constructor(
     private fun invalidateOptics() {
         liveOpticsDirty = true
         fallbackOpticsDirty = true
-        fallbackShader = null
+        if (!hasLiveBackdrop) {
+            fallbackShader = null
+        }
         invalidate()
+    }
+
+    private fun invalidateOpticsLocalOnly() {
+        liveOpticsDirty = true
+        fallbackOpticsDirty = true
+        if (hasLiveBackdrop) {
+            suppressNextHostInvalidate = true
+            try {
+                invalidate()
+            } finally {
+                suppressNextHostInvalidate = false
+            }
+        } else {
+            fallbackShader = null
+            invalidate()
+        }
+    }
+
+    private companion object {
+        private val EMPTY_PATCH_PLAN = WitLiquidGlassBudget.PatchPlan(0L, 1f)
     }
 }

@@ -201,7 +201,9 @@ public class WitLiquidGlassCoordinatorLayout @JvmOverloads public constructor(
                 invalidate()
             }
         } else if (child === target && WitBackdropConsumers.isConsumer(child) && (backdrop != null || patchPlan(child).pixels > 0)) {
-            invalidate()
+            if (backdrop == null || !WitBackdropConsumers.consumeSkipHostInvalidate(child)) {
+                invalidate()
+            }
         }
     }
 

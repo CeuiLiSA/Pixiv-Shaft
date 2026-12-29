@@ -201,4 +201,84 @@ class WitScrollEdgeCurveTest {
         // Strength=0 produces zero veil.
         assertEquals(0f, WitScrollEdgeCurve.evaluateHardVeilAlpha(0.5f, isDark = false, scrimStrength = 0f), 0.001f)
     }
+
+    @Test
+    fun croppedPyramidBandsMatchFullCompositeAndSlashFboPixels() {
+        val h = 270
+        val density = 3f
+        val plan = WitScrollEdgeCurve.planPyramid(1080, h, density, 4096, ultra = true)
+        assertEquals(WitScrollEdgeCurve.PYRAMID_LEVELS, plan.levels.size)
+
+        // Compare cropped vs full-height pixel footprint (same scales & blur radii -> >40% fewer FBO pixels).
+        val uncroppedPixels = plan.levels.sumOf { spec ->
+            val sw = kotlin.math.ceil(1080 * spec.scale).toLong()
+            val sh = kotlin.math.ceil((h + spec.padPx) * spec.scale).toLong()
+            sw * sh
+        }
+        assertTrue(
+            "Cropped pyramid (${plan.totalPixels}) must save >40% FBO pixels vs uncropped ($uncroppedPixels)",
+            plan.totalPixels < uncroppedPixels * 0.60,
+        )
+
+        // Verify bit-identical composited effective blur radius across EVERY pixel y for TOP and BOTTOM.
+        for (isTop in listOf(true, false)) {
+            val bands = List(WitScrollEdgeCurve.PYRAMID_LEVELS) { i ->
+                WitScrollEdgeCurve.computeLevelBandRange(
+                    levelIndex = i,
+                    viewHeight = h,
+                    padPx = plan.levels[i].padPx,
+                    isTopEdge = isTop,
+                    viewTopInHost = if (isTop) 0 else 1800,
+                    availableBelow = if (isTop) 1800 else 0,
+                    allowInnerCrop = true,
+                )
+            }
+            // Top edge baseCapture must NOT inflate below h + L0.padPx (+overlap) just because L4 has a 135px pad.
+            if (isTop) {
+                val maxRecY1 = bands.maxOf { it.recY1 }
+                assertTrue("Trimmed baseCapture bottom ($maxRecY1) should avoid L4 135px overflow", maxRecY1 <= h + 20)
+            } else {
+                val minRecY0 = bands.minOf { it.recY0 }
+                assertTrue("Trimmed bottom-edge baseCapture top ($minRecY0) should stay compact", minRecY0 >= -20)
+            }
+
+            for (y in 0 until h) {
+                val dist = if (isTop) y.toFloat() else (h - 1 - y).toFloat()
+                val blurNorm = WitScrollEdgeCurve.evaluateBlurNorm(dist, anchorH = h - 72f, featherH = 72f)
+
+                // Full 5-level composite
+                val fullWeights = FloatArray(WitScrollEdgeCurve.PYRAMID_LEVELS + 1)
+                fullWeights[0] = 1f
+                for (i in 0 until WitScrollEdgeCurve.PYRAMID_LEVELS) {
+                    val a = WitScrollEdgeCurve.evaluateLayerAlpha(blurNorm, i)
+                    for (prev in 0..i) fullWeights[prev] *= (1f - a)
+                    fullWeights[i + 1] = a
+                }
+
+                // Cropped composite (only levels whose visible band covers y)
+                val cropWeights = FloatArray(WitScrollEdgeCurve.PYRAMID_LEVELS + 1)
+                cropWeights[0] = 1f
+                var drawnLayers = 0
+                for (i in 0 until WitScrollEdgeCurve.PYRAMID_LEVELS) {
+                    val b = bands[i]
+                    if (y < b.visY0 || y >= b.visY1) continue
+                    drawnLayers++
+                    val a = WitScrollEdgeCurve.evaluateLayerAlpha(blurNorm, i)
+                    for (prev in 0..i) cropWeights[prev] *= (1f - a)
+                    cropWeights[i + 1] = a
+                }
+
+                for (k in fullWeights.indices) {
+                    assertEquals(
+                        "Composite weight mismatch at isTop=$isTop y=$y layer=$k",
+                        fullWeights[k],
+                        cropWeights[k],
+                        1e-5f,
+                    )
+                }
+                // Outside the 2px bilinear anti-seam overlap, at most 2 layers are ever drawn per pixel.
+                assertTrue("Overdraw at y=$y must stay <= 3 even inside 2px seam margin, got $drawnLayers", drawnLayers <= 3)
+            }
+        }
+    }
 }

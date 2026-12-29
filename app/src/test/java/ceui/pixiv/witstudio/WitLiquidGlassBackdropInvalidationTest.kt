@@ -17,6 +17,8 @@ import ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,6 +92,81 @@ class WitLiquidGlassBackdropInvalidationTest {
         // Frame 5: backdrop is clean; single-pass RenderNode replay skips redrawing child.
         drawWithHardwareCanvas(host, 400, 800)
         assertEquals(4, animatedChild.drawCount)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun scrollEdgeBlur_cachesPatchPlanAndDecouplesLocalOpticsFromHostRedraw() {
+        val host = WitLiquidGlassCoordinatorLayout(activity).apply {
+            quality = WitLiquidGlassQuality.ULTRA
+        }
+        val child = FrameDrivenChildView(activity, totalAnimatedFrames = 0)
+        val edgeBlur = WitScrollEdgeBlurView(activity).apply {
+            quality = WitLiquidGlassQuality.ULTRA
+            style = WitScrollEdgeBlurView.Style.HARD
+            anchorHeightPx = 140
+        }
+        host.addView(child, ViewGroup.LayoutParams(400, 800))
+        host.addView(edgeBlur, ViewGroup.LayoutParams(400, 140))
+        attachAndLayout(host, 400, 800)
+
+        drawWithHardwareCanvas(host, 400, 800)
+        assertEquals(1, child.drawCount)
+        assertNotNull(ReflectionHelpers.getField<Any?>(host, "backdrop"))
+        assertNotNull(ReflectionHelpers.getField<Any?>(edgeBlur, "renderer"))
+
+        // Repeated draws with identical geometry reuse the cached PatchPlan instance (zero allocation).
+        val firstPlan = ReflectionHelpers.getField<Any?>(edgeBlur, "cachedPatchPlan")
+        assertNotNull(firstPlan)
+        drawWithHardwareCanvas(host, 400, 800)
+        val secondPlan = ReflectionHelpers.getField<Any?>(edgeBlur, "cachedPatchPlan")
+        assertSame("planPatch should reuse cached PatchPlan at steady geometry", firstPlan, secondPlan)
+
+        // Local visual-only updates during chrome collapse must NOT mark backdrop dirty or redraw child 0.
+        edgeBlur.visualAnchorHeightPx = 96
+        edgeBlur.hairlineAlpha = 0.4f
+        assertFalse(
+            "Local visualAnchorHeightPx/hairlineAlpha change must not dirty backdrop",
+            ReflectionHelpers.getField<Boolean>(host, "backdropDirty"),
+        )
+        drawWithHardwareCanvas(host, 400, 800)
+        assertEquals("Child 0 must not be redrawn on local HARD clip/hairline changes", 1, child.drawCount)
+
+        // Collapsing HARD visualAnchorHeightPx to 0 deactivates backdrop cleanly; restoring reactivates it.
+        edgeBlur.visualAnchorHeightPx = 0
+        drawWithHardwareCanvas(host, 400, 800)
+        assertNull("Zero visual anchor in HARD mode should release backdrop", ReflectionHelpers.getField<Any?>(host, "backdrop"))
+
+        edgeBlur.visualAnchorHeightPx = 110
+        drawWithHardwareCanvas(host, 400, 800)
+        assertNotNull("Restoring positive visual anchor must re-acquire backdrop", ReflectionHelpers.getField<Any?>(host, "backdrop"))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun scrollEdgeBlur_ultraCroppedPyramidAndRuntimeStandardRenderCleanly() {
+        for (q in listOf(WitLiquidGlassQuality.ULTRA, WitLiquidGlassQuality.STANDARD)) {
+            val host = WitLiquidGlassLayout(activity).apply { quality = q }
+            val child = FrameDrivenChildView(activity, totalAnimatedFrames = 0)
+            val edgeBlur = WitScrollEdgeBlurView(activity).apply {
+                quality = q
+                style = WitScrollEdgeBlurView.Style.SOFT
+                anchorHeightPx = 100
+                featherHeightDp = 24f
+            }
+            host.addView(child, ViewGroup.LayoutParams(400, 800))
+            host.addView(edgeBlur, ViewGroup.LayoutParams(400, 172))
+            attachAndLayout(host, 400, 800)
+
+            drawWithHardwareCanvas(host, 400, 800)
+            assertNotNull("Live backdrop must be created for quality=$q", ReflectionHelpers.getField<Any?>(host, "backdrop"))
+            assertNotNull("Live renderer must be active for quality=$q", ReflectionHelpers.getField<Any?>(edgeBlur, "renderer"))
+
+            // Verify bottom-edge orientation renders cleanly as well.
+            edgeBlur.edge = WitScrollEdgeBlurView.Edge.BOTTOM
+            drawWithHardwareCanvas(host, 400, 800)
+            assertNotNull(ReflectionHelpers.getField<Any?>(edgeBlur, "renderer"))
+        }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 

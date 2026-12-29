@@ -49,4 +49,7 @@ internal object WitBackdropConsumers {
             is WitScrollEdgeBlurView -> view.onHostQualityChanged()
         }
     }
+
+    internal fun consumeSkipHostInvalidate(view: View): Boolean =
+        (view as? WitScrollEdgeBlurView)?.consumeSkipHostInvalidate() == true
 }
