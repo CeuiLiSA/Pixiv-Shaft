@@ -169,6 +169,7 @@ suspend fun fetchFullIllustDetail(
             return null
         }
     }
+    CorpusArchiveFallback.clearArchivedIllust(illustId)
     if (!toUpdate) {
         return usable.withCachedRestrictedCaption(ObjectPool.current<Illust>(illustId))
     }

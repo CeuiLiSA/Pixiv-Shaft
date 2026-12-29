@@ -291,10 +291,13 @@ class NovelTextFeedSource(private val novelId: Long) : FeedSource<String> {
     private var hasLoadedOnce = false
 
     override suspend fun load(cursor: String?): FeedPage<String> {
+        var liveLoaded = false
         val novel = try {
             Client.appApi.getNovel(novelId).novel
                 ?.takeIf { it.id != 0L && it.visible != false }
                 ?.also {
+                    liveLoaded = true
+                    ceui.pixiv.utils.CorpusArchiveFallback.clearArchivedNovel(novelId)
                     ObjectPool.update(it)
                     it.user?.let { user -> ObjectPool.update(user) }
                 }
@@ -310,7 +313,7 @@ class NovelTextFeedSource(private val novelId: Long) : FeedSource<String> {
                 throw e
             }
         } ?: ObjectPool.get<Novel>(novelId).value
-        if (cursor == null && hasLoadedOnce) refreshNovelText()
+        if (cursor == null && hasLoadedOnce && liveLoaded) refreshNovelText()
         hasLoadedOnce = true
         // 顺序同 V3「小说详情」：头卡（hero + 统计 + 系列）→ 简介 → 标签 → 信息 → 作者（+ 其他作品）
         // → 相关作品。简介 / 标签只在有内容时出现：一个只有标题的空区块不如不放。

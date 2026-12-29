@@ -317,21 +317,6 @@ abstract class HarvestRankShowcaseFragment :
         selectedSortIdx = sortIdx
         filterBar?.bindSelection(selectedPrimaryIdx, selectedSortIdx)
         mountCurrentFeed()
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                entitlements.snapshot.collect {
-                    if ((selectedPrimaryIdx != 0 || selectedSortIdx != 0) &&
-                        isRankPreviewGated(rankRoute, entitlements)
-                    ) {
-                        selectedPrimaryIdx = 0
-                        selectedSortIdx = 0
-                        filterBar?.bindSelection(selectedPrimaryIdx, selectedSortIdx)
-                        mountCurrentFeed()
-                    }
-                }
-            }
-        }
     }
 
     private fun mountCurrentFeed() {

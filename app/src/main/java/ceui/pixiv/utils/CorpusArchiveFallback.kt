@@ -60,6 +60,14 @@ object CorpusArchiveFallback {
 
     fun isArchivedNovel(id: Long): Boolean = recoveredNovelIds.containsKey(id)
 
+    fun clearArchivedIllust(id: Long) {
+        recoveredIllustIds.remove(id)
+    }
+
+    fun clearArchivedNovel(id: Long) {
+        recoveredNovelIds.remove(id)
+    }
+
     /**
      * 只有「Pixiv 明确回复不可见/删除」才允许触发归档兜底：
      * - `error == null`（例如 app-api 返回 `visible=false` 且 web-api 也无此作）；
