@@ -22,8 +22,8 @@ import androidx.core.graphics.withTranslation
 import ceui.pixiv.witstudio.R
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.motionEnabled
-import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackdrop
+import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBudget
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassMorphTail
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassPaint
@@ -51,6 +51,7 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
     public enum class Material {
         /** Translucent, with tone-dependent scattering and contrast. */
         REGULAR,
+
         /** Higher transmission for imagery. The caller controls any dimming via [clearDimming]. */
         CLEAR,
     }
@@ -345,7 +346,8 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             }
             tone = Tone.entries.getOrElse(getInt(R.styleable.WitLiquidGlassView_wit_glassTone, 0)) { Tone.THEME }
             cornerRadiusDp = getDimension(
-                R.styleable.WitLiquidGlassView_wit_glassCornerRadius, Float.POSITIVE_INFINITY,
+                R.styleable.WitLiquidGlassView_wit_glassCornerRadius,
+                Float.POSITIVE_INFINITY,
             ) / density
             tintColor = getColor(R.styleable.WitLiquidGlassView_wit_glassTint, Color.TRANSPARENT)
             clearDimming = getFloat(R.styleable.WitLiquidGlassView_wit_glassClearDimming, 0f)
@@ -656,7 +658,13 @@ public class WitLiquidGlassView @JvmOverloads public constructor(
             try {
                 if (effectiveQuality == WitLiquidGlassQuality.NONE) {
                     materialPaint.drawSolid(
-                        this, sLeft, sTop, sRight, sBottom, activeRadius, activeTail,
+                        this,
+                        sLeft,
+                        sTop,
+                        sRight,
+                        sBottom,
+                        activeRadius,
+                        activeTail,
                     )
                     return@withTranslation
                 }

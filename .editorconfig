@@ -26,3 +26,14 @@ ktlint_standard_trailing-comma-on-declaration-site = disabled
 ktlint_standard_function-signature = disabled
 ktlint_standard_class-signature = disabled
 ktlint_standard_blank-line-between-when-conditions = disabled
+
+# 非 :app 模块（12 个库模块 + :lint-rules + :baselineprofile）实行全量零基线 + 更严格规则；
+# :app 存量债务通过 config/ktlint-baseline.xml 棘轮 + 增量变更零容忍逐步消化。
+[{actionqueue,applock,banner,baselineprofile,communication,feeds,lint-rules,models,panel,progressmanager,safe,sync,websocket,witstudio}/**/*.kt]
+ktlint_standard_no-wildcard-imports = enabled
+ktlint_standard_package-name = enabled
+ktlint_standard_function-naming = enabled
+
+# JUnit / Robolectric 测试允许反引号描述性测试函数名（如 `fun \`does X\`()`）
+[{actionqueue,applock,banner,baselineprofile,communication,feeds,lint-rules,models,panel,progressmanager,safe,sync,websocket,witstudio}/**/src/{test,androidTest}/**/*.kt]
+ktlint_standard_function-naming = disabled

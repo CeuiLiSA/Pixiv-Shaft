@@ -1,6 +1,7 @@
 package ceui.pixiv.progress
 
 import ceui.pixiv.progress.internal.ProgressResponseBody
+import java.io.IOException
 import okhttp3.MediaType.Companion.toMediaType
 import okio.Buffer
 import okio.buffer
@@ -9,7 +10,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 
 /**
  * 计数流的逐次精确断言：每一次 read 读多少字节、时钟在哪里，都由测试控制，
@@ -219,7 +219,10 @@ class ProgressResponseBodyTest {
             body = chunkedBody(bytes(30), chunkSize = 10),
             refreshIntervalMs = 0L,
             clock = clock,
-            sink = { events += it; if (it.bytesRead == 10L) throw IllegalStateException("boom") },
+            sink = {
+                events += it
+                if (it.bytesRead == 10L) throw IllegalStateException("boom")
+            },
         )
         val source = body.source()
         val consumed = Buffer()
@@ -265,7 +268,10 @@ class ProgressResponseBodyTest {
         val delegate = object : okhttp3.ResponseBody() {
             private val buffered = ChunkedSource(bytes(30), chunkSize = 10).buffer()
             override fun contentType(): okhttp3.MediaType? = null
-            override fun contentLength(): Long { queries++; return 30L }
+            override fun contentLength(): Long {
+                queries++
+                return 30L
+            }
             override fun source(): okio.BufferedSource = buffered
         }
         val body = wrap(delegate, refreshIntervalMs = 0L)

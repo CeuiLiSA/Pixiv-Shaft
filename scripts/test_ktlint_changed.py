@@ -209,6 +209,38 @@ class KtlintChangedGitIntegrationTest(unittest.TestCase):
         )
         self.assertEqual({10}, targets["app/src/main/NewName.kt"])
 
+    def test_strict_module_modified_files_are_checked_whole_file(self):
+        base = self.write_and_commit(
+            "safe/src/main/Token.kt",
+            "package demo\n\nval a = 1\nval b = 2\n",
+            "add strict module file",
+        )
+        self.write_and_commit(
+            "safe/src/main/Token.kt",
+            "package demo\n\nval a = 1\nval b = 3\n",
+            "modify strict module file",
+        )
+        targets = checker.collect_targets(
+            base=base,
+            head="HEAD",
+            triple_dot=False,
+            working_tree=False,
+            cwd=self.root,
+        )
+        self.assertIsNone(targets["safe/src/main/Token.kt"])
+
+    def test_validate_baseline_rejects_strict_module_entries(self):
+        baseline = self.root / "ktlint-baseline.xml"
+        baseline.write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<baseline version="1.0">\n'
+            '  <file name="app/src/main/Legacy.kt"><error line="1" column="1" source="standard:indent" /></file>\n'
+            '  <file name="safe/src/main/Token.kt"><error line="2" column="1" source="standard:indent" /></file>\n'
+            "</baseline>\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(["safe/src/main/Token.kt"], checker.validate_baseline_no_strict_modules(baseline))
+
 
 class KtlintStandaloneRunnerTest(unittest.TestCase):
     def test_read_ktlint_version_and_download_urls(self):

@@ -41,9 +41,21 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
     }
 
     override fun updateOptics(
-        left: Float, top: Float, right: Float, bottom: Float,
-        radius: Float, density: Float, dark: Boolean, clear: Boolean, largeSurface: Boolean,
-        tint: Int, clearDimming: Float, touchX: Float, touchY: Float, press: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float,
+        density: Float,
+        dark: Boolean,
+        clear: Boolean,
+        largeSurface: Boolean,
+        tint: Int,
+        clearDimming: Float,
+        touchX: Float,
+        touchY: Float,
+        press: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail?,
     ) {
         val s = renderScale
@@ -131,8 +143,15 @@ internal class WitLiquidGlassShader : WitLiquidGlassRenderer() {
     override fun draw(
         canvas: Canvas,
         material: WitLiquidGlassPaint,
-        left: Float, top: Float, right: Float, bottom: Float, cornerRadius: Float,
-        touchX: Float, touchY: Float, press: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadius: Float,
+        touchX: Float,
+        touchY: Float,
+        press: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail?,
     ) {
         drawPatch(canvas)

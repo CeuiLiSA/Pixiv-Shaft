@@ -64,7 +64,7 @@ abstract class FeedFragment(
      * 在它身上取 ViewModelStore 会抛 ISE——碰 [feedViewModel] 之前先问这里。
      */
     protected val hasFeedView: Boolean
-        get() = _binding != null
+        get() = currentBinding != null
 
     /**
      * 重新订阅 [feedViewModel] 的状态流。默认只在 [onViewCreated] 订阅一次；子类把
@@ -128,7 +128,7 @@ abstract class FeedFragment(
 
     /** 立即按最新页面状态重跑一遍 [render]（例如权益升级后原地解锁列表并补检预取）。 */
     protected fun rerenderFeedState() {
-        if (_binding != null) {
+        if (currentBinding != null) {
             render(feedViewModel.uiState.value)
         }
     }
@@ -161,12 +161,12 @@ abstract class FeedFragment(
      * 临时态的开关归调用方自己在重装后重新表达。
      */
     protected fun setRefreshEnabled(enabled: Boolean) {
-        _binding?.feedRefreshLayout?.isEnabled = enabled
+        currentBinding?.feedRefreshLayout?.isEnabled = enabled
     }
 
-    private var _binding: FragmentFeedBinding? = null
+    private var currentBinding: FragmentFeedBinding? = null
     protected val feedBinding: FragmentFeedBinding
-        get() = checkNotNull(_binding) { "view 尚未创建或已销毁" }
+        get() = checkNotNull(currentBinding) { "view 尚未创建或已销毁" }
 
     protected var feedAdapter: FeedAdapter? = null
         private set
@@ -183,11 +183,11 @@ abstract class FeedFragment(
      */
     fun setTopContentInset(topPx: Int) {
         val clamped = topPx.coerceAtLeast(0)
-        if (topContentInsetPx == clamped && _binding != null && appliedRefreshTopInsetPx == clamped) {
+        if (topContentInsetPx == clamped && currentBinding != null && appliedRefreshTopInsetPx == clamped) {
             return
         }
         topContentInsetPx = clamped
-        _binding?.let(::applyTopContentInset)
+        currentBinding?.let(::applyTopContentInset)
     }
 
     private fun applyTopContentInset(binding: FragmentFeedBinding) {
@@ -251,7 +251,7 @@ abstract class FeedFragment(
             "自定义布局必须 <include layout=\"@layout/fragment_feed\"/>（id 保持 feed_root）"
         }
         val binding = FragmentFeedBinding.bind(feedRoot)
-        _binding = binding
+        currentBinding = binding
         baseListPaddingTop = binding.feedListView.paddingTop
         appliedRefreshTopInsetPx = -1
         if (topContentInsetPx > 0) {
@@ -388,7 +388,7 @@ abstract class FeedFragment(
      * 与 legacy 换 adapter 的语义一致：滚动位置会回到顶部。view 未创建时安全 no-op。
      */
     protected fun rebuildList() {
-        val binding = _binding ?: return
+        val binding = currentBinding ?: return
         installList(binding)
         render(feedViewModel.uiState.value)
     }
@@ -399,7 +399,7 @@ abstract class FeedFragment(
      * [rebindItems] 只通知画法随排布变化的条目，混排的头部和详情内容保持原状。
      */
     protected fun relayoutList(rebindItems: () -> Unit) {
-        val binding = _binding ?: return
+        val binding = currentBinding ?: return
         val adapter = feedAdapter ?: return
         val listView = binding.feedListView
         listView.itemAnimator = null
@@ -423,7 +423,7 @@ abstract class FeedFragment(
         render(feedViewModel.uiState.value)
         listView.doOnNextLayout {
             listView.post {
-                if (_binding === binding && feedAdapter === adapter) {
+                if (currentBinding === binding && feedAdapter === adapter) {
                     listView.itemAnimator = listItemAnimator
                 }
             }
@@ -444,7 +444,7 @@ abstract class FeedFragment(
         stateCollectJob?.cancel()
         stateCollectJob = null
         feedAdapter = null
-        _binding = null
+        currentBinding = null
         // 视图没了，这次提交也不会再来：锚点留着只会在重建后的第一次提交上莫名滚一下
         pendingVisibilityAnchor = null
         super.onDestroyView()
@@ -548,7 +548,7 @@ abstract class FeedFragment(
 
     /** 回到列表顶部（tab 双击、toolbar 点击等场景）。view 未创建时安全 no-op。 */
     fun scrollToTop() {
-        _binding?.feedListView?.smoothScrollToPosition(0)
+        currentBinding?.feedListView?.smoothScrollToPosition(0)
     }
 
     /** 回顶 + 重新刷新（底栏当前 tab 再点等场景，对齐 legacy ListFragment.forceRefresh）。 */
@@ -556,7 +556,7 @@ abstract class FeedFragment(
         // 宿主（FragmentLeft/FragmentHolder 等）视图重建时会重新 new 一份 fragments 数组，
         // 而 pager 复用的是 FragmentManager 恢复的旧实例——数组里这份孤儿实例永不 attach。
         // 无 view 时安全 no-op：孤儿实例上碰 feedViewModel 会在取 ViewModelStore 时抛 ISE
-        if (_binding == null) return
+        if (currentBinding == null) return
         scrollToTop()
         feedViewModel.refresh()
     }
@@ -643,7 +643,7 @@ abstract class FeedFragment(
 
     /** 屏上每张卡的「身份 + 顶部相对 paddingTop 的高度」；视图没建 / 还没排版时是空表。 */
     private fun captureOnScreenPositions(): List<Pair<Any, Int>> {
-        val listView = _binding?.feedListView ?: return emptyList()
+        val listView = currentBinding?.feedListView ?: return emptyList()
         val adapter = feedAdapter ?: return emptyList()
         val shown = adapter.currentList
         val out = ArrayList<Pair<Any, Int>>(listView.childCount)
@@ -663,7 +663,7 @@ abstract class FeedFragment(
         pendingVisibilityAnchor = null
         // 换代了就不再按旧锚点跳：那张卡属于上一代，位置没有参考意义
         if (state.refreshGeneration != anchor.generation) return
-        val listView = _binding?.feedListView ?: return
+        val listView = currentBinding?.feedListView ?: return
         val adapter = feedAdapter ?: return
         val index = adapter.currentList.indexOfFirst { it.identity == anchor.identity }
         if (index < 0) return
@@ -752,7 +752,7 @@ abstract class FeedFragment(
      */
     private fun rearmPaginationIfNearEnd() {
         if (!canLoadMore(feedViewModel.uiState.value)) return
-        val listView = _binding?.feedListView ?: return
+        val listView = currentBinding?.feedListView ?: return
         if (listView.isLayoutRequested) {
             listView.doOnNextLayout { checkNearEndNow() }
         } else {
@@ -764,7 +764,7 @@ abstract class FeedFragment(
         if (!canLoadMore(feedViewModel.uiState.value)) return
         // adapter 现取：rebuildList 可能已经换过一轮，别拿提交时那个
         val adapter = feedAdapter ?: return
-        val listView = _binding?.feedListView ?: return
+        val listView = currentBinding?.feedListView ?: return
         // 屏上一条都没有时没有「最后可见位置」可判。这既可能是真的空，也可能是条目全被页面
         // 按设置隐藏了——后者不补一次就永远停在一片空白上（没有 onBind 点火）。
         // 重复调用无害：[FeedViewModel.loadMore] 自带 reachedEnd / 刷新中 / 单飞守卫。
@@ -849,7 +849,7 @@ abstract class FeedFragment(
     }
 
     protected fun refreshEmptyState() {
-        if (_binding == null) return
+        if (currentBinding == null) return
         val state = feedViewModel.uiState.value
         if (state.showEmptyState) render(state)
     }
@@ -1006,7 +1006,7 @@ abstract class FeedFragment(
         var remaining = count
         val step = object : Runnable {
             override fun run() {
-                if (remaining <= 0 || _binding == null) return
+                if (remaining <= 0 || currentBinding == null) return
                 if (!feedViewModel.uiState.value.showFullscreenLoading) return
                 // rebuildList 换了 adapter：viewType 的含义跟着换了，旧的 viewType 不能再用
                 if (feedAdapter !== adapter) return

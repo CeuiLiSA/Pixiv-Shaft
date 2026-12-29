@@ -11,7 +11,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.fail
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,7 +60,13 @@ class StateTopicTest {
             val topic = scope.stateTopic<Int, String>(StateTopicConfig("retain", maxKeys = 1))
             topic.writer.set(1, "original")
             var transformed = false
-            assertEquals(StateWriteResult.REJECTED_CAPACITY, topic.writer.update(2) { transformed = true; "bad" })
+            assertEquals(
+                StateWriteResult.REJECTED_CAPACITY,
+                topic.writer.update(2) {
+                    transformed = true
+                    "bad"
+                }
+            )
             assertFalse(transformed)
             assertEquals(StateEntry.Value("original"), topic.source.observe(1).first())
             try {
@@ -138,7 +147,12 @@ class StateTopicTest {
         CommunicationScope().use { scope ->
             val topic = scope.stateTopic<Int, Int>(StateTopicConfig("pure"))
             topic.writer.set(1, 1)
-            assertThrows(IllegalStateException::class.java) { topic.writer.update(1) { topic.writer.set(1, 2); 3 } }
+            assertThrows(IllegalStateException::class.java) {
+                topic.writer.update(1) {
+                    topic.writer.set(1, 2)
+                    3
+                }
+            }
             assertEquals(StateEntry.Value(1), topic.source.observe(1).first())
         }
     }
@@ -176,8 +190,10 @@ class StateTopicTest {
             val topic = scope.stateTopic<Int, Int>(StateTopicConfig("limit", maxSubscribers = 1))
             val job = backgroundScope.launch { topic.source.observe(1).collect {} }
             runCurrent()
-            try { topic.source.observe(1).first(); fail("expected subscription limit") }
-            catch (_: SubscriptionCapacityException) { }
+            try {
+                topic.source.observe(1).first()
+                fail("expected subscription limit")
+            } catch (_: SubscriptionCapacityException) { }
             job.cancelAndJoin()
             assertEquals(StateEntry.Unknown, topic.source.observe(1).first())
         }

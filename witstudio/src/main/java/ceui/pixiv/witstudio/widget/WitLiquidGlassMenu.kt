@@ -1,10 +1,10 @@
 package ceui.pixiv.witstudio.widget
 
-import android.app.Activity
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
@@ -26,8 +26,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.ViewParent
 import android.view.ViewOutlineProvider
+import android.view.ViewParent
 import android.view.accessibility.AccessibilityEvent
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -41,12 +41,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.ColorInt
-import androidx.annotation.RequiresApi
-import androidx.appcompat.widget.Toolbar
-import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.shape.MaterialShapeDrawable
 import androidx.annotation.DrawableRes
+import androidx.annotation.RequiresApi
 import androidx.appcompat.widget.SwitchCompat
+import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -65,6 +63,8 @@ import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.shape
 import ceui.pixiv.witstudio.widget.internal.WitLiquidGlassBackend
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.shape.MaterialShapeDrawable
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -131,6 +131,7 @@ public class WitLiquidGlassMenu private constructor(
 
         @DrawableRes
         public var anchorIconRes: Int = 0
+
         @get:ColorInt
         @setparam:ColorInt
         public var anchorIconTint: Int? = null
@@ -139,7 +140,10 @@ public class WitLiquidGlassMenu private constructor(
         public var dimBackground: Boolean = false
         public var scrim: Boolean
             get() = dimBackground
-            set(value) { dimBackground = value }
+            set(value) {
+                dimBackground = value
+            }
+
         @get:ColorInt
         @setparam:ColorInt
         public var startPlatterColor: Int? = null
@@ -939,13 +943,19 @@ public class WitLiquidGlassMenu private constructor(
             )
             thumbTintList = ColorStateList(
                 states,
-                if (isDark) intArrayOf(Color.WHITE, 0xFFDCDCE6.toInt())
-                else intArrayOf(palette.primary, Color.WHITE),
+                if (isDark) {
+                    intArrayOf(Color.WHITE, 0xFFDCDCE6.toInt())
+                } else {
+                    intArrayOf(palette.primary, Color.WHITE)
+                },
             )
             trackTintList = ColorStateList(
                 states,
-                if (isDark) intArrayOf(V3Palette.withAlpha(palette.primary, 0.78f), 0x45FFFFFF)
-                else intArrayOf(V3Palette.withAlpha(palette.primary, 0.55f), 0x2E1A1A2E),
+                if (isDark) {
+                    intArrayOf(V3Palette.withAlpha(palette.primary, 0.78f), 0x45FFFFFF)
+                } else {
+                    intArrayOf(V3Palette.withAlpha(palette.primary, 0.55f), 0x2E1A1A2E)
+                },
             )
             setOnCheckedChangeListener { _, checked ->
                 if (syncingToggles || state == State.DISMISSING || state == State.FINISHED) {
@@ -1083,20 +1093,18 @@ public class WitLiquidGlassMenu private constructor(
         return row
     }
 
-    private fun createDividerView(@ColorInt contentColor: Int): View {
-        return object : View(context) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
-                    MeasureSpec.getSize(widthMeasureSpec)
-                } else {
-                    0
-                }
-                setMeasuredDimension(width, context.hairlinePx())
+    private fun createDividerView(@ColorInt contentColor: Int): View = object : View(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+                MeasureSpec.getSize(widthMeasureSpec)
+            } else {
+                0
             }
-        }.apply {
-            setBackgroundColor(V3Palette.withAlpha(contentColor, 0.14f))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setMeasuredDimension(width, context.hairlinePx())
         }
+    }.apply {
+        setBackgroundColor(V3Palette.withAlpha(contentColor, 0.14f))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     private fun openSubmenu(entry: Entry.Submenu, sourceRow: View) {
@@ -1679,7 +1687,11 @@ public class WitLiquidGlassMenu private constructor(
                 if (found != null) return found
             }
         }
-        val entryName = try { view.resources.getResourceEntryName(view.id) } catch (_: Throwable) { null }
+        val entryName = try {
+            view.resources.getResourceEntryName(view.id)
+        } catch (_: Throwable) {
+            null
+        }
         if (entryName == "action_more" || entryName == "more") {
             val d = androidx.core.content.ContextCompat.getDrawable(view.context, R.drawable.wit_ic_more_vert)
             if (d != null) {
@@ -2452,7 +2464,7 @@ public class WitLiquidGlassMenu private constructor(
                                 if (enteringOverscroll) {
                                     val prev = overscrollY
                                     val next = prev + stepY
-                                    if (prev > 0f && next <= 0f || prev < 0f && next >= 0f) {
+                                    if ((prev > 0f && next <= 0f) || (prev < 0f && next >= 0f)) {
                                         overscrollY = 0f
                                         super.dispatchTouchEvent(ev)
                                     } else {
@@ -3492,6 +3504,7 @@ public class WitLiquidGlassMenu private constructor(
         internal const val CLOSE_DURATION_MS = 500L
         private const val OPEN_DURATION_SEC = OPEN_DURATION_MS / 1000f
         private const val CLOSE_DURATION_SEC = CLOSE_DURATION_MS / 1000f
+
         /** Strictly inside [WitLiquidGlassBudget.inset] (30dp) minus the 3dp large-surface scatter blur. */
         private const val MAX_MORPH_PATCH_OVERSHOOT_DP = 26f
         private const val CONTENT_OPEN_MAX_BLUR_DP = 16f
@@ -4138,8 +4151,20 @@ public class WitLiquidGlassMenu private constructor(
             bodyRight = lerp(a.bodyRight, b.bodyRight, f),
             bodyBottom = lerp(a.bodyBottom, b.bodyBottom, f),
             bodyRadius = lerp(a.bodyRadius, b.bodyRadius, f),
-            orbX = if (a.orbRadius <= 0.5f) b.orbX else if (b.orbRadius <= 0.5f) a.orbX else lerp(a.orbX, b.orbX, f),
-            orbY = if (a.orbRadius <= 0.5f) b.orbY else if (b.orbRadius <= 0.5f) a.orbY else lerp(a.orbY, b.orbY, f),
+            orbX = if (a.orbRadius <= 0.5f) {
+                b.orbX
+            } else if (b.orbRadius <= 0.5f) {
+                a.orbX
+            } else {
+                lerp(a.orbX, b.orbX, f)
+            },
+            orbY = if (a.orbRadius <= 0.5f) {
+                b.orbY
+            } else if (b.orbRadius <= 0.5f) {
+                a.orbY
+            } else {
+                lerp(a.orbY, b.orbY, f)
+            },
             orbRadius = lerp(a.orbRadius, b.orbRadius, f),
             orbBlendPx = lerp(a.orbBlendPx, b.orbBlendPx, f),
             contentAlpha = lerp(a.contentAlpha, b.contentAlpha, f),

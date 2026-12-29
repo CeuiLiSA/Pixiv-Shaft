@@ -8,6 +8,13 @@ pluginManagement {
         }
     }
     repositories {
+        google {
+            content {
+                includeGroupByRegex 'com\\.android.*'
+                includeGroupByRegex 'com\\.google.*'
+                includeGroupByRegex 'androidx\\..*'
+            }
+        }
         maven {
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
             content { includeGroup 'com.google.devtools.ksp' }
@@ -30,3 +37,5 @@ include ':app', ':models', ':progressmanager', ':actionqueue', ':feeds', ':witst
 include ':communication'
 include ':applock'
 include ':sync'
+include ':lint-rules'
+include ':baselineprofile'

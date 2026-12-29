@@ -11,8 +11,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import timber.log.Timber
 import java.util.WeakHashMap
+import timber.log.Timber
 
 /**
  * Installs a [BannerHost] overlay onto every [BannerHostOwner] Activity.
@@ -71,7 +71,10 @@ class BannerHostInstaller(
             // a dead window.
             if (activity.isFinishing) return@post
             if (activity is LifecycleOwner &&
-                activity.lifecycle.currentState == Lifecycle.State.DESTROYED) return@post
+                activity.lifecycle.currentState == Lifecycle.State.DESTROYED
+            ) {
+                return@post
+            }
             installIfNeeded(activity)
         }
     }

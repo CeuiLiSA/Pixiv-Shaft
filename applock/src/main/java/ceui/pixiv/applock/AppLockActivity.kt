@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import ceui.pixiv.witstudio.R as WitR
 import ceui.pixiv.witstudio.theme.color
 import ceui.pixiv.witstudio.theme.dp
 import ceui.pixiv.witstudio.theme.dpF
@@ -27,7 +28,6 @@ import ceui.pixiv.witstudio.theme.lineHeightRatio
 import ceui.pixiv.witstudio.theme.motionEnabled
 import ceui.pixiv.witstudio.theme.pillButton
 import ceui.pixiv.witstudio.theme.setTextWithIcon
-import ceui.pixiv.witstudio.R as WitR
 
 /**
  * 锁屏页：盖在宿主页面上，验证通过后 finish 露出原页面。

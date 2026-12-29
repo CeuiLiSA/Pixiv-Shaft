@@ -1,10 +1,12 @@
 [versions]
 activity = "1.9.3"
 agentweb = "v4.1.9-androidx"
+androidLint = "32.0.1"
 androidxAnnotation = "1.9.1"
 androidxTestJunit = "1.2.1"
 appcompat = "1.7.0"
 archCore = "2.2.0"
+baselineProfile = "1.5.0"
 biometric = "1.1.0"
 browser = "1.8.0"
 cardview = "1.0.0"
@@ -47,6 +49,7 @@ orgJson = "20231013"
 pixivLogin = "1.4.1"
 pixivPremiumSession = "3.3.0"
 playReview = "2.0.2"
+profileInstaller = "1.4.1"
 recyclerView = "1.3.2"
 relinker = "1.4.5"
 retrofit = "2.11.0"
@@ -58,15 +61,20 @@ swipeRefreshLayout = "1.1.0"
 timber = "5.0.1"
 toaster = "15.0"
 tracing = "1.2.0"
+uiautomator = "2.4.1"
 webkit = "1.17.1"
 work = "2.9.1"
 zoomImage = "1.4.0"
 ncnn-shaft = "20241226-shaft-+"
 
 [libraries]
+androidLintApi = { module = "com.android.tools.lint:lint-api", version.ref = "androidLint" }
+androidLintChecks = { module = "com.android.tools.lint:lint-checks", version.ref = "androidLint" }
+androidLintTests = { module = "com.android.tools.lint:lint-tests", version.ref = "androidLint" }
 androidxAnnotation = { module = "androidx.annotation:annotation", version.ref = "androidxAnnotation" }
 androidxActivity = { module = "androidx.activity:activity-ktx", version.ref = "activity" }
 androidxAppcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidxBenchmarkMacroJunit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "baselineProfile" }
 androidxBiometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 androidxArchCoreTesting = { module = "androidx.arch.core:core-testing", version.ref = "archCore" }
 androidxBrowser = { module = "androidx.browser:browser", version.ref = "browser" }
@@ -81,6 +89,7 @@ androidxLifecycleProcess = { module = "androidx.lifecycle:lifecycle-process", ve
 androidxLifecycleLiveData = { module = "androidx.lifecycle:lifecycle-livedata-ktx", version.ref = "lifecycle" }
 androidxLifecycleRuntime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidxLifecycleViewModel = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx", version.ref = "lifecycle" }
+androidxProfileInstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileInstaller" }
 androidxRecyclerView = { module = "androidx.recyclerview:recyclerview", version.ref = "recyclerView" }
 androidxRoomCompiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 androidxRoomKtx = { module = "androidx.room:room-ktx", version.ref = "room" }
@@ -91,6 +100,7 @@ androidxSwipeRefreshLayout = { module = "androidx.swiperefreshlayout:swiperefres
 androidxTestJunit = { module = "androidx.test.ext:junit", version.ref = "androidxTestJunit" }
 androidxTestRunner = { module = "androidx.test:runner", version.ref = "runner" }
 androidxTracing = { module = "androidx.tracing:tracing", version.ref = "tracing" }
+androidxUiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
 androidxWebkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 androidxWork = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 agentwebCore = { module = "com.github.Justson.AgentWeb:agentweb-core", version.ref = "agentweb" }
@@ -138,4 +148,5 @@ zoomImage = { module = "io.github.panpf.zoomimage:zoomimage-view-glide", version
 ncnn-android-shaft = { module = "io.github.wangwang-code:ncnn-android-shaft", version.ref = "ncnn-shaft" }
 
 [plugins]
+baselineprofile = { id = "androidx.baselineprofile", version.ref = "baselineProfile" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }

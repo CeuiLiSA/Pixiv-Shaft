@@ -1,8 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Shaft</string>
-    <string name="navigation_drawer_open">Open navigation drawer</string>
-    <string name="navigation_drawer_close">Close navigation drawer</string>
-    <string name="nav_header_title">Android Studio</string>
     <string name="nav_header_subtitle">android.studio@android.com</string>
     <string name="nav_header_desc">Navigation header</string>
     <string name="action_settings">设置</string>
@@ -10,18 +7,9 @@
     <string name="action_browser_login">自选浏览器进行登录</string>
     <string name="action_browser_signup">自选浏览器进行注册</string>
     <string name="browser_dialog_found_title">查找到了这些</string>
-    <string name="action_qcode">扫描二维码</string>
-    <string name="title_activity_blank">BlankActivity</string>
 
 
     <string name="feature_empty_hint">还没有收藏过精华\n在作品列表页的菜单里选「收藏到精华」</string>
-    <string name="empty_list_2">居然啥也没有</string>
-    <string name="empty_list_3">居然啥也没有</string>
-    <string name="empty_list_4">居然啥也没有</string>
-    <string name="empty_list_5">居然啥也没有</string>
-    <string name="empty_list_6">居然啥也没有</string>
-    <string name="empty_list_7">居然啥也没有</string>
-    <string name="empty_list_8">居然啥也没有</string>
     <string name="post_follow">关注</string>
     <string name="post_unfollow">取关</string>
     <string name="double_click_finish">再按一次退出~</string>
@@ -39,55 +27,39 @@
     <string name="webview_handler_search_with_ggl">在 Google 中搜索此图片</string>
     <string name="copy_to_clipboard">已复制</string>
     <string name="now_login">登录</string>
-    <string name="has_no_account">没有账号?</string>
     <string name="go_to_login">我要登录</string>
     <string name="now_sign">注册</string>
 
 
-    <string name="website_users">users</string>
-    <string name="website_illust">illusts</string>
     <string name="see_download_task">查看任务</string>
     <string name="the_others">其他</string>
     <string name="search_image_origin">以图搜源</string>
 
-    <string name="title_activity_fullscreen">FullscreenActivity</string>
-    <string name="dummy_button">Dummy Button</string>
-    <string name="dummy_content">全屏测试</string>
     <string name="pixiv_use_detail">服务条款</string>
     <string name="privacy">隐私政策</string>
     <string name="about_app">关于</string>
     <string name="pixiv_special">PixiVision特辑</string>
     <string name="pixiv_problem">常见问题</string>
-    <string name="project_license">License</string>
-    <string name="select_inner_storage">请选择本机内置存储</string>
     <string name="walkthrough">画廊</string>
     <string name="latest_work">最新</string>
     <string name="search">搜索</string>
-    <string name="develop">开发者预览</string>
 
     <!-- TODO: Remove or change this placeholder text -->
-    <string name="hello_blank_fragment">Hello blank fragment</string>
-    <string name="cannot_download">你下你🐴呢？</string>
-    <string name="image_alredy_exist">图片已存在</string>
     <string name="has_been_added">个项目已加入下载队列</string>
     <string name="type_illust">插画</string>
     <string name="type_manga">漫画</string>
     <string name="type_walk_through">画廊</string>
     <string name="type_novel">小说</string>
-    <string name="type_live">直播</string>
     <string name="public_like_illust">公开收藏</string>
     <string name="private_like_illust">私人收藏</string>
     <string name="public_like_user">公开关注</string>
     <string name="private_like_user">私人关注</string>
     <string name="private_like_novel">私人收藏小说</string>
     <string name="public_like_novel">公开收藏小说</string>
-    <string name="bookmark">收藏夹</string>
-    <string name="filter_by_bookmark">按标签筛选</string>
     <string name="access_denied">请给与足够的权限</string>
     <string name="view_history">浏览记录</string>
     <string name="muted_history">屏蔽记录</string>
     <string name="app_settings">设置</string>
-    <string name="full_about_app">关于软件</string>
     <string name="no_mail_address">未绑定邮箱</string>
     <string name="shaft_hint">Shaft 提示</string>
     <string name="you_have_download_plan">你还有未下载完成的任务，确定退出吗？</string>
@@ -96,25 +68,15 @@
     <string name="comment_emoji_panel_close">关闭表情面板</string>
     <string name="now_downloading">正在下载</string>
     <string name="ugoira_encoding">压制中</string>
-    <string name="has_download">已完成</string>
     <string name="has_copyed">已复制到剪贴板</string>
     <string name="no_info">暂无信息</string>
-    <string name="like_success_public">关注成功~(公开的)</string>
-    <string name="like_success_private">关注成功~(非公开的)</string>
     <string name="like_novel_success_public">收藏成功~(公开的)</string>
     <string name="like_novel_success_private">收藏成功~(非公开的)</string>
-    <string name="cancel_like">取消关注~</string>
-    <string name="cancel_like_illust">取消收藏</string>
-    <string name="like_illust_success">收藏成功</string>
-    <string name="how_about_trending">动态页面展示谁的作品？</string>
     <string name="recomment_user">推荐用户</string>
-    <string name="you_mother_fucker_want_to_read_novel">啥？您还想看日语小说？？</string>
     <string name="user_info">详细信息</string>
-    <string name="how_many_illust_works">%d件作品</string>
 
 
     <string name="user_main_page">个人主页</string>
-    <string name="user_collections">收藏夹</string>
     <string name="download_manager">下载管理</string>
     <string name="recommend_illust">推荐作品</string>
     <string name="recommend_novel">推荐小说</string>
@@ -126,7 +88,6 @@
     <string name="v3_widget_loading_title">正在挑选作品…</string>
     <string name="v3_widget_loading_author">稍候片刻</string>
     <string name="v3_widget_login_required">登录后查看推荐</string>
-    <string name="v3_widget_failed">暂时无法加载，稍后再试</string>
     <string name="v3_widget_daily_rank_label">Pixiv 日榜</string>
     <string name="v3_widget_daily_rank_description">Pixiv 日榜 · Top 3</string>
     <string name="v3_widget_recommend_strip_label">Pixiv 推荐 三张</string>
@@ -162,11 +123,9 @@
     <string name="rail_bookmarks">收藏</string>
     <string name="rail_downloads">下载</string>
     <string name="rail_open_menu">打开菜单</string>
-    <string name="novel_tag">小说标签</string>
     <string name="hot_tag">热门标签</string>
     <string name="ranking_illust">排行榜</string>
     <string name="see_more">查看更多</string>
-    <string name="recommend_user">推荐用户</string>
     <string name="recommend">推荐</string>
     <string name="discover">发现</string>
     <string name="whats_new">动态</string>
@@ -224,7 +183,6 @@
     <string name="secure_dns_h3_timeout_increase">增加 H3 超时时间</string>
     <string name="secure_dns_concurrent_title">DoH 并发查询</string>
     <string name="secure_dns_concurrent_hint">默认开启；并发查询所有开启的端点并取最快的有效响应；内置的 cloudflare（cloudflare-dns.com）由系统解析，如果不是预期的 Cloudflare IP 将使用内置的目标 IP 进行尝试；如果设置有优选 IP，将跳过系统解析直接使用；如果关闭并发将按列表的顺序逐个端点尝试</string>
-    <string name="show_original_image">图片详情展示原图</string>
     <string name="delete_star_illust">动态过滤已收藏</string>
     <string name="filter_bookmarked_title">过滤已收藏</string>
     <string name="filter_bookmarked_rank">对排行榜过滤</string>
@@ -237,11 +195,6 @@
     <string name="filter_bookmarked_summary">已启用 %1$d 项</string>
     <string name="filter_bookmarked_dialog_hint">选择在哪些页面隐藏已收藏的作品</string>
     <string name="save_view_history">保存浏览历史</string>
-    <string name="single_download_task">保持一个任务在下载中(保证下载顺序)</string>
-    <string name="double_stagger_data">动态页面双列瀑布流</string>
-    <string name="show_like_button">列表页展示收藏按钮</string>
-    <string name="slide_down_endless">相关作品无限下滑（可能出现重复）</string>
-    <string name="other_settings">其他</string>
     <string name="search_result_filter">搜索结果收藏量筛选</string>
     <string name="search_popular_default">默认按热度排序搜索</string>
     <string name="search_popular_default_desc">开启：搜索默认按热度排序，额度用完时自动降为热度预览。关闭：默认从新到旧排序，需要时在筛选里手动选热度，平时不消耗额度</string>
@@ -263,21 +216,11 @@
     <string name="language">语言</string>
     <string name="language_follow_system">跟随系统</string>
     <string name="theme_mode">主题模式</string>
-    <string name="custom_file_name">自定义下载文件名</string>
-    <string name="illust_detail">作品详情使用新界面</string>
     <string name="illust_detail_v3">作品详情使用V3沉浸式界面</string>
     <string name="novel_direct_reader">小说列表点击直接进正文</string>
     <string name="novel_direct_reader_desc">略过小说详情页直接进正文；正文页右上角「更多」菜单里仍可打开详情</string>
     <string name="detail_panel_collapsed_default">「作品详情 / 作品档案」默认折叠</string>
     <string name="detail_panel_collapsed_default_desc">进入插画/漫画详情页和小说详情页时，详情面板默认收起，点标题可展开</string>
-    <string name="user_detail">个人中心使用新界面</string>
-    <string name="file_name_type">文件命名格式</string>
-    <string name="download_path">下载路径</string>
-    <string name="illust_download_path">图片下载路径</string>
-    <string name="novel_txt_download_path">小说TXT保存路径</string>
-    <string name="gif_unzip_path">GIF压缩包解压路径</string>
-    <string name="gif_zip_path">GIF压缩包存放路径</string>
-    <string name="gif_result_path">GIF生成路径</string>
     <string name="please_restart_app">重启软件后生效</string>
 
 
@@ -297,27 +240,16 @@
     <string name="r_eighteen_female_rank">女性R</string>
     <string name="r_eighteen_ai_rank">AI生成R</string>
     <string name="r_eighteen_guro_rank">本周G</string>
-    <string name="ranking_list">排行榜</string>
     <string name="recmd_for_you">为你推荐</string>
     <string name="email_address">邮箱地址</string>
     <string name="operate_success">操作成功</string>
     <string name="save">保存</string>
-    <string name="shoud_not_be_empty">不应为空</string>
-    <string name="never_show_again">不再显示</string>
 
     <string name="add">添加</string>
-    <string name="fullscreen_layout">全屏布局</string>
     <string name="how_many_novels">%d个作品，%d个字，看完需要：%d小时 %d分钟</string>
 
 
-    <string name="scroll_behavior">ceui.lisa.pixiv.ScrollBehavior</string>
-    <string name="head_behavior">ceui.lisa.pixiv.HeadBehavior</string>
-    <string name="title_activity_splash">SplashActivity</string>
     <!-- Strings used for fragments for navigation -->
-    <string name="first_fragment_label">First Fragment</string>
-    <string name="second_fragment_label">Second Fragment</string>
-    <string name="next">Next</string>
-    <string name="previous">Previous</string>
 
     <string name="file_path">路径：</string>
     <string name="add_account">添加账号</string>
@@ -327,36 +259,18 @@
     <string name="watchlist">追更列表</string>
     <string name="episode_number">%d话</string>
     <string name="add_to_watchlist">加入追更列表</string>
-    <string name="already_in_your_watchlist">已加入追更列表</string>
     <string name="read_latest_episode_with_num">阅读最新一话(#%1$d)</string>
 
 
     <string name="string_1">屏蔽设置</string>
-    <string name="string_2">开发者预览</string>
     <string name="string_3">分享</string>
     <string name="string_4">+ 关注</string>
-    <string name="string_5">下载</string>
-    <string name="string_6">收藏</string>
     <string name="string_7">下载图片</string>
-    <string name="string_9">用户名/邮箱账号</string>
     <string name="string_10">密码</string>
-    <string name="string_12">用户名（可随时变更）</string>
-    <string name="string_13">+ 关 注</string>
     <string name="string_14">添加</string>
-    <string name="string_15">修改背景色</string>
-    <string name="string_16">屏蔽标签</string>
     <string name="string_18">取消</string>
-    <string name="string_19">添加屏蔽</string>
-    <string name="string_20">全部选择</string>
-    <string name="string_21">取消全选</string>
-    <string name="string_22">导出下载链接</string>
-    <string name="string_24">版本名称：</string>
-    <string name="string_25">版本型号：</string>
     <string name="string_26">软件</string>
     <string name="string_27">项目</string>
-    <string name="string_28">申明</string>
-    <string name="string_29">捐助作者</string>
-    <string name="string_30">捐赠者列表</string>
     <string name="string_31">Github</string>
     <string name="string_32">https://github.com/CeuiLiSA/Pixiv-Shaft</string>
     <string name="string_33">个人介绍：</string>
@@ -374,16 +288,12 @@
     <string name="string_45">绘画音乐：</string>
     <string name="string_46">桌子：</string>
     <string name="string_47">椅子：</string>
-    <string name="string_48">暂无内容</string>
-    <string name="history_count_format">共 %1$d 条</string>
     <string name="string_49">留下你的评论吧</string>
     <string name="string_51">pixiv ID (限小写英文和数字)</string>
     <string name="string_52">新密码</string>
     <string name="string_53">更新账号信息</string>
     <string name="string_54">修改头像</string>
     <string name="string_55">更新个人资料</string>
-    <string name="string_58">清空</string>
-    <string name="string_64">热度排序(仅会员可用)</string>
     <string name="string_66">ブリタンニア(ルト系ブリトン人)の アルトリア・ペンドラゴン</string>
     <string name="string_67">仮面みたいになっ</string>
     <string name="string_68">2018年4月29日6点13分投递</string>
@@ -396,11 +306,6 @@
     <string name="string_77">动态</string>
     <string name="string_78">推荐用户</string>
     <string name="string_79">查看更多</string>
-    <string name="string_80">动态</string>
-    <string name="string_81">私人关注</string>
-    <string name="string_82">保存本地（已下载中可查看）</string>
-    <string name="string_83">上一章节</string>
-    <string name="string_84">下一章节</string>
     <string name="string_86">切换</string>
     <string name="string_87">搜索历史</string>
     <string name="string_88">搜索发现</string>
@@ -408,14 +313,6 @@
     <string name="string_90">添加收藏</string>
     <string name="string_91">编辑账号信息与邮箱绑定</string>
     <string name="string_92">个人资料设置</string>
-    <string name="string_93">图片详情样式</string>
-    <string name="string_94">点击前往设置</string>
-    <string name="string_95">主题</string>
-    <string name="string_96">10000</string>
-    <string name="string_97">简体中文</string>
-    <string name="string_98" translatable="false">/storage/emulated/0/Shaft/SingleImages</string>
-    <string name="string_99" translatable="false">/storage/emulated/0/Shaft/SingleImages</string>
-    <string name="string_100">缓存</string>
     <string name="string_101">清除缩略图缓存</string>
     <string name="clear_original_cache">清除原图缓存</string>
     <string name="success_clear_original_cache">原图缓存清除成功！</string>
@@ -471,19 +368,10 @@
     <string name="debug_db_stall_option_background" translatable="false">[Debug] 后台（非当前页面引发 → 横幅 Banner）</string>
     <string name="setting_db_call_trace">打印数据库耗时</string>
     <string name="setting_db_call_trace_desc">把每一条 SQL 的耗时都写进日志（tag DbCallTracker）。只在排查卡顿时打开——开着时日志量很大。</string>
-    <string name="string_103">点击展开</string>
-    <string name="string_105">点击展开</string>
-    <string name="string_107">--- END ---</string>
-    <string name="string_108">取消关注</string>
-    <string name="string_109">查看评论</string>
     <string name="string_110">分享作品</string>
     <string name="string_111">屏蔽设定</string>
     <string name="string_112">查看评论</string>
-    <string name="string_114">收藏</string>
-    <string name="string_115">0.00KB / 未连接</string>
-    <string name="string_119">取消屏蔽</string>
     <string name="string_120">复制</string>
-    <string name="string_121">显示</string>
     <string name="string_122">收藏</string>
     <string name="string_124">日榜</string>
     <string name="string_125">每周</string>
@@ -498,7 +386,6 @@
     <string name="string_134">R</string>
     <string name="string_135">操作成功</string>
     <string name="string_136">插画/漫画</string>
-    <string name="string_137">热度(有限)</string>
     <string name="string_138">小说</string>
     <string name="string_139">请输入搜索内容</string>
     <string name="string_140">搜索历史删除成功</string>
@@ -510,39 +397,20 @@
     <string name="string_145">关注：</string>
     <string name="string_146">详细信息</string>
     <string name="string_148">请输入搜索内容</string>
-    <string name="string_149">标签搜作品</string>
     <string name="string_150">ID搜插画</string>
-    <string name="string_151">关键字搜画师</string>
     <string name="string_152">ID搜画师</string>
     <string name="string_153">ID搜小说</string>
     <string name="string_154">ID必须为全数字</string>
     <string name="string_155">#全部</string>
     <string name="string_156">%d个作品</string>
-    <string name="string_157">取消屏蔽</string>
-    <string name="string_158">发布评论需要先绑定邮箱</string>
-    <string name="string_159">立即绑定</string>
-    <string name="string_160">取消</string>
-    <string name="string_161">请输入评论内容</string>
-    <string name="string_162">请输入评论内容</string>
-    <string name="string_163">留下你的评论吧</string>
     <string name="string_164">插画/漫画收藏</string>
-    <string name="string_165">请选择要屏蔽的标签</string>
-    <string name="string_166">小说收藏</string>
     <string name="string_167">查看全部</string>
-    <string name="string_169">取消收藏</string>
-    <string name="string_170">收藏</string>
     <string name="string_171">小说</string>
-    <string name="string_172">回复评论</string>
     <string name="string_173">复制评论</string>
     <string name="string_174">查看用户</string>
-    <string name="string_175">的评论</string>
     <string name="string_176">回复</string>
-    <string name="string_177">取消关注</string>
-    <string name="string_179">取消收藏</string>
-    <string name="string_180">收藏</string>
     <string name="string_181">保存成功</string>
     <string name="string_182">标题：</string>
-    <string name="string_183">系列：</string>
     <string name="string_184">系列：%s</string>
     <string name="string_185">退出后是否删除账号信息?</string>
     <string name="string_186">删除账号信息</string>
@@ -560,9 +428,7 @@
     <string name="string_200">在微博关注我</string>
     <string name="string_201">Telegram 群组</string>
     <string name="string_202">反馈</string>
-    <string name="string_203">下载管理</string>
     <string name="string_204">最新作品</string>
-    <string name="string_205">已屏蔽的作品</string>
     <string name="string_206">无权限查看的作品</string>
     <string name="string_207">首页</string>
     <string name="string_209">已存在于屏蔽列表</string>
@@ -578,25 +444,16 @@
     <string name="string_219">删除</string>
     <string name="string_220">删除成功</string>
     <string name="string_221">计算中</string>
-    <string name="string_222">个插画, 共</string>
-    <string name="string_223">个文件</string>
-    <string name="string_224">没有更多数据啦</string>
     <string name="string_225">QQ 群组</string>
-    <string name="string_226">还没创建群呢，谁创了在评论区发我</string>
     <string name="string_227">未安装手Q或安装的版本不支持</string>
-    <string name="string_228">导出TXT</string>
     <string name="string_229">系列</string>
     <string name="string_230">漫画系列作品</string>
     <string name="string_231">的相关作品</string>
     <string name="string_232">关注</string>
     <string name="string_233">漫画作品</string>
-    <string name="string_234">画廊</string>
     <string name="string_235">好P友</string>
-    <string name="string_236">搜索用户</string>
     <string name="string_237">小说作品</string>
     <string name="string_238">按标签收藏</string>
-    <string name="string_241">近期任务中模糊缩略图</string>
-    <string name="string_243">这里什么都没有呢</string>
     <string name="string_244">按标签筛选</string>
     <string name="string_245">收藏到精华</string>
     <string name="string_246">插画作品</string>
@@ -607,11 +464,8 @@
     <string name="string_252">确认删除这条记录吗</string>
     <string name="string_253">确认删除全部记录吗</string>
     <string name="string_254">没有可以删除的记录</string>
-    <string name="string_255">这将会删除所有的本地浏览历史</string>
     <string name="clear_browse_history_message">这将清空 插画/漫画、小说、用户 三个标签下全部本地浏览历史</string>
-    <string name="string_256">暂不支持查看小说系列</string>
     <string name="string_257">小说系列</string>
-    <string name="string_258">你还没有做任何改变</string>
     <string name="string_259">照片不能大于5M，本张照片大小：</string>
     <string name="string_260">你还没有登录</string>
     <string name="string_261">修改成功！</string>
@@ -633,11 +487,6 @@
     <string name="nice_friend_works">好P友作品</string>
     <string name="feed_count_range">%1$d–%2$d,共 %3$d</string>
     <string name="pivision_read_article">阅读特辑 ›</string>
-    <string name="string_275">好P友的小说作品</string>
-    <string name="string_276" translatable="false">/storage/emulated/0/Shaft/SingleNovels</string>
-    <string name="string_277">导出TXT（文件夹中可查看）</string>
-    <string name="string_278">导出TXT并分享</string>
-    <string name="string_279">导出成功</string>
     <string name="string_280">原图(original)</string>
     <string name="string_281">大图(large)</string>
     <string name="string_282">中图(medium)</string>
@@ -645,8 +494,6 @@
     <string name="string_284">标签 部分匹配</string>
     <string name="string_285">标签 完全匹配</string>
     <string name="string_286">标题/简介 匹配</string>
-    <string name="string_287">最新作品</string>
-    <string name="string_288">由旧到新</string>
 
 
     <string name="string_289">无限制</string>
@@ -661,20 +508,13 @@
     <string name="string_298">默认模式（跟随系统）</string>
     <string name="string_299">白天模式（浅色）</string>
     <string name="string_300">黑暗模式（深色）</string>
-    <string name="string_310">使用Shaft查看</string>
     <string name="string_311">Shaft以图搜源</string>
-    <string name="string_312">前往设定</string>
-    <string name="string_313">下载文件不需要请求权限，但是需要设定保存文件的目录文件夹</string>
-    <string name="string_314">导出TXT</string>
     <string name="string_315">批量操作</string>
-    <string name="string_316">全部收藏</string>
-    <string name="string_317">全部取消收藏</string>
     <string name="string_318">我的</string>
     <string name="string_319">我的插画收藏</string>
     <string name="string_320">我的小说收藏</string>
     <string name="string_321">我的关注</string>
     <string name="string_322">我的粉丝</string>
-    <string name="string_323">我的好P友</string>
     <string name="string_324">主题色彩</string>
     <string name="tag_translation_color">标签译文颜色</string>
     <string name="tag_legibility_boost">标签原文亮暗度</string>
@@ -689,14 +529,6 @@
     <string name="tag_legibility_boost_preview_tag"># 示例标签</string>
     <string name="tag_translation_color_follow_theme">跟随主题</string>
     <string name="tag_translation_color_pick_from_theme_page">从主题色彩页中选择</string>
-    <string name="string_325">点击设置</string>
-    <string name="string_326">开始</string>
-    <string name="string_327">暂停</string>
-    <string name="string_328">清空任务</string>
-    <string name="string_329">系统版本低于 Android 10，无法自定义文件夹</string>
-    <string name="string_331">使用 PixivCat 代理</string>
-    <string name="string_332">二级详情页面显示原图</string>
-    <string name="string_333">加速加载图片，如果觉得加载变慢了，可以关闭</string>
     <string name="string_334">原图画质好，如果觉得原图加载太慢了，可以关闭</string>
     <string name="about_network">网络</string>
     <string name="string_335">添加收藏默认私人收藏</string>
@@ -738,26 +570,18 @@
     <string name="string_355">屏蔽这个作品</string>
     <string name="string_356">设置已生效</string>
     <string name="string_357">已设置为不生效</string>
-    <string name="string_358">显示密码</string>
     <string name="string_r">R</string>
     <string name="string_359">APP主页显示R页面</string>
-    <string name="string_362">文件下载模式</string>
-    <string name="string_363">传统模式</string>
-    <string name="string_364">SAF模式</string>
     <string name="string_365">创建文件失败，已授权的下载目录不存在</string>
     <string name="string_366">重新授权</string>
     <string name="string_367">启用 Firebase 信息搜集</string>
     <string name="string_368">第%d页已加入书签</string>
     <string name="string_369">已删除书签</string>
-    <string name="string_370">个性化</string>
     <string name="string_371">我的收藏不显示收藏按钮</string>
     <string name="string_372">按标签收藏默认全选标签</string>
-    <string name="string_373">小说本地保存路径</string>
-    <string name="string_374">小说暂时不支持自定义文件夹</string>
     <string name="string_375">100000人收藏</string>
     <string name="string_376">界面</string>
     <string name="string_377">下载</string>
-    <string name="string_378">修改文字颜色</string>
     <string name="string_379">过滤垃圾评论</string>
     <string name="string_380">屏蔽这个用户</string>
     <string name="string_381">屏蔽用户</string>
@@ -780,17 +604,12 @@
     <string name="string_394">文本</string>
     <string name="string_395">关键词</string>
     <string name="string_396">收藏作品时展示关联作品</string>
-    <string name="string_397">全局滑动返回</string>
     <string name="string_398">R18 / R18G 设置</string>
     <string name="string_399">高级会员设置</string>
     <string name="string_400">检测到账户未开启 R18 选项，是否去开启？</string>
     <string name="string_401">继续使用</string>
     <string name="string_402">去开启</string>
-    <string name="string_403">选择已收藏</string>
-    <string name="string_404">选择未下载</string>
     <string name="string_405">插画详情长按下载</string>
-    <string name="string_406">插画二级详情显示导航栏</string>
-    <string name="string_407">按作者保存到单独文件夹</string>
     <string name="string_408">网址格式不正确</string>
     <string name="string_409">下载时自动收藏</string>
     <string name="string_410">以图搜源图像大小超过限制</string>
@@ -800,7 +619,6 @@
     <string name="string_413">详情页面显示原图</string>
     <string name="string_414">默认过滤 R18 内容</string>
     <string name="string_415">长按侧边抽屉头像临时切换</string>
-    <string name="string_419">备份与还原</string>
     <string name="string_420">备份</string>
     <string name="string_421">还原</string>
     <string name="string_422">个人中心</string>
@@ -829,8 +647,6 @@
     <string name="string_430">关键词搜索</string>
     <string name="string_431">搜索</string>
     <string name="string_432">作者</string>
-    <string name="string_64_1">热度排序(非会员仅显示部分)</string>
-    <string name="string_token_refreshing">登录过期了，帮你重新登录中~</string>
     <string name="string_ai_upscale">画质增强 (2x)</string>
     <string name="string_ai_upscale_running">%s 增强中，请稍候…</string>
     <string name="string_ai_upscale_done">画质增强完成</string>
@@ -877,7 +693,6 @@
     <string name="string_default_rembg_model">抠图模型</string>
     <string name="string_ocr_model">OCR 模型</string>
     <string name="string_bubble_detector_model">气泡检测模型</string>
-    <string name="string_model_ready">已下载</string>
     <string name="string_model_not_ready">未下载 (%s)</string>
     <string name="string_not_set">未设置</string>
     <string name="string_model_picker_title">选择模型</string>
@@ -927,8 +742,6 @@
     <string name="v3_translate_caption_label">简介：</string>
     <string name="string_translating">翻译中…</string>
     <string name="comment_translation_hide">隐藏译文</string>
-    <string name="string_translate_failed">翻译失败</string>
-    <string name="string_translate_model_loading">正在加载翻译模型…</string>
     <string name="string_ai_manga_translate_inline">翻译漫画</string>
     <string name="image_detail_show_translated">显示译图</string>
     <string name="string_ai_manga_translate_manual">圈选翻译</string>
@@ -953,7 +766,6 @@
     <string name="manga_translate_prep_status_downloading">%1$s / %2$s · %3$s</string>
     <string name="manga_translate_prep_status_ready">已就绪</string>
     <string name="manga_translate_prep_status_failed">下载失败，点击重试</string>
-    <string name="string_ai_ocr_running">文字识别中，请稍候…</string>
     <string name="string_ai_ocr_loading_model">加载 OCR 模型…</string>
     <string name="string_ai_ocr_detecting">检测文本框</string>
     <string name="string_ai_ocr_recognizing">识别 %1$d / %2$d</string>
@@ -966,13 +778,8 @@
     <string name="translate_proxy_required_title">翻译失败</string>
     <string name="translate_proxy_required_message">译文走 Google Translate,国内需要自备代理。请确认代理可用后重试。</string>
     <string name="string_ai_translate_in_progress">翻译任务正在进行中,请稍候</string>
-    <string name="string_ai_manga_translate">漫画翻译</string>
-    <string name="string_ai_manga_translating">漫画翻译中…</string>
     <string name="string_ai_manga_translate_failed">漫画翻译失败</string>
     <string name="string_ai_manga_translate_cancelled">翻译已取消</string>
-    <string name="string_ai_manga_translate_no_text">未检测到文字</string>
-    <string name="string_manga_translate_original">原图</string>
-    <string name="string_manga_translate_translated">译图</string>
     <string name="string_manga_translate_save">保存译图</string>
     <string name="string_manga_ocr_download_title">下载漫画 OCR 模型</string>
     <string name="string_manga_ocr_download_subtitle">%1$s 需要额外下载以提升文字识别精度</string>
@@ -980,20 +787,14 @@
     <string name="string_ctd_download_title">下载漫画文本框检测模型</string>
     <string name="string_ctd_download_subtitle">%1$s 用于精确定位漫画气泡和文本块，替代通用 OCR 检测</string>
     <string name="string_ctd_download_done">文本框检测模型下载完成</string>
-    <string name="string_433">按热度排序去哪儿了？</string>
-    <string name="string_434">热度排序现在位于右边滑动栏的搜索选项/排序方式中，你可以通过右上角的设置键进行设置，设置完毕后请保存。</string>
     <string name="string_435">搜索选项仅对插画/小说有效</string>
     <string name="string_436">相关用户</string>
     <string name="string_437">添加正则</string>
-    <string name="string_438">合并下载</string>
     <string name="string_439">搜索结果排序方式</string>
     <string name="string_440">全年龄</string>
     <string name="string_441">R-18</string>
     <string name="string_442">固定</string>
     <string name="string_443">解除固定</string>
-    <string name="string_445">禁用</string>
-    <string name="string_446">画师昵称</string>
-    <string name="string_447">画师ID</string>
     <string name="string_448">仅通过 Wi-Fi 下载</string>
     <string name="string_450">缩略图显示大图</string>
     <string name="string_451">插画二级详情保持屏幕常亮</string>
@@ -1025,21 +826,14 @@
     <string name="refresh">刷新</string>
     <string name="now_loading">加载中…</string>
     <string name="retry">重试</string>
-    <string name="connection_error">Connection Error</string>
-    <string name="unknown_error_message">Unknown Error</string>
     <string name="flag_post">举报这个作品</string>
     <string name="flag_send_successfully">举报成功</string>
-    <string name="contains_excessive_sexual">过度的性描写</string>
-    <string name="contains_excessive_grotesque">过度的怪异描写</string>
-    <string name="infringes_on_copyrights">违反著作权</string>
-    <string name="violated_other_rules">违反其他服务条款</string>
     <string name="violated_rule">违规类型</string>
     <string name="flag_desc">违规描述</string>
     <string name="flag_hint">请告诉我们更多详细信息</string>
     <string name="submit_flag">提交举报</string>
     <string name="block_this_users_work">屏蔽此用户的作品</string>
     <string name="cancel_block_this_users_work">取消屏蔽此用户的作品</string>
-    <string name="add_user_to_blacklist">将此用户加入黑名单</string>
     <string name="follow">关注</string>
     <string name="unfollow">取关</string>
     <string name="user_followed">已关注</string>
@@ -1148,10 +942,8 @@
     <string name="setting_write_exif_tags_desc">给下载的 JPEG 写入 XMP 关键词(dc:subject),方便相册 / 图管软件按标签管理。仅 JPEG。</string>
     <string name="setting_silent_download_title">低调下载</string>
     <string name="setting_silent_download_desc">把下载图片的时间标记为很久以前,不出现在相册和微信 / QQ 选图列表的最前排。</string>
-    <string name="title_home" translatable="false">Home</string>
     <string name="show_reply">查看回复</string>
     <string name="comments">评论</string>
-    <string name="new_tag">New Tag</string>
     <!-- 相对时间（DateParse.getTimeAgo）。默认语言是简体中文，这四条以前误写成英文，中文界面显示成「1 days ago」；英文在 values-en。 -->
     <string name="date_minute_plurals_zero">刚刚</string>
     <plurals name="date_hour">
@@ -1163,39 +955,12 @@
     <plurals name="date_day">
         <item quantity="other">%d 天前</item>
     </plurals>
-    <string name="type_user">用户</string>
-    <string name="add_keyword">添加关键字</string>
-    <string name="my_bookmarked_illusts">收藏的插画漫画</string>
-    <string name="my_bookmarked_novels">收藏的小说</string>
-    <string name="pixivision_articles">Pixivision Articles</string>
     <string name="button_ok">OK</string>
-    <string name="created_tasks">创建的任务</string>
-    <string name="not_selected">未选择</string>
-    <string name="related_artworks">相关作品</string>
     <string name="qq_group_5">五群</string>
     <string name="qq_group_6">六群</string>
     <string name="qq_group_7">七群</string>
     <string name="qq_group_8">八群</string>
-    <string name="cookie_sync_has_been_done">已完成同步</string>
-    <string name="cookie_was_not_synced">未同步</string>
-    <string name="sync_cookies_with_pixiv_net">Pixiv 主站同步</string>
-    <string name="can_use_web_features_after_sync">同步主站 Cookies 可以使用 web 端功能</string>
-    <string name="view_and_artworks_display">浏览与显示</string>
-    <string name="handle_r18g_displaying">设置是否显示 R-18(G) 内容</string>
-    <string name="country_and_region">国家和地区</string>
-    <string name="handle_content_language">设置内容展示语言</string>
-    <string name="published_on">发布于: %1$s</string>
-    <string name="remove_blocking">取消屏蔽</string>
-    <string name="add_blocking">屏蔽作品</string>
     <string name="view_comments">查看评论</string>
-    <string name="flag_artwork">举报作品</string>
-    <string name="string_font_size">字体大小</string>
-    <string name="novel_series">小说系列</string>
-    <string name="manga_series">漫画系列</string>
-    <string name="total_works_count">系列中包含%1$d个作品</string>
-    <string name="download_all_artworks">下载系列全部作品</string>
-    <string name="multi_select_on">多选</string>
-    <string name="multi_select_off">完成</string>
     <string name="select_all">全选</string>
     <string name="deselect_all">取消全选</string>
     <string name="download_selected_count">下载选中 (%1$d)</string>
@@ -1212,12 +977,7 @@
     <string name="series_download_all_separate_desc">全部章节分别作为独立文件下载</string>
     <string name="series_download_merge_one">合并下载</string>
     <string name="series_download_merge_one_desc">所有章节合并为一个文件</string>
-    <string name="merge_download_preparing">正在合并下载，共 %1$d 章</string>
-    <string name="merge_download_progress">合并下载中 %1$d/%2$d</string>
-    <string name="merge_download_finished">合并下载完成：%1$s</string>
     <string name="merge_download_failed_empty">系列尚未加载完成，请稍候再试</string>
-    <string name="merge_download_failed_save">合并下载失败：写入文件失败</string>
-    <string name="merge_download_some_chapters_failed">合并下载完成，但有 %1$d 章抓取失败（已跳过）</string>
     <!-- Cross-series download (FragmentNovelSeries 页顶 Toolbar 下载按钮) -->
     <string name="cross_series_download_options_title">下载作者小说系列</string>
     <string name="cross_series_download_pick">选择下载</string>
@@ -1227,7 +987,6 @@
     <string name="cross_series_download_merge">合并下载</string>
     <string name="cross_series_download_merge_desc">所有系列的全部章节合并为一个文件</string>
     <string name="cross_series_pick_dialog_title">选择要下载的系列</string>
-    <string name="cross_series_pick_dialog_ok">下载所选 (%1$d)</string>
     <string name="cross_series_pick_dialog_cancel">取消</string>
     <string name="cross_series_no_series_loaded">尚未加载到任何系列，请稍候再试</string>
     <string name="cross_series_pick_empty">请先勾选至少一个系列</string>
@@ -1239,24 +998,7 @@
     <string name="cross_series_download_merge_finished">跨系列合并下载完成：%1$s</string>
     <string name="cross_series_download_caption">共 %1$d 个系列</string>
     <string name="history_search_hint">搜索标题或作者</string>
-    <string name="history_search_result_count">搜索到 %1$d 条</string>
     <string name="dlmgr_done_search_hint">搜索已下载内容</string>
-    <string name="turn_on_v5_ui">体验新版UI(公测中)</string>
-    <string name="use_new_ui">体验新版</string>
-    <string name="turn_off_v5_ui">切换为旧版UI</string>
-    <string name="new_ui_desc">全新UI已经准备就绪，功能也接近移植完成，开始先行体验吧！！（新版暂未支持直连，需要自备梯子，可以自由切换回老版本）</string>
-    <string name="alert_when_turn_off_v5_ui">确认切换为旧版UI吗</string>
-    <string name="blocking_list">屏蔽列表</string>
-    <string name="change_language_confirm">确定使用 %1$s 作为应用内语言吗?</string>
-    <string name="how_many_words">%1$s个字</string>
-    <string name="search_by_keyword">关键字搜索</string>
-    <string name="search_by_id_or_word">请输入ID或关键字</string>
-    <string name="all_works_count">共%1$d个作品</string>
-    <string name="chat_with_him">私信</string>
-    <string name="download_all_created_novels">下载此作者的全部作品</string>
-    <string name="browse_history">浏览历史</string>
-    <string name="artwork_link">作品链接：%1$s</string>
-    <string name="user_link">作者链接：%1$s</string>
     <string name="prime_tags">热度标签</string>
     <string name="pixiv_comic">pixiv 漫画</string>
     <string name="fanbox_entry" translatable="false">pixiv FANBOX</string>
@@ -1310,7 +1052,6 @@
     <string name="check_for_updates">检查更新</string>
     <string name="update_checking">正在检查更新…</string>
     <string name="update_new_version_available">发现新版本</string>
-    <string name="update_no_update">已是最新版本</string>
     <string name="update_already_latest">%1$s 已是最新</string>
     <string name="update_version_format">%1$s → %2$s</string>
     <string name="update_changelog_title">更新日志</string>
@@ -1337,7 +1078,6 @@
     <string name="update_rate_limited_with_reset">被速率限制，请于 %1$s 后再试</string>
     <string name="update_download_title">Shaft 更新</string>
     <string name="update_version_skipped">已跳过此版本</string>
-    <string name="update_enable_install_permission">请允许安装未知来源应用</string>
     <string name="update_found_new">发现 %1$s</string>
     <string name="update_current_version">当前版本</string>
     <string name="update_latest_label">最新</string>
@@ -1350,13 +1090,11 @@
     <string name="update_channel_google">Google Play 版本，请通过商店更新</string>
     <string name="timeline_today">今天</string>
     <string name="timeline_yesterday">昨天</string>
-    <string name="timeline_tab">时间线</string>
 
     <string name="rate_dialog_title">喜欢 Shaft 吗？</string>
     <string name="rate_dialog_subtitle">如果你觉得 Shaft 还不错，花一点时间给我们评个分吧，你的支持对我们帮助很大</string>
     <string name="rate_dialog_rate_now">去评分</string>
     <string name="rate_dialog_maybe_later">以后再说</string>
-    <string name="rate_dialog_never">不再提醒</string>
 
     <string name="show_illust_card_bookmark_button_setting">插画列表显示收藏按钮</string>
     <string name="show_novel_card_tags_setting">小说列表显示标签</string>
@@ -1365,12 +1103,6 @@
 
     <string name="string_discovery">发现</string>
 
-    <string name="download_records_export_empty">没有可导出的下载记录</string>
-    <string name="download_records_export_success">下载记录已导出，共 %1$d 条</string>
-    <string name="download_records_import_no_file">导入失败：未选择文件</string>
-    <string name="download_records_import_invalid">导入失败：文件为空或格式不正确</string>
-    <string name="download_records_import_success">导入成功，共 %1$d 条记录</string>
-    <string name="download_records_import_failed">导入失败：%1$s</string>
 
     <string name="mute_records_export">导出屏蔽记录</string>
     <string name="mute_records_import">导入屏蔽记录</string>
@@ -1383,7 +1115,6 @@
 
     <!-- V3 illust detail -->
     <string name="v3_label_views">浏览</string>
-    <string name="v3_label_likes">点赞</string>
     <string name="v3_label_bookmarks">收藏</string>
     <string name="v3_label_comments">评论</string>
     <string name="v3_no_comments_yet">还没有评论，来抢沙发吧</string>
@@ -1417,7 +1148,6 @@
     <string name="v3_desc_restricted_fetch_web">从 Pixiv 网页补全简介</string>
     <string name="v3_desc_restricted_empty">该作品暂无简介</string>
     <string name="v3_desc_restricted_fetch_failed">简介补全失败，请重试</string>
-    <string name="v3_expand_all_subtitle">点击查看全部插画</string>
     <string name="v3_detail_artwork_id">作品 ID</string>
     <string name="v3_detail_user_id">用户 ID</string>
     <string name="v3_detail_type">类型</string>
@@ -1435,14 +1165,11 @@
     <!-- V3 user detail -->
     <string name="v3_label_following">关注</string>
     <string name="v3_label_mypixiv">好P友</string>
-    <string name="v3_label_navigate">导航</string>
-    <string name="v3_label_illust_tags">插画标签</string>
     <string name="v3_label_profile_details">个人资料</string>
     <!-- 约稿中(request-plans)tab 与卡片 -->
     <string name="request_tab_title">约稿中</string>
     <string name="request_price_format">¥%1$s JPY</string>
     <string name="request_badge_adult">R-18</string>
-    <string name="request_view_plan">查看约稿方案 ›</string>
     <string name="request_flag_illust">插画</string>
     <string name="request_flag_manga">漫画</string>
     <string name="request_flag_ugoira">动图</string>
@@ -1471,11 +1198,9 @@
     <string name="v3_official">Official</string>
 
     <!-- V3 novel card -->
-    <string name="v3_type_novel">小说</string>
     <string name="v3_novel_word_count">%s字</string>
     <string name="v3_novel_r18">R-18</string>
     <string name="v3_novel_original">原创</string>
-    <string name="v3_label_caption">简介</string>
 
     <!-- Novel reader V3 -->
     <string name="reader_settings_title">阅读器设置</string>
@@ -1620,7 +1345,6 @@
     <string name="setting_orientation_landscape">横屏</string>
     <string name="setting_immersive">沉浸式（隐藏状态栏）</string>
     <string name="setting_keep_screen_on">屏幕常亮</string>
-    <string name="setting_show_top_progress">显示顶部进度条</string>
     <string name="setting_show_bottom_progress">底部显示阅读进度</string>
     <string name="setting_touch_locked">防误触（长按呼出菜单）</string>
     <string name="setting_eye_break">护眼提醒</string>
@@ -1667,8 +1391,6 @@
     <string name="msg_highlighted">已高亮</string>
     <string name="msg_note_saved">笔记已保存</string>
     <string name="msg_bookmark_saved">已保存位置书签</string>
-    <string name="msg_unbookmarked">取消收藏</string>
-    <string name="msg_bookmarked">收藏成功</string>
     <string name="msg_no_chapters">这篇小说没有章节标记</string>
     <string name="msg_last_chapter">已是最后一章</string>
     <string name="msg_first_chapter">已是第一章</string>
@@ -1699,7 +1421,6 @@
     <string name="msg_operation_fail">操作失败：%s</string>
     <string name="msg_load_fail">加载失败</string>
     <string name="msg_parse_fail">解析 HTML 失败</string>
-    <string name="msg_coming_soon">敬请期待</string>
     <string name="msg_no_browser">无法打开浏览器</string>
     <string name="msg_no_webview">此设备的 WebView 组件不可用</string>
     <string name="msg_no_app">没有找到可处理的应用</string>
@@ -1760,23 +1481,13 @@
     <string name="action_unmute_work">取消屏蔽该作品</string>
     <string name="action_unmute_user">取消屏蔽该用户</string>
     <string name="action_leave_page">离开当前页面</string>
-    <string name="preview_text">预览文本</string>
     <string name="ai_upscaling_in_progress">AI 画质增强中</string>
     <string name="ai_upscaling_complete">AI 画质增强已完成</string>
     <string name="action_view_comparison">查看对比</string>
     <string name="action_start_reading">阅读正文</string>
-    <string name="action_zoom_out">缩小</string>
-    <string name="action_zoom_in">放大</string>
     <string name="action_save_to_album">保存到相册</string>
     <string name="label_personal_intro">个人介绍</string>
-    <string name="label_detailed_info">详细信息</string>
-    <string name="label_profile">个人中心</string>
-    <string name="label_series">系列</string>
-    <string name="desc_share">分享</string>
-    <string name="desc_more">更多</string>
     <string name="desc_jump_to">跳转到…</string>
-    <string name="action_quote_card">金句卡</string>
-    <string name="action_highlight_menu">高亮 ▾</string>
 
     <!-- History tabs -->
     <string name="tab_user">用户</string>
@@ -1790,7 +1501,6 @@
     <string name="user_jump_dialog_title">跳转到… (共 %1$d 件，%2$d 页)</string>
     <string name="user_jump_page_hint">输入页码 (1-%1$d)</string>
     <string name="user_jump_page_dialog_title">跳到第几页</string>
-    <string name="user_jump_page_dialog_message">共 %1$d 页，每页 %2$d 件</string>
     <string name="follow_user_jump_page_action">跳页</string>
     <string name="follow_user_jump_no_users">暂未公开关注任何人</string>
     <string name="user_jump_page_range_error">页码需要在 1 到 %1$d 之间</string>
@@ -1798,21 +1508,14 @@
     <string name="user_jump_locate_failed">定位失败：%1$s</string>
 
     <!-- 下载任务状态 -->
-    <string name="task_status_not_started">未开始</string>
-    <string name="task_status_downloading">下载中 - %1$d%%</string>
-    <string name="task_status_done">完成了</string>
     <string name="task_status_error">出错了</string>
 
     <!-- 杂项 -->
     <string name="series_bookmarked_feature">已收藏到精华</string>
-    <string name="confirm_logout">确定退出登录吗</string>
 
     <!-- 个人中心调试入口 -->
-    <string name="mine_cache_table">缓存表</string>
-    <string name="mine_progress_table">进度表</string>
 
     <!-- Storage / SAF 调试按钮 -->
-    <string name="storage_request">请求</string>
 
     <!-- 下载路径与文件名设置页 -->
     <string name="download_path_title">下载路径 / 文件名</string>
@@ -1831,13 +1534,7 @@
     <string name="download_path_preset_minimal">极简（只用 ID）</string>
     <string name="download_path_preset_r_filter">R18 / AI 强制分桶</string>
     <string name="download_path_preset_detailed">详细（标题+ID+P+画师+尺寸+时间）</string>
-    <string name="novel_text_length">字数：%1$d</string>
-    <string name="novel_total_bookmarks">点赞数：%1$d</string>
-    <string name="export_novel">导出</string>
-    <string name="novel_author_name_copied">已复制作者昵称</string>
-    <string name="novel_author_id_copied">已复制作者 UID</string>
     <!-- 小说详情页一级页面 UI 重构（任务 #2–#4） -->
-    <string name="novel_header_series_prefix">系列：%1$s</string>
     <string name="novel_meta_word_count">%1$s字</string>
     <!-- 小说详情 V3（2026-11-04）：元信息里的预计阅读时长按每分钟 500 字，同 pixiv 网页端 -->
     <plurals name="novel_reading_minutes">
@@ -1940,8 +1637,6 @@
     <string name="setting_page_index">多图页码起始</string>
     <string name="setting_page_index_from_0">从 0 开始 (p0, p1, p2…)</string>
     <string name="setting_page_index_from_1">从 1 开始 (p1, p2, p3…)</string>
-    <string name="download_path_help_title">可用变量与条件</string>
-    <string name="download_path_help_body">变量：{id} {title} {page} {pages} {ext} {author} {author_id} {w} {h} {created:yyyyMMdd_HHmmss}\n条件：[?R18:R18/]、[?AI:AI/]、[?p&gt;1: p{page}]\n路径里的 / 表示子目录；清洗会把非法字符替换为 _</string>
     <string name="download_path_invalid_template">模板无效，未保存</string>
 
     <!-- 教学板块 -->
@@ -2069,7 +1764,6 @@
     <string name="resolution_medium">中图 (Medium)</string>
     <string name="resolution_square_medium">小图 (Square Medium)</string>
     <string name="filter_invalid_bookmarks">收藏夹过滤已失效作品</string>
-    <string name="filter_invalid_bookmarks_desc">开启后将隐藏已删除或不可见的收藏作品</string>
 
     <string name="street_web_login_title">需要登录 Pixiv 网页版</string>
     <string name="street_web_login_message">Web 首页使用了 Pixiv 网页端的推荐接口，需要通过网页版登录来获取必要的会话信息。\n\n这是一次性操作，登录成功后会自动记住。</string>
@@ -2133,13 +1827,10 @@
     <string name="comic_reader_tap_reversed">反转点击区域</string>
     <string name="comic_reader_landscape_tap_flip">横屏时点击翻页</string>
     <string name="comic_reader_preload_label">预载页数</string>
-    <string name="comic_reader_preload_value">预载 %1$d 页</string>
     <string name="comic_reader_page_indicator">%1$d / %2$d</string>
     <!-- 作品详情页里直接滑图时的常驻页码浮标(#1058)。纯数字，各语言一致。 -->
     <string name="artwork_page_indicator">%1$d / %2$d</string>
-    <string name="comic_reader_jump_to_page">跳转到第 %1$d 页</string>
     <string name="comic_reader_auto_rotate_image">看图自动横屏</string>
-    <string name="comic_reader_open_label">进入阅读</string>
     <string name="comic_reader_load_failed">加载失败：%1$s</string>
     <string name="comic_reader_no_pages">该作品没有可阅读的页面</string>
     <string name="image_load_status_summary">已加载 %1$d/%2$d · 失败 %3$d</string>
@@ -2153,9 +1844,6 @@
     <string name="comic_reader_long_press_save">保存当前页</string>
     <string name="comic_reader_long_press_share">分享当前页</string>
     <string name="comic_reader_long_press_bookmark">为本页添加书签</string>
-    <string name="comic_reader_long_press_translate">漫画翻译</string>
-    <string name="comic_reader_long_press_upscale">AI 画质提升</string>
-    <string name="comic_reader_long_press_rembg">AI 抠图</string>
     <string name="comic_reader_anim_label">翻页动画</string>
     <string name="comic_reader_anim_slide">平移</string>
     <string name="comic_reader_anim_cover">覆盖</string>
@@ -2168,13 +1856,10 @@
     <string name="comic_reader_series_first">已是系列第一篇</string>
     <string name="comic_reader_series_last">已是系列最后一篇</string>
     <string name="comic_reader_long_press_open_advanced">高级查看（AI / 翻译）</string>
-    <string name="comic_reader_total_minutes">已阅读 %1$d 分钟</string>
     <string name="comic_reader_enter">阅读漫画</string>
     <string name="comic_reader_enter_illust">用阅读器看</string>
 
     <!-- Bulk download · 入口菜单 -->
-    <string name="bulk_menu_download_all">下载全部作品</string>
-    <string name="bulk_menu_download_all_desc">流式抓取 + 持久化队列，可冷启动恢复</string>
     <string name="bulk_user_menu_download_all_illust">下载全部插画 (批量入队)</string>
     <string name="bulk_user_download_all_illust_confirm">将下载 %1$s 创作的全部 %2$d 件插画，是否继续？</string>
     <string name="bulk_user_menu_download_all_manga">下载全部漫画 (批量入队)</string>
@@ -2199,7 +1884,6 @@
     <string name="history_selected_count">已选 %1$d 项</string>
     <string name="history_multi_delete_message">确定删除选中的 %1$d 项浏览记录吗？</string>
     <string name="history_multi_delete_done">已删除 %1$d 项</string>
-    <string name="bulk_select_invert">反选</string>
     <string name="bulk_select_no_items">没有可选作品，可能从其他入口进来导致状态丢失。</string>
     <string name="bulk_select_loading">加载中…</string>
     <string name="bulk_select_summary">共 %1$d 项 · 已选 %2$d 项 (%3$d 张图)</string>
@@ -2290,7 +1974,6 @@
     <string name="dlmgr_queue_action_pause">暂停</string>
     <string name="dlmgr_queue_action_resume">继续</string>
     <string name="dlmgr_queue_action_retry_failed">重试失败</string>
-    <string name="dlmgr_queue_action_clear_success">清成功记录</string>
     <string name="dlmgr_queue_action_clear_all">清空全部</string>
     <string name="dlmgr_queue_open_unavailable">该任务暂无元数据，待处理后再点击</string>
 
@@ -2303,7 +1986,7 @@
     <string name="dlmgr_active_action_clear">清空</string>
     <!-- "正在下载"前面不挂数字 —— tab 标题已经有"正在下载 N"。getString 多传一个 int
          参数到无 %1$d 的字符串是合法的（String.format 忽略多余 arg），所以调用点不用改。 -->
-    <string name="dlmgr_active_status_downloading_n">正在下载</string>
+    <string name="dlmgr_active_status_downloading_n">%1$d 正在下载</string>
     <string name="dlmgr_active_status_waiting_n">%1$d 等待中</string>
     <string name="dlmgr_active_status_paused_n">%1$d 已暂停</string>
     <string name="dlmgr_active_status_failed_n">%1$d 失败</string>
@@ -2319,7 +2002,6 @@
     <string name="dlmgr_open_novel_failed">无法识别小说 ID，请重新下载该小说</string>
     <string name="dlmgr_done_empty_title">还没有完成的下载</string>
     <string name="dlmgr_done_empty_hint">下载完成的作品会出现在这里</string>
-    <string name="dlmgr_done_action_refresh">刷新</string>
     <string name="dlmgr_done_action_clear_history">清空记录</string>
     <string name="dlmgr_done_action_export">导出</string>
 
@@ -2446,8 +2128,6 @@
     <string name="moon_rate_limited">操作太频繁,请 %1$d 秒后再试</string>
 
     <!-- V3 Search Filter -->
-    <string name="search_filter_v3_entry">筛选</string>
-    <string name="search_filter_v3_entry_with_count">筛选 · %d 项</string>
 
     <string name="search_filter_v3_sort_popular_preview">热度预览</string>
     <string name="search_filter_v3_sort_date_desc">从新到旧</string>
@@ -2478,7 +2158,6 @@
 
 
     <string name="search_filter_v3_ai_exclude">不显示 AI 作品</string>
-    <string name="search_filter_v3_ai_exclude_desc">与「设置 → 不显示 AI 作品」联动</string>
     <string name="search_filter_v3_section_bookmark_filter">过滤已收藏</string>
     <string name="search_filter_v3_bookmark_filter_all">不过滤</string>
     <string name="search_filter_v3_bookmark_filter_only">过滤</string>
@@ -2710,7 +2389,6 @@
     <string name="sensitive_gate_cancel">取消查看</string>
     <string name="sensitive_gate_proceed">坚持查看</string>
     <string name="event_history">操作记录</string>
-    <string name="event_history_empty">还没有操作记录</string>
     <string name="event_verb_bookmark">收藏了</string>
     <string name="event_verb_unbookmark">取消收藏</string>
     <string name="event_verb_download">下载了</string>
@@ -2757,7 +2435,6 @@
     <string name="network_test_overall_degraded_sub">连通性或握手存在问题，详见下方</string>
     <string name="network_test_aborted_sub">测试异常终止，原始日志里记录了原因</string>
     <string name="network_test_overall_polluted">检测到 DNS 污染</string>
-    <string name="network_test_overall_polluted_sub">本机 DNS 解析结果不可信</string>
     <string name="network_test_overall_bypass_ok">网络勉强可用</string>
     <string name="network_test_overall_polluted_bypass_sub">本机 DNS 被污染，但已通过安全 DNS/直连绕过，握手正常</string>
     <string name="network_test_overall_unavailable">网络不可用</string>
@@ -3006,8 +2683,6 @@
     <string name="chat_global_closed_hint">公共聊天室已关闭发言</string>
     <string name="chat_peer_typing">%1$s 正在输入…</string>
     <string name="chat_peer_typing_anon">对方正在输入…</string>
-    <string name="chat_action_back">返回</string>
-    <string name="chat_action_more">更多</string>
     <string name="chat_action_copy">复制</string>
     <string name="chat_action_delete">删除</string>
     <string name="chat_action_forward">转发</string>
@@ -3033,7 +2708,6 @@
     <string name="chat_error_rate_limited_with_delay">请求过于频繁,请 %d 秒后再试</string>
     <string name="chat_error_service_unavailable">服务暂时不可用,请稍后再试</string>
     <string name="chat_error_serialization">服务器返回的数据无效</string>
-    <string name="chat_error_unknown">出错了</string>
 
     <!-- Plaza (shaft-plaza-api;debug 入口,MainActivity 里按 BuildConfig.DEBUG gate) -->
     <string name="plaza_drawer_entry">广场</string>
@@ -3044,7 +2718,6 @@
     <string name="plaza_login_required">请先登录 Pixiv 账号</string>
     <string name="plaza_delete_confirm">删除这条帖子?</string>
     <string name="plaza_delete_confirm_yes">删除</string>
-    <string name="plaza_attached_overflow">+%1$d</string>
     <string name="plaza_more_menu">更多</string>
     <string name="plaza_share_illust_to_plaza">分享至广场</string>
     <string name="plaza_post_detail_title">帖子</string>
@@ -3208,8 +2881,6 @@
     <string name="custom_zoom_scale_link_text">默认1.8，仅增量模式生效；数值不合理（过大或过小）会影响图片缩放体验</string>
     <string name="custom_zoom_scale_decrease_desc">减少缩放增量</string>
     <string name="custom_zoom_scale_increase_desc">增加缩放增量</string>
-    <string name="use_three_level_zoom_title">增量缩放改为三级智能缩放模式</string>
-    <string name="three_level_zoom_link_text">第二级的缩放大小与上面的缩放增量值有关联</string>
     <!-- aria2 远程下载 (#692) -->
     <string name="aria2_settings_title">aria2 远程下载</string>
     <string name="aria2_settings_entry_desc">把下载任务发送到 NAS / 远程服务器上的 aria2</string>
@@ -3312,9 +2983,7 @@
     <string name="synonym_add_synonym">添加同义词标签</string>
     <string name="synonym_synonym_name_hint">同义词标签名（作品标签原文）</string>
     <string name="synonym_synonym_name_invalid">同义词标签名不能为空</string>
-    <string name="synonym_rename_synonym_title">重命名同义词「%1$s」</string>
     <string name="synonym_delete_synonym_confirm">删除同义词「%1$s」？</string>
-    <string name="synonym_edit_remark">编辑备注</string>
     <string name="synonym_remark_hint">备注（不参与匹配，通常填译文）</string>
     <string name="synonym_remark_to_synonym">将备注添加为同义词</string>
     <string name="synonym_match_relation">标签匹配关系</string>
@@ -3334,7 +3003,6 @@
     <string name="synonym_pick_target_by_name">手动输入目标标签名…</string>
     <string name="synonym_target_not_found">目标标签「%1$s」不存在</string>
     <string name="synonym_search_remark">搜索备注</string>
-    <string name="synonym_auto_bookmarked">已将当前作品收藏到「%1$s」</string>
     <string name="synonym_import_builtin">导入内置词典</string>
     <string name="synonym_import_builtin_confirm">内置词典包含常见作品 / 角色 / 题材标签的多语言同义词组（从大规模作品标签统计生成）。合并导入，不影响已有词典内容，导入后可随时编辑删除。是否导入？</string>
     <string name="synonym_clear_all">清空词典</string>
@@ -3466,7 +3134,6 @@
     <string name="settings_cat_ai">AI 功能</string>
     <string name="settings_cat_data">备份与缓存</string>
     <!-- 侧边栏分组标题 -->
-    <string name="drawer_section_discover">浏览与发现</string>
     <string name="drawer_section_mine">我的</string>
     <string name="drawer_section_records">记录与管理</string>
     <string name="drawer_section_contact_developer">联系开发者</string>
@@ -3544,7 +3211,6 @@
     <string name="work_tag_edit_input_hint">输入要添加的标签</string>
     <string name="work_tag_edit_add">添加</string>
     <string name="work_tag_edit_loading">正在读取标签…</string>
-    <string name="work_tag_edit_submitting">提交中…</string>
     <string name="work_tag_edit_added">已添加标签</string>
     <string name="work_tag_edit_deleted">已删除标签</string>
     <string name="work_tag_edit_delete_confirm">确定删除标签「%1$s」？</string>

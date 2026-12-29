@@ -16,7 +16,7 @@ class FeedArticleSkeletonView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : FeedSkeletonView(context, attrs) {
 
-    private val gap = 16f * density          // LinearItemDecoration:卡左右 + 卡间距
+    private val gap = 16f * density // LinearItemDecoration:卡左右 + 卡间距
     private val cardCorner = 28f * density
     private val coverH = 200f * density
     private val padH = 16f * density

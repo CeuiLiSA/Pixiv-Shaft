@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class CommunicationScopeTest {
@@ -50,8 +51,10 @@ class CommunicationScopeTest {
                         if (it == 1) {
                             // If notification resumes us under the topic monitor, this other
                             // thread cannot publish and the timeout deterministically fails.
-                            assertEquals(PublishResult.Accepted,
-                                executor.submit<PublishResult> { topic.publisher.tryPublish(2) }.get(2, TimeUnit.SECONDS))
+                            assertEquals(
+                                PublishResult.Accepted,
+                                executor.submit<PublishResult> { topic.publisher.tryPublish(2) }.get(2, TimeUnit.SECONDS)
+                            )
                         }
                     }
                 }
@@ -76,7 +79,10 @@ class CommunicationScopeTest {
                 listOf(
                     async { repeat(50) { events.publisher.publish(it) } },
                     async { repeat(50) { states.writer.set(Unit, it) } },
-                    async { yield(); scope.close() },
+                    async {
+                        yield()
+                        scope.close()
+                    },
                 ).awaitAll()
                 reader.join()
                 stateReader.join()

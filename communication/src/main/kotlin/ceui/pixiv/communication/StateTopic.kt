@@ -42,7 +42,9 @@ public sealed interface StateRetention {
      * at capacity. Active keys are never evicted. TTL is measured with a monotonic clock.
      */
     public data class Cache(public val idleTtlMillis: Long) : StateRetention {
-        init { require(idleTtlMillis >= 0) { "idleTtlMillis must be non-negative" } }
+        init {
+            require(idleTtlMillis >= 0) { "idleTtlMillis must be non-negative" }
+        }
     }
 }
 

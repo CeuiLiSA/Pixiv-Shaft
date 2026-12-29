@@ -14,7 +14,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,7 +62,10 @@ class EventTopicTest {
             val slow = mutableListOf<Int>()
             val fast = mutableListOf<Int>()
             backgroundScope.launch {
-                topic.source.events.collect { slow.add(it); gate.await() }
+                topic.source.events.collect {
+                    slow.add(it)
+                    gate.await()
+                }
             }
             backgroundScope.launch { topic.source.events.collect { fast.add(it) } }
             runCurrent()
@@ -80,7 +87,12 @@ class EventTopicTest {
             val topic = scope.eventTopic<Int>(EventTopicConfig("wait", 1, overflow = OverflowPolicy.Suspend))
             val gate = CompletableDeferred<Unit>()
             val seen = mutableListOf<Int>()
-            backgroundScope.launch { topic.source.events.collect { seen.add(it); gate.await() } }
+            backgroundScope.launch {
+                topic.source.events.collect {
+                    seen.add(it)
+                    gate.await()
+                }
+            }
             runCurrent()
             topic.publisher.publish(1)
             runCurrent()
@@ -146,8 +158,11 @@ class EventTopicTest {
             val topic = scope.eventTopic<Int>(EventTopicConfig("isolation"))
             var failed = false
             backgroundScope.launch {
-                try { topic.source.events.collect { error("consumer") } }
-                catch (_: IllegalStateException) { failed = true }
+                try {
+                    topic.source.events.collect { error("consumer") }
+                } catch (_: IllegalStateException) {
+                    failed = true
+                }
             }
             val seen = mutableListOf<Int>()
             backgroundScope.launch { topic.source.events.collect { seen.add(it) } }
@@ -187,10 +202,16 @@ class EventTopicTest {
             val doneB = CompletableDeferred<Unit>()
             val count = 2_000
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                topic.source.events.collect { a.add(it); if (a.size == count) doneA.complete(Unit) }
+                topic.source.events.collect {
+                    a.add(it)
+                    if (a.size == count) doneA.complete(Unit)
+                }
             }
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                topic.source.events.collect { b.add(it); if (b.size == count) doneB.complete(Unit) }
+                topic.source.events.collect {
+                    b.add(it)
+                    if (b.size == count) doneB.complete(Unit)
+                }
             }
             withContext(Dispatchers.Default) {
                 (0 until 8).map { worker ->

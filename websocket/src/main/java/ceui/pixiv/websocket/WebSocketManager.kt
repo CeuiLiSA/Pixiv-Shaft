@@ -103,7 +103,7 @@ class WebSocketManager(
 
     private val scope = CoroutineScope(SupervisorJob() + parentContext)
 
-    private val _activeClient = MutableStateFlow<WebSocketClient?>(null)
+    private val activeClientFlow = MutableStateFlow<WebSocketClient?>(null)
 
     /**
      * The currently live [WebSocketClient], or `null` when the user is not
@@ -118,7 +118,7 @@ class WebSocketManager(
      * module are the only legitimate consumers; they use it to assert
      * which client instance is currently active.
      */
-    internal val activeClient: StateFlow<WebSocketClient?> = _activeClient.asStateFlow()
+    internal val activeClient: StateFlow<WebSocketClient?> = activeClientFlow.asStateFlow()
 
     /**
      * Connection state of the current session's WebSocket. Automatically
@@ -126,7 +126,7 @@ class WebSocketManager(
      * [WebSocketState.Idle] when no session is active.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<WebSocketState> = _activeClient
+    val state: StateFlow<WebSocketState> = activeClientFlow
         .flatMapLatest { it?.state ?: MutableStateFlow(WebSocketState.Idle) }
         .stateIn(scope, SharingStarted.Eagerly, WebSocketState.Idle)
 
@@ -140,7 +140,7 @@ class WebSocketManager(
      * accidentally miss the other.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val events: Flow<WebSocketEvent> = _activeClient
+    val events: Flow<WebSocketEvent> = activeClientFlow
         .flatMapLatest { it?.events ?: emptyFlow() }
 
     /**
@@ -149,7 +149,7 @@ class WebSocketManager(
      * when no session is active.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val incoming: Flow<IncomingMessage> = _activeClient
+    val incoming: Flow<IncomingMessage> = activeClientFlow
         .flatMapLatest { it?.incoming ?: emptyFlow() }
 
     @Volatile
@@ -193,7 +193,7 @@ class WebSocketManager(
      */
     fun send(text: String): Boolean {
         check(!isShutdown) { "WebSocketManager has been shut down" }
-        return _activeClient.value?.send(text) ?: false
+        return activeClientFlow.value?.send(text) ?: false
     }
 
     /**
@@ -204,7 +204,7 @@ class WebSocketManager(
      */
     fun send(bytes: ByteString): Boolean {
         check(!isShutdown) { "WebSocketManager has been shut down" }
-        return _activeClient.value?.send(bytes) ?: false
+        return activeClientFlow.value?.send(bytes) ?: false
     }
 
     /**
@@ -222,7 +222,7 @@ class WebSocketManager(
      */
     suspend fun sendSuspending(text: String): Boolean {
         check(!isShutdown) { "WebSocketManager has been shut down" }
-        val client = _activeClient.value ?: return false
+        val client = activeClientFlow.value ?: return false
         return client.sendSuspending(text)
     }
 
@@ -234,7 +234,7 @@ class WebSocketManager(
      */
     suspend fun sendSuspending(bytes: ByteString): Boolean {
         check(!isShutdown) { "WebSocketManager has been shut down" }
-        val client = _activeClient.value ?: return false
+        val client = activeClientFlow.value ?: return false
         return client.sendSuspending(bytes)
     }
 
@@ -261,17 +261,17 @@ class WebSocketManager(
      * would silently deny the user the clean slate they asked for.
      */
     private fun activate() {
-        val existing = _activeClient.value
+        val existing = activeClientFlow.value
         if (existing != null) {
             // Drop the reference *before* closing so any state change the
             // close triggers on the old client doesn't get re-observed as
             // "the current session's" state. The new client takes its
             // place below.
-            _activeClient.value = null
+            activeClientFlow.value = null
             existing.close()
         }
         val client = createClient(config)
-        _activeClient.value = client
+        activeClientFlow.value = client
         client.connect()
         Timber.tag(TAG).i("Session active — WebSocket connected")
     }
@@ -280,8 +280,8 @@ class WebSocketManager(
      * Tear down the current client. After this, [activeClient] emits `null`.
      */
     private fun deactivate() {
-        val client = _activeClient.value ?: return
-        _activeClient.value = null
+        val client = activeClientFlow.value ?: return
+        activeClientFlow.value = null
         client.close()
         Timber.tag(TAG).i("Session ended — WebSocket closed")
     }

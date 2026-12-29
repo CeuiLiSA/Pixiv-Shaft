@@ -4,10 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
-import android.os.Build
 import ceui.lisa.http.CronetInterceptor
 import ceui.pixiv.utils.NetworkStateManager.NetworkType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -62,15 +60,7 @@ class NetworkStateManager @Inject constructor(@ApplicationContext context: Conte
 
     private fun registerNetworkCallback() {
         try {
-            val networkRequest = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                connectivityManager.registerDefaultNetworkCallback(networkCallback)
-            } else {
-                connectivityManager.registerNetworkCallback(networkRequest, networkCallback)
-            }
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
         } catch (e: Exception) {
             e.printStackTrace()
             _networkState.postValue(NetworkType.NONE)

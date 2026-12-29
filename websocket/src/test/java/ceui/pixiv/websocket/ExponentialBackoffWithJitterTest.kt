@@ -194,8 +194,11 @@ class ExponentialBackoffWithJitterTest {
         val backoff = ExponentialBackoffWithJitter(
             jitterFactor = 0.0,
             shouldReconnect = { failure ->
-                if (failure is FailureContext.Closed && failure.code == 4001) false
-                else ExponentialBackoffWithJitter.DEFAULT_SHOULD_RECONNECT(failure)
+                if (failure is FailureContext.Closed && failure.code == 4001) {
+                    false
+                } else {
+                    ExponentialBackoffWithJitter.DEFAULT_SHOULD_RECONNECT(failure)
+                }
             },
         )
         assertNull(backoff.nextDelayMillis(1, FailureContext.Closed(4001, "kicked")))

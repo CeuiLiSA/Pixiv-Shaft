@@ -69,13 +69,17 @@ public class WitDialog @JvmOverloads constructor(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, WitDialogMetrics.MESSAGE_TEXT_SP)
                 setTextColor(ContextCompat.getColor(context, R.color.wit_text_2))
                 setLineSpacing(
-                    WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP), 1f
+                    WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP),
+                    1f
                 )
                 val padH = WitDisplay.dp2px(context, WitDialogMetrics.PADDING_HORIZONTAL_DP)
                 val padTop = WitDisplay.dp2px(
                     context,
-                    if (hasTitle()) WitDialogMetrics.MESSAGE_PADDING_TOP_DP
-                    else WitDialogMetrics.MESSAGE_PADDING_TOP_WHEN_NO_TITLE_DP,
+                    if (hasTitle()) {
+                        WitDialogMetrics.MESSAGE_PADDING_TOP_DP
+                    } else {
+                        WitDialogMetrics.MESSAGE_PADDING_TOP_WHEN_NO_TITLE_DP
+                    },
                 )
                 setPadding(
                     padH,
@@ -174,12 +178,18 @@ public class WitDialog @JvmOverloads constructor(
         private fun paintBox(view: AppCompatImageView?, on: Boolean) {
             val target = view ?: return
             target.setImageResource(
-                if (on) R.drawable.wit_ic_dialog_checkbox_on
-                else R.drawable.wit_ic_dialog_checkbox_off
+                if (on) {
+                    R.drawable.wit_ic_dialog_checkbox_on
+                } else {
+                    R.drawable.wit_ic_dialog_checkbox_off
+                }
             )
             target.imageTintList = android.content.res.ColorStateList.valueOf(
-                if (on) palette.textAccent
-                else ContextCompat.getColor(target.context, R.color.wit_text_3)
+                if (on) {
+                    palette.textAccent
+                } else {
+                    ContextCompat.getColor(target.context, R.color.wit_text_3)
+                }
             )
         }
 
@@ -191,8 +201,11 @@ public class WitDialog @JvmOverloads constructor(
             val padH = WitDisplay.dp2px(context, WitDialogMetrics.PADDING_HORIZONTAL_DP)
             val padTop = WitDisplay.dp2px(
                 context,
-                if (hasTitle()) WitDialogMetrics.MESSAGE_PADDING_TOP_DP
-                else WitDialogMetrics.MESSAGE_PADDING_TOP_WHEN_NO_TITLE_DP,
+                if (hasTitle()) {
+                    WitDialogMetrics.MESSAGE_PADDING_TOP_DP
+                } else {
+                    WitDialogMetrics.MESSAGE_PADDING_TOP_WHEN_NO_TITLE_DP
+                },
             )
             val padBottom = WitDisplay.dp2px(context, WitDialogMetrics.MESSAGE_PADDING_BOTTOM_DP)
 
@@ -224,22 +237,26 @@ public class WitDialog @JvmOverloads constructor(
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, WitDialogMetrics.MESSAGE_TEXT_SP)
                         setTextColor(ContextCompat.getColor(context, R.color.wit_text_2))
                         setLineSpacing(
-                            WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP), 1f
+                            WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP),
+                            1f
                         )
                     },
                     LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
                     ),
                 )
             }
             column.addView(
                 mainRow,
                 LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
                     if (hasDescription) {
                         topMargin = WitDisplay.dp2px(
-                            context, WitDialogMetrics.CHECKBOX_DESCRIPTION_SPACE_DP
+                            context,
+                            WitDialogMetrics.CHECKBOX_DESCRIPTION_SPACE_DP
                         )
                     }
                 },
@@ -259,7 +276,8 @@ public class WitDialog @JvmOverloads constructor(
                 column.addView(
                     subRow,
                     LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = WitDisplay.dp2px(context, WitDialogMetrics.CHECKBOX_SUB_SPACE_DP)
                     },
@@ -302,7 +320,8 @@ public class WitDialog @JvmOverloads constructor(
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, WitDialogMetrics.MESSAGE_TEXT_SP)
                     setTextColor(ContextCompat.getColor(context, R.color.wit_text_2))
                     setLineSpacing(
-                        WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP), 1f
+                        WitDisplay.dp2pxF(context, WitDialogMetrics.MESSAGE_LINE_SPACING_DP),
+                        1f
                     )
                 },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
@@ -414,7 +433,7 @@ public class WitDialog @JvmOverloads constructor(
         ) {
             dialog.window?.setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
-                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             )
             mEditText.requestFocus()
             // 收键盘挂在 detach 而不是 dialog.setOnDismissListener 上：后者只有一个槽位，
@@ -424,7 +443,7 @@ public class WitDialog @JvmOverloads constructor(
                     override fun onViewAttachedToWindow(v: View) = Unit
                     override fun onViewDetachedFromWindow(v: View) {
                         val imm = v.context.getSystemService(Context.INPUT_METHOD_SERVICE)
-                                as? InputMethodManager
+                            as? InputMethodManager
                         imm?.hideSoftInputFromWindow(v.windowToken, 0)
                     }
                 }
@@ -526,13 +545,19 @@ public class WitDialog @JvmOverloads constructor(
             val layout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val padTop = WitDisplay.dp2px(
                 context,
-                if (hasTitle()) WitDialogMetrics.MENU_CONTAINER_PADDING_TOP_WHEN_TITLE_DP
-                else WitDialogMetrics.MENU_CONTAINER_PADDING_VERTICAL_DP,
+                if (hasTitle()) {
+                    WitDialogMetrics.MENU_CONTAINER_PADDING_TOP_WHEN_TITLE_DP
+                } else {
+                    WitDialogMetrics.MENU_CONTAINER_PADDING_VERTICAL_DP
+                },
             )
             val padBottom = WitDisplay.dp2px(
                 context,
-                if (mActions.isNotEmpty()) WitDialogMetrics.MENU_CONTAINER_PADDING_BOTTOM_WHEN_ACTION_DP
-                else WitDialogMetrics.MENU_CONTAINER_PADDING_VERTICAL_DP,
+                if (mActions.isNotEmpty()) {
+                    WitDialogMetrics.MENU_CONTAINER_PADDING_BOTTOM_WHEN_ACTION_DP
+                } else {
+                    WitDialogMetrics.MENU_CONTAINER_PADDING_VERTICAL_DP
+                },
             )
             layout.setPadding(0, padTop, 0, padBottom)
 
@@ -576,7 +601,8 @@ public class WitDialog @JvmOverloads constructor(
                 layout.addView(
                     itemView,
                     LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
                 itemViews.add(itemView)

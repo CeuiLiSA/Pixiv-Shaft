@@ -48,10 +48,12 @@ internal class WitRoundHelper(
         val a = context.obtainStyledAttributes(attrs, R.styleable.WitRoundView, defStyleAttr, 0)
         try {
             radiusAdjustBounds = a.getBoolean(
-                R.styleable.WitRoundView_wit_isRadiusAdjustBounds, defaultRadiusAdjustBounds
+                R.styleable.WitRoundView_wit_isRadiusAdjustBounds,
+                defaultRadiusAdjustBounds
             )
             borderWidthPx = a.getDimensionPixelSize(
-                R.styleable.WitRoundView_wit_borderWidth, defaultBorderWidthPx
+                R.styleable.WitRoundView_wit_borderWidth,
+                defaultBorderWidthPx
             )
 
             // getColorStateList 对普通色值也返回单态 CSL，所以两种写法都吃得下。
@@ -62,7 +64,7 @@ internal class WitRoundHelper(
             applyStroke(borderWidthPx, borderColor)
 
             // 单角优先：只要写了任意一个单角属性，就走 cornerRadii，忽略统一的 wit_radius
-            //（和 QMUI 的取舍一致，避免「同时写了两种、结果取哪个」的歧义）。
+            // （和 QMUI 的取舍一致，避免「同时写了两种、结果取哪个」的歧义）。
             val tl = a.getDimensionPixelSize(R.styleable.WitRoundView_wit_radiusTopLeft, 0)
             val tr = a.getDimensionPixelSize(R.styleable.WitRoundView_wit_radiusTopRight, 0)
             val bl = a.getDimensionPixelSize(R.styleable.WitRoundView_wit_radiusBottomLeft, 0)
@@ -91,7 +93,10 @@ internal class WitRoundHelper(
      */
     private fun setBackgroundKeepingPadding() {
         val padding = intArrayOf(
-            view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom
+            view.paddingLeft,
+            view.paddingTop,
+            view.paddingRight,
+            view.paddingBottom
         )
         view.background = drawable
         view.setPadding(padding[0], padding[1], padding[2], padding[3])
@@ -123,7 +128,14 @@ internal class WitRoundHelper(
     fun setRadii(topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float) {
         radiusAdjustBounds = false
         drawable.cornerRadii = floatArrayOf(
-            topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft
+            topLeft,
+            topLeft,
+            topRight,
+            topRight,
+            bottomRight,
+            bottomRight,
+            bottomLeft,
+            bottomLeft
         )
     }
 

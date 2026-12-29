@@ -539,7 +539,8 @@ class FeedViewModelTest {
         assertEquals(versionBefore + 1, vm.uiState.value.structureVersion)
         assertEquals(
             "点赞不是换代——推进了代号会让列表被清表回顶",
-            genAfterFirstLoad, vm.uiState.value.refreshGeneration,
+            genAfterFirstLoad,
+            vm.uiState.value.refreshGeneration,
         )
 
         // 删除一条：同上
@@ -824,9 +825,7 @@ class FeedViewModelTest {
     fun `cache restore failure falls through to network without crashing`() = runTest(dispatcher) {
         // loadFromCache（跑用户 mapper）在恢复态抛错，绝不能崩：必须被吞、照常走网络首屏
         val source = object : FeedSource<Int> {
-            override suspend fun loadFromCache(): FeedPage<Int>? {
-                throw RuntimeException("restore boom")
-            }
+            override suspend fun loadFromCache(): FeedPage<Int>? = throw RuntimeException("restore boom")
 
             override suspend fun load(cursor: Int?): FeedPage<Int> {
                 val index = cursor ?: 0
@@ -886,12 +885,12 @@ class FeedViewModelTest {
         assertEquals(listOf(Row(1), Row(2)), state.items)
         assertEquals(0, source.firstPageNetworkCount)
         assertEquals(LoadState.Idle, state.refresh)
-        assertTrue(state.hasLoadedOnce)   // ColdStartSplashGate 靠它放行开屏动画
+        assertTrue(state.hasLoadedOnce) // ColdStartSplashGate 靠它放行开屏动画
         assertFalse(state.showFullscreenLoading)
         assertFalse(state.showEmptyState)
         // 这一代仍然来自磁盘：副作用消费方靠它门控，不能因为「不刷新了」就抹掉
         assertTrue(state.itemsFromCache)
-        assertFalse(state.showingCache)   // 没有网络刷新在飞，不该显示「更新中」
+        assertFalse(state.showingCache) // 没有网络刷新在飞，不该显示「更新中」
 
         // 快照的游标照常能往后翻
         vm.loadMore()

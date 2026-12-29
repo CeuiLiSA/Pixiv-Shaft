@@ -1,5 +1,6 @@
 package ceui.pixiv.actionqueue
 
+import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -9,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 /**
  * 调度行为的单测。全部跑在虚拟时间上 —— 「撞 429 冷却 30 秒」这种用例真睡 30 秒是没法测的。
@@ -61,10 +61,13 @@ class ActionQueueTest {
     fun `连续两条动作之间至少隔一个最小间隔`() = runTest {
         val store = FakeActionStore()
         val ranAt = mutableListOf<Long>()
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("a", key = "illust:1"))
         q.enqueueAndWait(request("b", key = "illust:2"))
@@ -79,10 +82,13 @@ class ActionQueueTest {
     fun `同一目标连点只发最后一次意图`() = runTest {
         val store = FakeActionStore()
         val seen = mutableListOf<String>()
-        val q = queue(store, ActionHandler { action ->
-            seen += action.payload
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                seen += action.payload
+                ActionOutcome.Success
+            }
+        )
 
         // 收藏 → 取消 → 收藏，三次点击落在同一个 dedupeKey 上。
         q.enqueueAndWait(request("bookmark"))
@@ -99,10 +105,13 @@ class ActionQueueTest {
     fun `coalesce 关掉时同一目标的每次点击都保留`() = runTest {
         val store = FakeActionStore()
         val seen = mutableListOf<String>()
-        val q = queue(store, ActionHandler { action ->
-            seen += action.payload
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                seen += action.payload
+                ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("one").copy(coalesce = false))
         q.enqueueAndWait(request("two").copy(coalesce = false))
@@ -117,15 +126,18 @@ class ActionQueueTest {
         val store = FakeActionStore()
         val ranAt = mutableListOf<Long>()
         var firstCall = true
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            if (firstCall) {
-                firstCall = false
-                ActionOutcome.Retry(retryAfterMs = 60_000L)
-            } else {
-                ActionOutcome.Success
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                if (firstCall) {
+                    firstCall = false
+                    ActionOutcome.Retry(retryAfterMs = 60_000L)
+                } else {
+                    ActionOutcome.Success
+                }
             }
-        })
+        )
 
         q.enqueueAndWait(request("a", key = "illust:1"))
         q.enqueueAndWait(request("b", key = "illust:2"))
@@ -144,15 +156,18 @@ class ActionQueueTest {
     fun `ACTION 作用域的重试只推迟这一条 不冻住整队`() = runTest {
         val store = FakeActionStore()
         val ranAt = mutableListOf<Pair<Long, String>>()
-        val q = queue(store, ActionHandler { action ->
-            ranAt += testScheduler.currentTime to action.payload
-            // 第一条是永远 400 的坏行；它不该把后面别人的收藏一起冻住。
-            if (action.payload == "bad") {
-                ActionOutcome.Retry(cause = RuntimeException("HTTP 400"), scope = RetryScope.ACTION)
-            } else {
-                ActionOutcome.Success
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                ranAt += testScheduler.currentTime to action.payload
+                // 第一条是永远 400 的坏行；它不该把后面别人的收藏一起冻住。
+                if (action.payload == "bad") {
+                    ActionOutcome.Retry(cause = RuntimeException("HTTP 400"), scope = RetryScope.ACTION)
+                } else {
+                    ActionOutcome.Success
+                }
             }
-        })
+        )
 
         q.enqueueAndWait(request("bad", key = "illust:1"))
         q.enqueueAndWait(request("good", key = "illust:2"))
@@ -231,10 +246,13 @@ class ActionQueueTest {
     fun `不可重试的失败不进冷却 也不挡住后面的动作`() = runTest {
         val store = FakeActionStore()
         val ranAt = mutableListOf<Long>()
-        val q = queue(store, ActionHandler { action ->
-            ranAt += testScheduler.currentTime
-            if (action.payload == "gone") ActionOutcome.Fail("作品已删除") else ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                ranAt += testScheduler.currentTime
+                if (action.payload == "gone") ActionOutcome.Fail("作品已删除") else ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("gone", key = "illust:1"))
         q.enqueueAndWait(request("ok", key = "illust:2"))
@@ -272,10 +290,13 @@ class ActionQueueTest {
         val store = FakeActionStore()
         store.seedRunning(type, "killed-mid-flight")
         val seen = mutableListOf<String>()
-        val q = queue(store, ActionHandler { action ->
-            seen += action.payload
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                seen += action.payload
+                ActionOutcome.Success
+            }
+        )
 
         q.start()
         advanceTimeBy(5_000)
@@ -289,10 +310,12 @@ class ActionQueueTest {
         val seen = mutableListOf<String>()
         val q = ActionQueue(
             store = store,
-            handlers = mapOf(type to ActionHandler { action ->
-                seen += action.payload
-                ActionOutcome.Success
-            }),
+            handlers = mapOf(
+                type to ActionHandler { action ->
+                    seen += action.payload
+                    ActionOutcome.Success
+                }
+            ),
             policy = policy(),
             clock = { testScheduler.currentTime },
             scope = backgroundScope,
@@ -337,10 +360,13 @@ class ActionQueueTest {
     fun `踢一脚只唤醒循环 不会解除暂停`() = runTest {
         val store = FakeActionStore()
         val ranAt = mutableListOf<Long>()
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("a"))
         q.pause()
@@ -365,10 +391,13 @@ class ActionQueueTest {
         val store = FakeActionStore()
         var shouldFail = true
         val ranAt = mutableListOf<Long>()
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            if (shouldFail) ActionOutcome.Fail("nope") else ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                if (shouldFail) ActionOutcome.Fail("nope") else ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("a"))
         q.start()
@@ -415,10 +444,12 @@ class ActionQueueTest {
         val ranAt = mutableListOf<Long>()
         val q = ActionQueue(
             store = store,
-            handlers = mapOf(type to ActionHandler {
-                ranAt += testScheduler.currentTime
-                ActionOutcome.Success
-            }),
+            handlers = mapOf(
+                type to ActionHandler {
+                    ranAt += testScheduler.currentTime
+                    ActionOutcome.Success
+                }
+            ),
             policy = policy(),
             clock = { testScheduler.currentTime },
             scope = backgroundScope,
@@ -448,10 +479,13 @@ class ActionQueueTest {
         store.seedCooldown(50_000L)
         store.seedPending(type, "a", key = "illust:1")
         store.seedPending(type, "b", key = "illust:2")
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                ActionOutcome.Success
+            }
+        )
 
         q.start()
         advanceTimeBy(30_000)
@@ -471,10 +505,13 @@ class ActionQueueTest {
         // 「某条动作执行成功」—— 队列就静默停摆到用户重装为止。
         store.seedCooldown(365L * 24 * 60 * 60 * 1000L)
         store.seedPending(type, "a", key = "illust:1")
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                ActionOutcome.Success
+            }
+        )
 
         q.start()
         advanceTimeBy(100)
@@ -496,10 +533,13 @@ class ActionQueueTest {
         val legit = 20 * 60_000L
         store.seedCooldown(legit)
         store.seedPending(type, "a", key = "illust:1")
-        val q = queue(store, ActionHandler {
-            ranAt += testScheduler.currentTime
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ranAt += testScheduler.currentTime
+                ActionOutcome.Success
+            }
+        )
 
         q.start()
         advanceTimeBy(legit - 1_000)
@@ -513,9 +553,12 @@ class ActionQueueTest {
     fun `失败时若同目标还压着更新的意图 则标记为已被顶替`() = runTest {
         val store = FakeActionStore()
         val events = mutableListOf<ActionEvent.Failed>()
-        val q = queue(store, ActionHandler { action ->
-            if (action.payload == "old") ActionOutcome.Fail("gone") else ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                if (action.payload == "old") ActionOutcome.Fail("gone") else ActionOutcome.Success
+            }
+        )
         backgroundScope.launch {
             q.events.collect { if (it is ActionEvent.Failed) events += it }
         }
@@ -560,9 +603,12 @@ class ActionQueueTest {
     @Test
     fun `离谱的 Retry-After 按上限采信 不会把队列冻到进程结束`() = runTest {
         val store = FakeActionStore()
-        val q = queue(store, ActionHandler {
-            ActionOutcome.Retry(retryAfterMs = 86_400_000L) // 服务端说等一天
-        })
+        val q = queue(
+            store,
+            ActionHandler {
+                ActionOutcome.Retry(retryAfterMs = 86_400_000L) // 服务端说等一天
+            }
+        )
 
         q.enqueueAndWait(request("a"))
         q.start()
@@ -575,10 +621,13 @@ class ActionQueueTest {
     fun `连点的入队顺序等于调用顺序`() = runTest {
         val store = FakeActionStore()
         val seen = mutableListOf<String>()
-        val q = queue(store, ActionHandler { action ->
-            seen += action.payload
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                seen += action.payload
+                ActionOutcome.Success
+            }
+        )
 
         // 走 fire-and-forget 的 enqueue（UI 实际用的那条路），合并之后必须留下最后一次意图。
         q.enqueue(request("bookmark"))
@@ -683,10 +732,12 @@ class ActionQueueTest {
         var calls = 0
         val q = ActionQueue(
             store = flaky,
-            handlers = mapOf(type to ActionHandler {
-                calls++
-                ActionOutcome.Success
-            }),
+            handlers = mapOf(
+                type to ActionHandler {
+                    calls++
+                    ActionOutcome.Success
+                }
+            ),
             policy = policy(minGapMs = 0L, idlePollMs = 1_000L),
             clock = { testScheduler.currentTime },
             scope = backgroundScope,
@@ -721,10 +772,12 @@ class ActionQueueTest {
         var calls = 0
         val q = ActionQueue(
             store = flaky,
-            handlers = mapOf(type to ActionHandler {
-                calls++
-                ActionOutcome.Success
-            }),
+            handlers = mapOf(
+                type to ActionHandler {
+                    calls++
+                    ActionOutcome.Success
+                }
+            ),
             policy = policy(minGapMs = 0L, idlePollMs = 1_000L),
             clock = { testScheduler.currentTime },
             scope = backgroundScope,
@@ -745,11 +798,14 @@ class ActionQueueTest {
     fun `clearPending 撤掉排队的动作 正在执行的那条照常跑完`() = runTest {
         val store = FakeActionStore()
         val ran = mutableListOf<String>()
-        val q = queue(store, ActionHandler { action ->
-            kotlinx.coroutines.delay(5_000)
-            ran += action.payload
-            ActionOutcome.Success
-        })
+        val q = queue(
+            store,
+            ActionHandler { action ->
+                kotlinx.coroutines.delay(5_000)
+                ran += action.payload
+                ActionOutcome.Success
+            }
+        )
 
         q.enqueueAndWait(request("a", key = "illust:1"))
         q.enqueueAndWait(request("b", key = "illust:2"))

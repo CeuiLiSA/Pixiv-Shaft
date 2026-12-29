@@ -1,13 +1,13 @@
 package ceui.pixiv.feeds.cache
 
 import com.google.gson.Gson
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 
 /** 「本地优先」快照默认最多显示多旧的数据：超过就不再闪缓存，退回常规首屏 loading。 */
 val DEFAULT_FEED_CACHE_MAX_AGE: Duration = 7.days
@@ -68,7 +68,9 @@ class FeedFirstPageCache<Resp : Any>(
         val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
         Timber.d(
             "feed cache 读取 key=%s 耗时 %dms %s",
-            key, elapsedMs, if (result != null) "命中" else "未命中",
+            key,
+            elapsedMs,
+            if (result != null) "命中" else "未命中",
         )
         return result
     }

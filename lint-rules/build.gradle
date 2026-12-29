@@ -1,0 +1,22 @@
+apply plugin: 'java-library'
+apply plugin: 'org.jetbrains.kotlin.jvm'
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    compileOnly libs.androidLintApi
+    compileOnly libs.androidLintChecks
+
+    testImplementation libs.androidLintApi
+    testImplementation libs.androidLintChecks
+    testImplementation libs.androidLintTests
+    testImplementation libs.junit4
+}
+
+tasks.named('jar') {
+    manifest {
+        attributes('Lint-Registry-v2': 'ceui.pixiv.lint.ShaftIssueRegistry')
+    }
+}

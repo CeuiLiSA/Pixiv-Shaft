@@ -124,41 +124,42 @@ class RobustWebSocketClientStressTest {
     // ── 1. Single producer, 5 000 messages, strict order ─────────────────────
 
     @Test
-    fun `single producer 5000 messages preserve strict FIFO order`() { runBlocking {
-        val listener = installCounter()
-        val total = 5_000
-        val client = RobustWebSocketClient(
-            baseClient = okHttp,
-            config = WebSocketConfig(
-                url = server.url(),
-                pingIntervalMillis = 0,
-                outgoingBufferSize = total + 100,
-                txQueueHighWaterMarkBytes = 16L * 1024 * 1024,
-            ),
-            monotonicNowMillis = testMonotonicNowMillis,
-        )
-        try {
-            client.connect()
-            waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
+    fun `single producer 5000 messages preserve strict FIFO order`() {
+        runBlocking {
+            val listener = installCounter()
+            val total = 5_000
+            val client = RobustWebSocketClient(
+                baseClient = okHttp,
+                config = WebSocketConfig(
+                    url = server.url(),
+                    pingIntervalMillis = 0,
+                    outgoingBufferSize = total + 100,
+                    txQueueHighWaterMarkBytes = 16L * 1024 * 1024,
+                ),
+                monotonicNowMillis = testMonotonicNowMillis,
+            )
+            try {
+                client.connect()
+                waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
 
-            val elapsed = measureTimeMillis {
-                for (i in 0 until total) {
-                    assertTrue(client.send("seq-$i"))
+                val elapsed = measureTimeMillis {
+                    for (i in 0 until total) {
+                        assertTrue(client.send("seq-$i"))
+                    }
+                    waitFor(timeoutMs = 30_000) { listener.received.size == total }
                 }
-                waitFor(timeoutMs = 30_000) { listener.received.size == total }
-            }
-            println("[stress] 5000 single-producer msgs: ${elapsed}ms")
+                println("[stress] 5000 single-producer msgs: ${elapsed}ms")
 
-            // Strict FIFO: every message must be at exactly its expected index.
-            synchronized(listener.received) {
-                for (i in 0 until total) {
-                    assertEquals("position $i", "seq-$i", listener.received[i])
+                // Strict FIFO: every message must be at exactly its expected index.
+                synchronized(listener.received) {
+                    for (i in 0 until total) {
+                        assertEquals("position $i", "seq-$i", listener.received[i])
+                    }
                 }
+            } finally {
+                client.close()
             }
-        } finally {
-            client.close()
         }
-    }
     }
 
     // ── 2. Concurrent producers, per-producer FIFO ───────────────────────────
@@ -233,88 +234,89 @@ class RobustWebSocketClientStressTest {
     // ── 3. Burst exceeding buffer (DropOldest) — exactly newest survive ──────
 
     @Test
-    fun `DropOldest under burst preserves only the newest bufferSize messages`() { runBlocking {
-        val bufferSize = 100
-        val burst = 1_000
+    fun `DropOldest under burst preserves only the newest bufferSize messages`() {
+        runBlocking {
+            val bufferSize = 100
+            val burst = 1_000
 
-        // The burst eviction is a Channel.trySend semantic — entirely
-        // synchronous, no wire I/O involved. The previous version pushed
-        // 101 messages through real OkHttp + MockWebServer just to read
-        // them back, and the wall-clock waitFor cliff is what was flaking
-        // on slow CI runners. With a [FakeWebSocketFactory] the surviving
-        // messages are observable as soon as the consumer drains the
-        // channel — milliseconds, not seconds.
-        val fakeFactory = FakeWebSocketFactory()
-        val client = RobustWebSocketClient(
-            baseClient = okHttp,
-            config = WebSocketConfig(
-                url = server.url(),
-                pingIntervalMillis = 0,
-                outgoingBufferSize = bufferSize,
-                backpressureStrategy = BackpressureStrategy.DropOldest,
-            ),
-            monotonicNowMillis = testMonotonicNowMillis,
-            webSocketFactory = fakeFactory.asFactory(),
-        )
-        try {
-            // Don't connect — pile up the burst, then connect to drain.
-            // Note on pre-fetch: the consumer coroutine is launched on
-            // Dispatchers.IO at construction, and it takes a message out of the
-            // channel *before* parking in deliver() to wait for Connected. Which
-            // message it takes depends on when the IO thread first schedules it:
-            //   - parked before the burst starts → holds seq-0;
-            //   - scheduled mid-burst           → holds whatever was head at that
-            //     instant (e.g. seq-706), and the rest of the burst keeps
-            //     refilling the buffer behind it;
-            //   - not scheduled until after it  → holds seq-900, leaving the
-            //     other 99 in the buffer.
-            // All three are correct DropOldest behaviour: the held message was
-            // already dequeued, so eviction cannot reach it. Only the count and
-            // the "newest bufferSize are intact" part are deterministic —
-            // asserting seq-0 specifically made this a bet on dispatcher scheduling.
-            for (i in 0 until burst) {
-                assertTrue(client.send("seq-$i"))
-            }
-            client.connect()
-            waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
-            val fake = fakeFactory.sockets.single()
-            waitFor(timeoutMs = 5_000) { fake.sentText.size >= bufferSize }
-            // Settle window so the optional pre-fetched message (which is
-            // always delivered first, before the buffer) and any in-flight
-            // extra send has a chance to surface before we assert the count.
-            delay(100)
+            // The burst eviction is a Channel.trySend semantic — entirely
+            // synchronous, no wire I/O involved. The previous version pushed
+            // 101 messages through real OkHttp + MockWebServer just to read
+            // them back, and the wall-clock waitFor cliff is what was flaking
+            // on slow CI runners. With a [FakeWebSocketFactory] the surviving
+            // messages are observable as soon as the consumer drains the
+            // channel — milliseconds, not seconds.
+            val fakeFactory = FakeWebSocketFactory()
+            val client = RobustWebSocketClient(
+                baseClient = okHttp,
+                config = WebSocketConfig(
+                    url = server.url(),
+                    pingIntervalMillis = 0,
+                    outgoingBufferSize = bufferSize,
+                    backpressureStrategy = BackpressureStrategy.DropOldest,
+                ),
+                monotonicNowMillis = testMonotonicNowMillis,
+                webSocketFactory = fakeFactory.asFactory(),
+            )
+            try {
+                // Don't connect — pile up the burst, then connect to drain.
+                // Note on pre-fetch: the consumer coroutine is launched on
+                // Dispatchers.IO at construction, and it takes a message out of the
+                // channel *before* parking in deliver() to wait for Connected. Which
+                // message it takes depends on when the IO thread first schedules it:
+                //   - parked before the burst starts → holds seq-0;
+                //   - scheduled mid-burst           → holds whatever was head at that
+                //     instant (e.g. seq-706), and the rest of the burst keeps
+                //     refilling the buffer behind it;
+                //   - not scheduled until after it  → holds seq-900, leaving the
+                //     other 99 in the buffer.
+                // All three are correct DropOldest behaviour: the held message was
+                // already dequeued, so eviction cannot reach it. Only the count and
+                // the "newest bufferSize are intact" part are deterministic —
+                // asserting seq-0 specifically made this a bet on dispatcher scheduling.
+                for (i in 0 until burst) {
+                    assertTrue(client.send("seq-$i"))
+                }
+                client.connect()
+                waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
+                val fake = fakeFactory.sockets.single()
+                waitFor(timeoutMs = 5_000) { fake.sentText.size >= bufferSize }
+                // Settle window so the optional pre-fetched message (which is
+                // always delivered first, before the buffer) and any in-flight
+                // extra send has a chance to surface before we assert the count.
+                delay(100)
 
-            synchronized(fake.sentText) {
-                val received = fake.sentText.toList()
-                val n = received.size
-                assertTrue(
-                    "expected bufferSize or bufferSize+1 surviving messages, got $n",
-                    n == bufferSize || n == bufferSize + 1,
-                )
-                val prefetched = n - bufferSize
-                if (prefetched == 1) {
-                    // The message the consumer rendezvoused with can be *any* seq that
-                    // was head-of-queue when it first parked in deliver() — not necessarily
-                    // seq-0. What must hold is that it is an *old* message the DropOldest
-                    // buffer would otherwise have evicted; a newest-range message here
-                    // would mean duplication or reordering, not an extra in-flight send.
-                    val firstSeq = received.first().removePrefix("seq-").toInt()
+                synchronized(fake.sentText) {
+                    val received = fake.sentText.toList()
+                    val n = received.size
                     assertTrue(
-                        "pre-fetched message must predate the newest $bufferSize, got seq-$firstSeq",
-                        firstSeq < burst - bufferSize,
+                        "expected bufferSize or bufferSize+1 surviving messages, got $n",
+                        n == bufferSize || n == bufferSize + 1,
                     )
+                    val prefetched = n - bufferSize
+                    if (prefetched == 1) {
+                        // The message the consumer rendezvoused with can be *any* seq that
+                        // was head-of-queue when it first parked in deliver() — not necessarily
+                        // seq-0. What must hold is that it is an *old* message the DropOldest
+                        // buffer would otherwise have evicted; a newest-range message here
+                        // would mean duplication or reordering, not an extra in-flight send.
+                        val firstSeq = received.first().removePrefix("seq-").toInt()
+                        assertTrue(
+                            "pre-fetched message must predate the newest $bufferSize, got seq-$firstSeq",
+                            firstSeq < burst - bufferSize,
+                        )
+                    }
+                    // The remaining bufferSize messages must be the newest ones, in order.
+                    for (i in prefetched until n) {
+                        val expectedSeq = burst - bufferSize + (i - prefetched)
+                        assertEquals("position $i", "seq-$expectedSeq", received[i])
+                    }
                 }
-                // The remaining bufferSize messages must be the newest ones, in order.
-                for (i in prefetched until n) {
-                    val expectedSeq = burst - bufferSize + (i - prefetched)
-                    assertEquals("position $i", "seq-$expectedSeq", received[i])
-                }
+            } finally {
+                client.close()
+                fakeFactory.close()
             }
-        } finally {
-            client.close()
-            fakeFactory.close()
         }
-    }
     }
 
     // ── 4. Reconnect storm — survive 5 server-side terminations ──────────────
@@ -407,47 +409,48 @@ class RobustWebSocketClientStressTest {
     // ── 5. Backpressure: Suspend strategy applies real coroutine backpressure ─
 
     @Test
-    fun `Suspend strategy backpressures producer to consumer rate`() { runBlocking {
-        val listener = installCounter()
-        val bufferSize = 16
-        val total = 200
+    fun `Suspend strategy backpressures producer to consumer rate`() {
+        runBlocking {
+            val listener = installCounter()
+            val bufferSize = 16
+            val total = 200
 
-        val client = RobustWebSocketClient(
-            baseClient = okHttp,
-            config = WebSocketConfig(
-                url = server.url(),
-                pingIntervalMillis = 0,
-                outgoingBufferSize = bufferSize,
-                backpressureStrategy = BackpressureStrategy.Suspend,
-            ),
-            monotonicNowMillis = testMonotonicNowMillis,
-        )
-        try {
-            client.connect()
-            waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
+            val client = RobustWebSocketClient(
+                baseClient = okHttp,
+                config = WebSocketConfig(
+                    url = server.url(),
+                    pingIntervalMillis = 0,
+                    outgoingBufferSize = bufferSize,
+                    backpressureStrategy = BackpressureStrategy.Suspend,
+                ),
+                monotonicNowMillis = testMonotonicNowMillis,
+            )
+            try {
+                client.connect()
+                waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
 
-            // Producer using sendSuspending — must be backpressured by
-            // the channel because we're producing faster than the wire.
-            val producer = launch(Dispatchers.IO) {
-                for (i in 0 until total) {
-                    client.sendSuspending("seq-$i")
+                // Producer using sendSuspending — must be backpressured by
+                // the channel because we're producing faster than the wire.
+                val producer = launch(Dispatchers.IO) {
+                    for (i in 0 until total) {
+                        client.sendSuspending("seq-$i")
+                    }
                 }
-            }
-            producer.join()
-            waitFor(timeoutMs = 15_000) { listener.received.size == total }
+                producer.join()
+                waitFor(timeoutMs = 15_000) { listener.received.size == total }
 
-            // Zero loss — Suspend strategy guarantees this.
-            assertEquals(total, listener.received.size)
-            // Strict order
-            synchronized(listener.received) {
-                for (i in 0 until total) {
-                    assertEquals("seq-$i", listener.received[i])
+                // Zero loss — Suspend strategy guarantees this.
+                assertEquals(total, listener.received.size)
+                // Strict order
+                synchronized(listener.received) {
+                    for (i in 0 until total) {
+                        assertEquals("seq-$i", listener.received[i])
+                    }
                 }
+            } finally {
+                client.close()
             }
-        } finally {
-            client.close()
         }
-    }
     }
 
     // ── 6. Concurrent close while sending — must not crash ───────────────────
@@ -487,46 +490,47 @@ class RobustWebSocketClientStressTest {
     // ── 7. Wire-level high-water mark: small HWM + large payloads ─────────
 
     @Test
-    fun `txQueueHighWaterMark does not drop or reorder messages under load`() { runBlocking {
-        val listener = installCounter()
-        val total = 200
-        // 1 KB high-water mark with ~1 KB payloads means the OkHttp queue
-        // will frequently exceed the threshold, exercising the pause-poll
-        // loop inside deliver(). On localhost the drain is fast, but even
-        // momentary queuing is enough to cover the code path.
-        val payload = "x".repeat(1_024) // 1 KB per message
+    fun `txQueueHighWaterMark does not drop or reorder messages under load`() {
+        runBlocking {
+            val listener = installCounter()
+            val total = 200
+            // 1 KB high-water mark with ~1 KB payloads means the OkHttp queue
+            // will frequently exceed the threshold, exercising the pause-poll
+            // loop inside deliver(). On localhost the drain is fast, but even
+            // momentary queuing is enough to cover the code path.
+            val payload = "x".repeat(1_024) // 1 KB per message
 
-        val client = RobustWebSocketClient(
-            baseClient = okHttp,
-            config = WebSocketConfig(
-                url = server.url(),
-                pingIntervalMillis = 0,
-                outgoingBufferSize = total + 50,
-                txQueueHighWaterMarkBytes = 1_024, // minimum allowed
-                txBackpressurePollIntervalMillis = 5,
-            ),
-            monotonicNowMillis = testMonotonicNowMillis,
-        )
-        try {
-            client.connect()
-            waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
+            val client = RobustWebSocketClient(
+                baseClient = okHttp,
+                config = WebSocketConfig(
+                    url = server.url(),
+                    pingIntervalMillis = 0,
+                    outgoingBufferSize = total + 50,
+                    txQueueHighWaterMarkBytes = 1_024, // minimum allowed
+                    txBackpressurePollIntervalMillis = 5,
+                ),
+                monotonicNowMillis = testMonotonicNowMillis,
+            )
+            try {
+                client.connect()
+                waitFor(timeoutMs = 5_000) { client.state.value is WebSocketState.Connected }
 
-            for (i in 0 until total) {
-                assertTrue(client.send("$i|$payload"))
-            }
-            waitFor(timeoutMs = 30_000) { listener.received.size == total }
-
-            // All messages must arrive in strict order — the backpressure
-            // pause must not reorder or lose any.
-            synchronized(listener.received) {
                 for (i in 0 until total) {
-                    val seq = listener.received[i].substringBefore("|").toInt()
-                    assertEquals("position $i", i, seq)
+                    assertTrue(client.send("$i|$payload"))
                 }
+                waitFor(timeoutMs = 30_000) { listener.received.size == total }
+
+                // All messages must arrive in strict order — the backpressure
+                // pause must not reorder or lose any.
+                synchronized(listener.received) {
+                    for (i in 0 until total) {
+                        val seq = listener.received[i].substringBefore("|").toInt()
+                        assertEquals("position $i", i, seq)
+                    }
+                }
+            } finally {
+                client.close()
             }
-        } finally {
-            client.close()
         }
-    }
     }
 }

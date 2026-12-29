@@ -20,7 +20,9 @@ public class CommunicationScope @JvmOverloads public constructor(
     private var closed = false
     private val diagnostics = TopicDiagnostics(observer)
 
-    init { require(maxTopics > 0) { "maxTopics must be positive" } }
+    init {
+        require(maxTopics > 0) { "maxTopics must be positive" }
+    }
 
     public fun <E : Any> eventTopic(config: EventTopicConfig): EventTopic<E> = synchronized(lock) {
         checkCanCreate()

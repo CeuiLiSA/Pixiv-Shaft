@@ -20,15 +20,15 @@ class FeedNovelSkeletonView @JvmOverloads constructor(
 ) : FeedSkeletonView(context, attrs) {
 
     // ── recy_novel 的真实尺寸 ────────────────────────────────────
-    private val padH = 16f * density        // 条目左右 padding
-    private val padV = 12f * density        // 条目上下 padding
+    private val padH = 16f * density // 条目左右 padding
+    private val padV = 12f * density // 条目上下 padding
     private val coverW = 80f * density
     private val coverH = 119f * density
     private val coverCorner = 12f * density
-    private val colGap = 12f * density      // 封面 → 右列
+    private val colGap = 12f * density // 封面 → 右列
     private val likeSize = 36f * density
     private val avatarSize = 22f * density
-    private val tagTopGap = 10f * density   // 上半 → 标签流
+    private val tagTopGap = 10f * density // 上半 → 标签流
 
     private val lineCorner = 4f * density
     private val chipH = 24f * density
@@ -75,15 +75,21 @@ class FeedNovelSkeletonView @JvmOverloads constructor(
             val authorLeft = contentLeft + avatarSize + 7f * density
             out.add(
                 block(
-                    authorLeft, authorTop + 5f * density,
-                    contentW * 0.34f, 12f * density, lineCorner,
+                    authorLeft,
+                    authorTop + 5f * density,
+                    contentW * 0.34f,
+                    12f * density,
+                    lineCorner,
                 ),
             )
             val dateW = contentW * 0.24f
             out.add(
                 block(
-                    contentRight - dateW, authorTop + 5f * density,
-                    dateW, 12f * density, lineCorner,
+                    contentRight - dateW,
+                    authorTop + 5f * density,
+                    dateW,
+                    12f * density,
+                    lineCorner,
                 ),
             )
 

@@ -1,5 +1,7 @@
 package ceui.pixiv.progress
 
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.min
 import okhttp3.MediaType
 import okhttp3.ResponseBody
 import okio.Buffer
@@ -7,8 +9,6 @@ import okio.BufferedSource
 import okio.Source
 import okio.Timeout
 import okio.buffer
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.min
 
 /** 手动拨的时钟。默认停在 0，测试自己 [advance]。 */
 internal class FakeClock(initialMs: Long = 0L) : Clock {

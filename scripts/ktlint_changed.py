@@ -33,6 +33,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,44 @@ LIBS_VERSIONS_TOML = ROOT / "gradle" / "libs.versions.toml"
 KTLINT_VERSION_RE = re.compile(r'^\s*ktlint\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 KTLINT_BATCH_SIZE = 200
 KTLINT_SOCKET_TIMEOUT = 30
+# Non-app modules are kept at 0 ktlint violations (zero baseline) and checked whole-file.
+STRICT_MODULES = frozenset(
+    {
+        "actionqueue",
+        "applock",
+        "banner",
+        "baselineprofile",
+        "communication",
+        "feeds",
+        "lint-rules",
+        "models",
+        "panel",
+        "progressmanager",
+        "safe",
+        "sync",
+        "websocket",
+        "witstudio",
+    }
+)
+
+
+def is_strict_module_path(rel_path: str) -> bool:
+    normalized = rel_path.replace("\\", "/").lstrip("./")
+    first = normalized.split("/", 1)[0]
+    return first in STRICT_MODULES
+
+
+def validate_baseline_no_strict_modules(baseline_path: Path) -> list[str]:
+    """Return any strict-module file paths illegally present in a ktlint baseline XML."""
+    if not baseline_path.is_file():
+        return []
+    tree = ET.parse(baseline_path)
+    offending: list[str] = []
+    for file_el in tree.getroot().findall("file"):
+        name = file_el.attrib.get("name", "").replace("\\", "/").lstrip("./")
+        if name and is_strict_module_path(name) and file_el.findall("error"):
+            offending.append(name)
+    return sorted(set(offending))
 
 
 def is_checked_kotlin_path(rel_path: str) -> bool:
@@ -191,6 +230,9 @@ def collect_targets(
                     raise RuntimeError(f"git diff -U0 failed: {diff.stderr}")
                 lines_by_file = parse_changed_lines(diff.stdout)
                 for path in existing_mod:
+                    if is_strict_module_path(path):
+                        targets[path] = None
+                        continue
                     lines = lines_by_file.get(path, set())
                     if lines:
                         targets[path] = lines
@@ -233,6 +275,9 @@ def collect_targets(
             raise RuntimeError(f"git diff -U0 failed: {diff.stderr}")
         lines_by_file = parse_changed_lines(diff.stdout)
         for path in existing_mod:
+            if is_strict_module_path(path):
+                targets[path] = None
+                continue
             lines = lines_by_file.get(path, set())
             if lines:
                 targets[path] = lines
@@ -457,7 +502,23 @@ def main(argv: list[str] | None = None) -> int:
         default=ROOT / "gradlew",
         help="Path to the gradlew executable.",
     )
+    parser.add_argument(
+        "--verify-baseline",
+        type=Path,
+        default=None,
+        help="Optional ktlint baseline XML to verify contains zero strict-module entries.",
+    )
     args = parser.parse_args(argv)
+
+    if args.verify_baseline is not None:
+        bad_baseline_files = validate_baseline_no_strict_modules(args.verify_baseline)
+        if bad_baseline_files:
+            print(
+                "ktlint baseline must not contain strict non-app modules:\n  "
+                + "\n  ".join(bad_baseline_files),
+                file=sys.stderr,
+            )
+            return 1
 
     targets = collect_targets(
         base=args.base,

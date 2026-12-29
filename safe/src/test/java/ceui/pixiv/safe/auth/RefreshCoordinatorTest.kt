@@ -1,13 +1,13 @@
 package ceui.pixiv.safe.auth
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
 
 class RefreshCoordinatorTest {
 
@@ -46,7 +46,10 @@ class RefreshCoordinatorTest {
         val calls = AtomicInteger()
         val coordinator = RefreshCoordinator(
             currentAccessToken = { "new" },
-            performRefresh = { calls.incrementAndGet(); "newer" },
+            performRefresh = {
+                calls.incrementAndGet()
+                "newer"
+            },
         )
         assertEquals("new", coordinator.refresh("old"))
         assertEquals(0, calls.get())
@@ -79,7 +82,11 @@ class RefreshCoordinatorTest {
         val ready = CountDownLatch(threads)
         val coordinator = RefreshCoordinator(
             currentAccessToken = { "old" },
-            performRefresh = { calls.incrementAndGet(); Thread.sleep(50); null },
+            performRefresh = {
+                calls.incrementAndGet()
+                Thread.sleep(50)
+                null
+            },
         )
         val pool = Executors.newFixedThreadPool(threads)
         val results = (1..threads).map {

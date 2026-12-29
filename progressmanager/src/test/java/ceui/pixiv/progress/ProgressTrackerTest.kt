@@ -1,5 +1,12 @@
 package ceui.pixiv.progress
 
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,13 +23,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 拦截器语义的集成测试：真 OkHttp + MockWebServer。
@@ -495,7 +495,10 @@ class ProgressTrackerTest {
                 tracker.track("http://unrelated.invalid/$i") { }.close()
                 i++
             }
-        }.apply { isDaemon = true; start() }
+        }.apply {
+            isDaemon = true
+            start()
+        }
 
         repeat(workers) { worker ->
             pool.execute {

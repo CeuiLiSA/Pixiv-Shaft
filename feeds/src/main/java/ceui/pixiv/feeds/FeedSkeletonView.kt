@@ -74,7 +74,10 @@ abstract class FeedSkeletonView @JvmOverloads constructor(
         buildBlocks(w, h, blocks)
         bandWidth = w * 0.5f
         shimmer = LinearGradient(
-            0f, 0f, bandWidth, 0f,
+            0f,
+            0f,
+            bandWidth,
+            0f,
             intArrayOf(blockColor, highlightColor, blockColor),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
@@ -87,7 +90,9 @@ abstract class FeedSkeletonView @JvmOverloads constructor(
 
     private fun motionEnabled(): Boolean =
         Settings.Global.getFloat(
-            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
         ) != 0f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

@@ -80,13 +80,33 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     public var onSelectionChanged: ((Set<String>) -> Unit)? = null
 
     public var showRemoveIcon: Boolean = false
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var compact: Boolean = false
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var showTranslation: Boolean = true
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var showHashPrefix: Boolean = true
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
 
     /**
      * 原文是否跟随「标签原文亮暗度」增强（[V3Palette.tagLegibilityBoost]）。默认跟随。
@@ -97,10 +117,20 @@ public open class WitTagFlowView @JvmOverloads public constructor(
      * 2.73 掉到 1.44。关掉后该处所有颜色回到增强之前的值，**逐位相同**。
      */
     public var followTagLegibilityBoost: Boolean = true
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
 
     public var maxTags: Int = -1
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var onOverflowClick: (() -> Unit)? = null
         set(value) {
             val changedRole = (field == null) != (value == null)
@@ -114,9 +144,19 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             if (changedRole) invalidateItems()
         }
     public var overflowActionText: String? = null
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var overflowActionIcon: Int? = null
-        set(value) { if (field != value) { field = value; invalidateItems() } }
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateItems()
+            }
+        }
     public var maxSelectCount: Int = 0
         set(value) {
             require(value >= -1) { "maxSelectCount must be -1, 0 or positive" }
@@ -130,14 +170,23 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     public val editor: EditText? get() = if (showRemoveIcon) ensureEditor() else null
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).roundToInt()
     private val closeIconSize: Int get() = if (showRemoveIcon) 14.dp else 0
+
     /** 普通标签的透明上下沿：可见胶囊按内容测量（约 32dp），整颗仍保留 48dp 热区。 */
     private val touchEdge: Int get() = if (compact || showRemoveIcon) 0 else 8.dp
 
-    init { alignItems = AlignItems.FLEX_START }
+    init {
+        alignItems = AlignItems.FLEX_START
+    }
 
-    public fun setOnItemClickListener(listener: OnItemClickListener?) { clickListener = listener }
-    public fun setOnItemLongClickListener(listener: OnItemLongClickListener?) { longClickListener = listener }
-    public fun setOnItemRemoveListener(listener: OnItemClickListener?) { removeListener = listener }
+    public fun setOnItemClickListener(listener: OnItemClickListener?) {
+        clickListener = listener
+    }
+    public fun setOnItemLongClickListener(listener: OnItemLongClickListener?) {
+        longClickListener = listener
+    }
+    public fun setOnItemRemoveListener(listener: OnItemClickListener?) {
+        removeListener = listener
+    }
     public fun setItemViewFactory(factory: ItemViewFactory?) {
         itemViewFactory = factory
         // Factory 通常闭包到即将提交的数据；不能拿上一批条目调用它。
@@ -156,8 +205,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
         if (items.isNotEmpty()) pendingSelection = null
         replaceSelection(requested)
         renderItems()
-        if (grew) (parent as? HorizontalScrollView)?.let { hsv ->
-            hsv.post { hsv.fullScroll(if (layoutDirection == LAYOUT_DIRECTION_RTL) FOCUS_LEFT else FOCUS_RIGHT) }
+        if (grew) {
+            (parent as? HorizontalScrollView)?.let { hsv ->
+                hsv.post { hsv.fullScroll(if (layoutDirection == LAYOUT_DIRECTION_RTL) FOCUS_LEFT else FOCUS_RIGHT) }
+            }
         }
     }
 
@@ -167,7 +218,9 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     }
 
     /** 同一个 Context 原地换主题时由宿主调用；重新挂载和配置变化也会自动刷新。 */
-    public fun refreshTheme() { invalidateItems() }
+    public fun refreshTheme() {
+        invalidateItems()
+    }
 
     protected open fun translationColor(palette: V3Palette): Int = palette.textTagAux
     protected open fun onDefaultTagClick(item: WitTagItem): Unit = Unit
@@ -201,7 +254,12 @@ public open class WitTagFlowView @JvmOverloads public constructor(
         val palette = paletteForRender()
         val translation = translationColor(palette)
         val next = RenderSignature(
-            items, palette.primary, palette.isDark, translation, flexWrap, palette.tagLegibilityBoost,
+            items,
+            palette.primary,
+            palette.isDark,
+            translation,
+            flexWrap,
+            palette.tagLegibilityBoost,
         )
         if (signature == next) return
         signature = next
@@ -272,10 +330,19 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     private fun createItem(item: WitTagItem, position: Int, palette: V3Palette, translationColor: Int): View {
         val suffix = if (showTranslation && !item.translation.isNullOrBlank()) "  ${item.translation}" else ""
         val text = (if (showHashPrefix) "# " else "") + item.name + suffix
-        val label = newText(SpannableString(text).apply {
-            if (suffix.isNotEmpty()) setSpan(ForegroundColorSpan(translationColor),
-                length - suffix.length, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }, palette)
+        val label = newText(
+            SpannableString(text).apply {
+                if (suffix.isNotEmpty()) {
+                    setSpan(
+                        ForegroundColorSpan(translationColor),
+                        length - suffix.length,
+                        length,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+            },
+            palette
+        )
         if (item.leadingIcon != 0) setLeadingIcon(label, item.leadingIcon, palette)
         if (item.removeDescription != null) {
             // 历史记录删除是独立按钮；正文搜索和长按菜单不抢它的事件。
@@ -285,17 +352,20 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             return LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                addView(ImageButton(context).apply {
-                    contentDescription = item.removeDescription
-                    setImageResource(R.drawable.wit_ic_tag_close)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    // 删除键是"非原文"：用未增强的 textTagAux，拉高辨识度时它不动。
-                    imageTintList = ColorStateList.valueOf(palette.textTagAux)
-                    background = RippleDrawable(ColorStateList.valueOf(palette.alpha20), null, null)
-                        .apply { radius = 16.dp }
-                    setPaddingRelative(4.dp, 0, 10.dp, 0)
-                    setOnClickListener { removeListener?.onItemClick(item, position) }
-                }, LinearLayout.LayoutParams(32.dp, LayoutParams.MATCH_PARENT))
+                addView(
+                    ImageButton(context).apply {
+                        contentDescription = item.removeDescription
+                        setImageResource(R.drawable.wit_ic_tag_close)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        // 删除键是"非原文"：用未增强的 textTagAux，拉高辨识度时它不动。
+                        imageTintList = ColorStateList.valueOf(palette.textTagAux)
+                        background = RippleDrawable(ColorStateList.valueOf(palette.alpha20), null, null)
+                            .apply { radius = 16.dp }
+                        setPaddingRelative(4.dp, 0, 10.dp, 0)
+                        setOnClickListener { removeListener?.onItemClick(item, position) }
+                    },
+                    LinearLayout.LayoutParams(32.dp, LayoutParams.MATCH_PARENT)
+                )
             }
         }
         if (showRemoveIcon) {
@@ -304,15 +374,21 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             close?.setTint(palette.textTagAux)
             label.setCompoundDrawablesRelative(null, null, close, null)
             label.compoundDrawablePadding = 4.dp
-            label.setPaddingRelative(label.paddingStart, label.paddingTop,
-                label.paddingEnd - 4.dp, label.paddingBottom)
+            label.setPaddingRelative(
+                label.paddingStart,
+                label.paddingTop,
+                label.paddingEnd - 4.dp,
+                label.paddingBottom
+            )
             var touchX = -1f
             label.setOnClickListener {
                 val x = touchX
                 touchX = -1f
                 if (onTagBodyClick != null && x >= 0 && !isInRemoveZone(label, x)) {
                     onTagBodyClick?.invoke(item.name)
-                } else click(item, position)
+                } else {
+                    click(item, position)
+                }
             }
             label.setOnLongClickListener {
                 WitHaptics.prepareLongClick(it)
@@ -340,8 +416,12 @@ public open class WitTagFlowView @JvmOverloads public constructor(
             touchEdge > 0 -> 6.dp + touchEdge
             else -> 7.dp
         }
-        setPaddingRelative(if (compact) 10.dp else 14.dp, vertical,
-            if (compact) 10.dp else 14.dp, vertical)
+        setPaddingRelative(
+            if (compact) 10.dp else 14.dp,
+            vertical,
+            if (compact) 10.dp else 14.dp,
+            vertical
+        )
     }
 
     private fun chipBackground(palette: V3Palette, edge: Int): Drawable {
@@ -393,7 +473,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     private fun longClick(item: WitTagItem, position: Int): Boolean {
         val handled = when {
             longClickListener != null -> longClickListener?.onItemLongClick(item, position) == true
-            onTagLongClick != null -> { onTagLongClick?.invoke(item.name); true }
+            onTagLongClick != null -> {
+                onTagLongClick?.invoke(item.name)
+                true
+            }
             else -> onDefaultTagLongClick(item)
         }
         // 未消费的长按交还平台；只在一次手势确实被消费时切换，避免随后 click 二次切换。
@@ -406,7 +489,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
         val next = selection.toMutableSet()
         when {
             !next.add(key) -> next.remove(key)
-            maxSelectCount == 1 -> { next.clear(); next.add(key) }
+            maxSelectCount == 1 -> {
+                next.clear()
+                next.add(key)
+            }
             maxSelectCount > 0 && next.size > maxSelectCount -> return
         }
         replaceSelection(next)
@@ -469,8 +555,11 @@ public open class WitTagFlowView @JvmOverloads public constructor(
 
     private fun isInRemoveZone(chip: TextView, x: Float): Boolean {
         val zone = closeIconSize + chip.compoundDrawablePadding
-        return if (chip.layoutDirection == LAYOUT_DIRECTION_RTL) x <= chip.paddingEnd + zone
-            else x >= chip.width - chip.paddingEnd - zone
+        return if (chip.layoutDirection == LAYOUT_DIRECTION_RTL) {
+            x <= chip.paddingEnd + zone
+        } else {
+            x >= chip.width - chip.paddingEnd - zone
+        }
     }
 
     override fun onSaveInstanceState(): Parcelable = Bundle().apply {
@@ -479,7 +568,10 @@ public open class WitTagFlowView @JvmOverloads public constructor(
     }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
-        if (state !is Bundle) { super.onRestoreInstanceState(state); return }
+        if (state !is Bundle) {
+            super.onRestoreInstanceState(state)
+            return
+        }
         super.onRestoreInstanceState(state.getParcelable("super"))
         setSelectedKeys(state.getStringArrayList("selected").orEmpty().toSet())
     }
@@ -490,7 +582,11 @@ public open class WitTagFlowView @JvmOverloads public constructor(
      * 用户拉滑条时已挂载的标签流不会重绘，原文颜色也就跟着不更新。
      */
     private data class RenderSignature(
-        val items: List<WitTagItem>, val primary: Int, val dark: Boolean,
-        val translation: Int, val wrap: Int, val boost: Float,
+        val items: List<WitTagItem>,
+        val primary: Int,
+        val dark: Boolean,
+        val translation: Int,
+        val wrap: Int,
+        val boost: Float,
     )
 }

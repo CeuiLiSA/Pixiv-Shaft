@@ -10,7 +10,6 @@ object ObjectSpec {
     const val POST = 1
     const val ARTICLE = 3
 
-
     const val Illust = 5
     const val KUser = 6
 

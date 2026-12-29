@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.WeakHashMap
 
 /**
  * 列表状态机。数据全部住在这里，Fragment 不持有任何数据（进程内配置变更零重载）。
@@ -170,7 +170,7 @@ class FeedViewModel<Cursor : Any>(
                         appendPaused = false,
                         hasLoadedOnce = true,
                         // 停在快照上时也**照样**置 true：这一代确实来自磁盘，副作用消费方
-                        //（IllustFeedPoolSync 喂 ObjectPool / 关注态）靠它门控，抹掉就会让陈旧
+                        // （IllustFeedPoolSync 喂 ObjectPool / 关注态）靠它门控，抹掉就会让陈旧
                         // bean 把更新的收藏 / 关注态盖回去。
                         itemsFromCache = true,
                         cacheBypass = cached.cacheBypass,
@@ -182,7 +182,8 @@ class FeedViewModel<Cursor : Any>(
                 val displayMs = (System.nanoTime() - refreshStartNanos) / 1_000_000
                 Timber.d(
                     "feeds: 本地优先数据已展示，距 refresh() 发起 %dms（%d 条）",
-                    displayMs, cached.items.size,
+                    displayMs,
+                    cached.items.size,
                 )
                 if (stayOnCache) {
                     Timber.d("feeds: 启动自动刷新已关闭，停在磁盘快照上，等用户下拉刷新")
@@ -477,7 +478,7 @@ class FeedViewModel<Cursor : Any>(
                 state.copy(
                     items = next,
                     structureVersion =
-                        if (structural) state.structureVersion + 1 else state.structureVersion,
+                    if (structural) state.structureVersion + 1 else state.structureVersion,
                 )
             }
         }
@@ -589,11 +590,11 @@ internal fun <Cursor : Any> Fragment.feedViewModelsImpl(
 ): Lazy<FeedViewModel<Cursor>> = lazy(LazyThreadSafetyMode.NONE) {
     val storeKey = key ?: FeedViewModel::class.java.name
     // 同一个 Fragment 实例内第二个同 key 委托是接线错误：两个列表会静默共享一个 VM
-    //（谁先初始化就用谁的数据源，另一个列表显示错误数据）。不论游标类型是否相同都立刻抛错。
+    // （谁先初始化就用谁的数据源，另一个列表显示错误数据）。不论游标类型是否相同都立刻抛错。
     val claimed = claimedFeedVmKeys.getOrPut(this) { mutableSetOf() }
     check(claimed.add(storeKey)) {
         "feedViewModels key 撞车：key=${key ?: "<默认>"} 已被本 Fragment 的另一个列表占用，" +
-                "同一 Fragment 的第二个列表 VM 请显式传 key"
+            "同一 Fragment 的第二个列表 VM 请显式传 key"
     }
     val factory = viewModelFactory {
         initializer { FeedViewModel(sourceProvider(), autoLoad, cursorClass) }
@@ -602,7 +603,7 @@ internal fun <Cursor : Any> Fragment.feedViewModelsImpl(
     // 跨实例复用（旋转重建拿回旧 VM）时校验游标类型没有漂移
     check(viewModel.cursorClass == null || viewModel.cursorClass == cursorClass) {
         "feedViewModels key=${key ?: "<默认>"} 复用到 Cursor=${viewModel.cursorClass?.name} 的旧 VM，" +
-                "与本次声明的 ${cursorClass.name} 不符"
+            "与本次声明的 ${cursorClass.name} 不符"
     }
     @Suppress("UNCHECKED_CAST")
     viewModel as FeedViewModel<Cursor>

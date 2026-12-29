@@ -53,7 +53,7 @@ class WitLiquidGlassQualityTest {
     @Test
     fun borderlessAnchorSurfaceFillTransitionsFromToolbarToCardFill() {
         val toolbarColor = 0xFF1E88E5.toInt() // Blue (toolbar/primary)
-        val cardColor = 0xFFFFFFFF.toInt()    // White (cardFill)
+        val cardColor = 0xFFFFFFFF.toInt() // White (cardFill)
 
         // Frame 0 & pull start: exactly toolbar color to seamlessly merge into the bar
         val fill0 = WitLiquidGlassMenu.computeSurfaceFill(0f, toolbarColor, cardColor, isBorderless = true)
@@ -151,7 +151,7 @@ class WitLiquidGlassQualityTest {
     fun borderlessAnchorSurfaceFillTwoStageTransitionsWithSlowCloseTail() {
         val toolbarColor = 0xFF1E88E5.toInt() // Blue (toolbar)
         val derivedColor = 0xFF64B5F6.toInt() // Light Blue (theme derived)
-        val cardColor = 0xFF161622.toInt()    // Dark Slate (cardFill)
+        val cardColor = 0xFF161622.toInt() // Dark Slate (cardFill)
 
         // 1. Opening: at p=0 strictly toolbar color
         assertEquals(toolbarColor, WitLiquidGlassMenu.computeSurfaceFill(0f, toolbarColor, derivedColor, cardColor, true, closing = false))

@@ -47,8 +47,11 @@ internal class DefaultStateTopic<K : Any, S : Any>(
                 val slot = slots[key] ?: return StateWriteResult.UNCHANGED
                 if (slot.listeners.isEmpty()) {
                     slots.remove(key)
-                    return if (slot.value == StateEntry.Unknown) StateWriteResult.UNCHANGED
-                    else StateWriteResult.APPLIED
+                    return if (slot.value == StateEntry.Unknown) {
+                        StateWriteResult.UNCHANGED
+                    } else {
+                        StateWriteResult.APPLIED
+                    }
                 }
                 if (slot.value == StateEntry.Unknown) return StateWriteResult.UNCHANGED
                 slot.value = StateEntry.Unknown

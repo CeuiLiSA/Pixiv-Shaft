@@ -311,7 +311,7 @@ class BottomPanelCoordinator(
                         // 键盘可见性:优先信任 isVisible(ime) 这个 canonical 标志位——`imeNow >
                         // navBarHeight` 只是尺寸启发式,某些宿主(如 HyperOS)键盘弹起时把 navigationBars
                         // inset 也报成键盘高度,尺寸比较会把开着的键盘误判成收起。OR 上 isVisible 只会让
-                        //「键盘确实开着」更可靠地判成 true,不影响收起方向。
+                        // 「键盘确实开着」更可靠地判成 true,不影响收起方向。
                         val imeVisibleFlag =
                             rootInsets?.isVisible(WindowInsetsCompat.Type.ime()) == true
                         val keyboardVisible = imeNow > navBarHeight || imeVisibleFlag
@@ -406,8 +406,11 @@ class BottomPanelCoordinator(
         if (new != PanelState.NONE) dismissStartedDispatched = false
         backCallback?.isEnabled = new == PanelState.PANEL
         host.panelToggleButton?.setImageResource(
-            if (new == PanelState.PANEL) host.keyboardToggleIconRes
-            else host.panelToggleIconRes
+            if (new == PanelState.PANEL) {
+                host.keyboardToggleIconRes
+            } else {
+                host.panelToggleIconRes
+            }
         )
         host.onPanelStateChanged(new)
     }
@@ -541,7 +544,8 @@ class BottomPanelCoordinator(
 
     private fun dpToPx(dp: Int): Int =
         TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, dp.toFloat(),
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp.toFloat(),
             host.panelRoot.resources.displayMetrics,
         ).toInt()
 }

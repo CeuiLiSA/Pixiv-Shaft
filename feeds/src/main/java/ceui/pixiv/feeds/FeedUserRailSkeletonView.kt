@@ -38,8 +38,11 @@ class FeedUserRailSkeletonView @JvmOverloads constructor(
             // 名字条
             out.add(
                 block(
-                    left + (cardW - nameW) / 2f, avatarTop + avatar + nameTop,
-                    nameW, nameH, lineCorner,
+                    left + (cardW - nameW) / 2f,
+                    avatarTop + avatar + nameTop,
+                    nameW,
+                    nameH,
+                    lineCorner,
                 ),
             )
             left += cardW + gap

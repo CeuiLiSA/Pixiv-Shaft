@@ -89,7 +89,7 @@ class V3MenuDialog : DialogFragment() {
         if (items.isEmpty()) return
 
         val container = view.findViewById<LinearLayout>(R.id.menu_container)
-        val inflater = LayoutInflater.from(requireContext())
+        val inflater = layoutInflater
 
         items.forEach { item ->
             val rowLayout = if (item is MenuItem.Toggle) R.layout.item_v3_menu_switch_row

@@ -1,0 +1,64 @@
+apply plugin: 'com.android.test'
+apply plugin: 'com.android.built-in-kotlin'
+apply plugin: 'androidx.baselineprofile'
+
+android {
+    namespace = 'ceui.pixiv.baselineprofile'
+    compileSdk 36
+
+    defaultConfig {
+        // Baseline Profile collection uses ART profile dumping (API 28+ on emulators/AOSP ATD,
+        // API 33+ on unrooted physical devices via ProfileInstaller).
+        minSdk 28
+        targetSdk 36
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    targetProjectPath = ':app'
+
+    flavorDimensions += 'channel'
+    productFlavors {
+        google { dimension = 'channel' }
+        github { dimension = 'channel' }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions.managedDevices.allDevices {
+        pixel6Api34(com.android.build.api.dsl.ManagedVirtualDevice) {
+            device = 'Pixel 6'
+            apiLevel = 34
+            systemImageSource = 'aosp-atd'
+        }
+    }
+}
+
+baselineProfile {
+    managedDevices += 'pixel6Api34'
+    // Default to Gradle Managed Device so profile generation never installs over or clears
+    // personal app data on an attached phone. Pass -Pshaft.baselineprofile.useConnectedDevices=true
+    // when intentionally collecting against a dedicated API 33+ test device.
+    useConnectedDevices = providers.gradleProperty('shaft.baselineprofile.useConnectedDevices')
+            .map { it.toBoolean() }
+            .getOrElse(false)
+}
+
+dependencies {
+    implementation libs.androidxTestJunit
+    implementation libs.androidxTestRunner
+    implementation libs.androidxUiautomator
+    implementation libs.androidxBenchmarkMacroJunit4
+}
+
+androidComponents {
+    onVariants(selector().all()) { v ->
+        def artifactsLoader = v.artifacts.getBuiltArtifactsLoader()
+        v.instrumentationRunnerArguments.put(
+                'targetAppId',
+                v.testedApks.map { artifactsLoader.load(it)?.applicationId ?: 'ceui.pixiv.pshaft' }
+        )
+    }
+}

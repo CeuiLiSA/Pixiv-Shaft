@@ -2,6 +2,8 @@ package ceui.pixiv.actionqueue
 
 import android.content.Context
 import ceui.pixiv.actionqueue.internal.db.RoomActionStore
+import kotlin.coroutines.coroutineContext
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.coroutineContext
-import kotlin.random.Random
 
 /**
  * 持久化的限流动作队列。
@@ -125,8 +125,8 @@ public class ActionQueue(
     private val _state = MutableStateFlow<QueueState>(QueueState.Idle)
     public val state: StateFlow<QueueState> = _state.asStateFlow()
 
-    private val _paused = MutableStateFlow(false)
-    public val isPaused: StateFlow<Boolean> = _paused.asStateFlow()
+    private val _isPaused = MutableStateFlow(false)
+    public val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
     private var loopJob: Job? = null
 
@@ -285,13 +285,13 @@ public class ActionQueue(
     }
 
     public fun pause() {
-        _paused.value = true
+        _isPaused.value = true
         kick()
     }
 
     /** 解除 [pause]。只想唤醒循环、不想动暂停标志的话用 [kick]。 */
     public fun resume() {
-        _paused.value = false
+        _isPaused.value = false
         kick()
     }
 
@@ -369,7 +369,7 @@ public class ActionQueue(
         val who = currentOwner()
         val pending = store.pendingCount(who)
 
-        if (_paused.value || !gateAllows()) {
+        if (_isPaused.value || !gateAllows()) {
             _state.value = QueueState.Suspended(pending)
             return policy.idlePollMs
         }

@@ -330,7 +330,7 @@ class RobustWebSocketClient internal constructor(
      */
     @Volatile private var currentEpoch: Long = 0L
 
-    private var outboxJob: Job? = null       // accessed only under lifecycleLock
+    private var outboxJob: Job? = null // accessed only under lifecycleLock
 
     // ── Reconnect coordinator ─────────────────────────────────────────────────
 
@@ -342,8 +342,12 @@ class RobustWebSocketClient internal constructor(
         host = object : ReconnectCoordinator.Host {
             override val isStopped: Boolean get() = closed || stopRequested
             override fun currentState(): WebSocketState = _state.value
-            override fun updateState(state: WebSocketState) { _state.value = state }
-            override fun emitEvent(event: WebSocketEvent) { _events.tryEmit(event) }
+            override fun updateState(state: WebSocketState) {
+                _state.value = state
+            }
+            override fun emitEvent(event: WebSocketEvent) {
+                _events.tryEmit(event)
+            }
             override fun launchConnectLocked() = this@RobustWebSocketClient.launchConnectLocked()
             override fun onTerminateLocked(reason: String) {
                 stopRequested = true
@@ -612,9 +616,9 @@ class RobustWebSocketClient internal constructor(
             if (_state.value !is WebSocketState.Connected) {
                 state.first {
                     closed || stopRequested ||
-                            currentEpoch != expectedEpoch ||
-                            it is WebSocketState.Connected ||
-                            it is WebSocketState.Disconnected
+                        currentEpoch != expectedEpoch ||
+                        it is WebSocketState.Connected ||
+                        it is WebSocketState.Disconnected
                 }
                 continue
             }

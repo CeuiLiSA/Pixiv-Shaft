@@ -53,7 +53,7 @@ public class WitBottomSheet @JvmOverloads constructor(
 
     /** Scrollable content can own the bottom inset so items draw behind the navigation bar. */
     @JvmOverloads
-    public fun setSheetContent(content: View, padBottomInset: Boolean = true): Unit {
+    public fun setSheetContent(content: View, padBottomInset: Boolean = true) {
         this.padBottomInset = padBottomInset
         val contentIndex = if (showDragHandle) 1 else 0
         while (surface.childCount > contentIndex) surface.removeViewAt(contentIndex)
@@ -61,7 +61,7 @@ public class WitBottomSheet @JvmOverloads constructor(
         setContentView(surface)
     }
 
-    override fun onStart(): Unit {
+    override fun onStart() {
         super.onStart()
         behavior.maxWidth = dp(maxWidthDp)
         behavior.skipCollapsed = true

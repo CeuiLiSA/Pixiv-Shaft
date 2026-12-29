@@ -139,15 +139,18 @@ internal class BannerPresenter(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachSwipeToDismiss(view: View, id: String) {
-        val gesture = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                if (velocityY < -SWIPE_VELOCITY_THRESHOLD) {
-                    manager.dismiss(id, BannerDismissReason.UserSwipe)
-                    return true
+        val gesture = GestureDetector(
+            view.context,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                    if (velocityY < -SWIPE_VELOCITY_THRESHOLD) {
+                        manager.dismiss(id, BannerDismissReason.UserSwipe)
+                        return true
+                    }
+                    return false
                 }
-                return false
             }
-        })
+        )
         view.setOnTouchListener { _, ev -> gesture.onTouchEvent(ev) }
     }
 

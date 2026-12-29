@@ -121,13 +121,23 @@ class FeedFirstPageCacheTest {
         // 同 slot 同账号但不同 Resp 类型：键含类型名 → 落不同行，绝不把 FakeResp 的 JSON
         // 宽松反序列化进 OtherResp（静默串味），另一类型读回是干净未命中
         FeedFirstPageCache(
-            slot = "s", type = FakeResp::class.java, maxAgeMillis = 60_000L,
-            backend = backend, gson = Gson(), accountId = { 1L }, now = { 1_000L },
+            slot = "s",
+            type = FakeResp::class.java,
+            maxAgeMillis = 60_000L,
+            backend = backend,
+            gson = Gson(),
+            accountId = { 1L },
+            now = { 1_000L },
         ).write(FakeResp(1, "a"), null)
 
         val other = FeedFirstPageCache(
-            slot = "s", type = OtherResp::class.java, maxAgeMillis = 60_000L,
-            backend = backend, gson = Gson(), accountId = { 1L }, now = { 1_000L },
+            slot = "s",
+            type = OtherResp::class.java,
+            maxAgeMillis = 60_000L,
+            backend = backend,
+            gson = Gson(),
+            accountId = { 1L },
+            now = { 1_000L },
         )
         assertNull(other.read())
     }

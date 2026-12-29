@@ -19,7 +19,10 @@ public class WitRoundLinearLayout @JvmOverloads public constructor(
 ) : LinearLayout(context, attrs, defStyleAttr), WitRoundView {
 
     private val helper = WitRoundHelper(
-        this, context, attrs, defStyleAttr,
+        this,
+        context,
+        attrs,
+        defStyleAttr,
         defaultRadiusAdjustBounds = false,
         defaultBorderWidthPx = 0,
     )
@@ -36,6 +39,9 @@ public class WitRoundLinearLayout @JvmOverloads public constructor(
     override fun setWitRadius(radiusPx: Float): Unit = helper.setRadius(radiusPx)
 
     override fun setWitRadii(
-        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        topLeft: Float,
+        topRight: Float,
+        bottomRight: Float,
+        bottomLeft: Float,
     ): Unit = helper.setRadii(topLeft, topRight, bottomRight, bottomLeft)
 }

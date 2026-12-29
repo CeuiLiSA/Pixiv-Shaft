@@ -25,7 +25,10 @@ public class WitRoundButton @JvmOverloads public constructor(
 ) : AppCompatButton(context, attrs, defStyleAttr), WitRoundView {
 
     private val helper = WitRoundHelper(
-        this, context, attrs, defStyleAttr,
+        this,
+        context,
+        attrs,
+        defStyleAttr,
         defaultRadiusAdjustBounds = true,
         defaultBorderWidthPx = context.resources
             .getDimensionPixelSize(R.dimen.wit_round_btn_border_width),
@@ -48,7 +51,8 @@ public class WitRoundButton @JvmOverloads public constructor(
         //
         // hasValue 判定保证「布局里显式写了就听布局的」，和样式默认值的优先级语义一致。
         val a = context.obtainStyledAttributes(
-            attrs, intArrayOf(android.R.attr.minWidth, android.R.attr.minHeight)
+            attrs,
+            intArrayOf(android.R.attr.minWidth, android.R.attr.minHeight)
         )
         try {
             if (!a.hasValue(0)) {
@@ -104,6 +108,9 @@ public class WitRoundButton @JvmOverloads public constructor(
     override fun setWitRadius(radiusPx: Float): Unit = helper.setRadius(radiusPx)
 
     override fun setWitRadii(
-        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        topLeft: Float,
+        topRight: Float,
+        bottomRight: Float,
+        bottomLeft: Float,
     ): Unit = helper.setRadii(topLeft, topRight, bottomRight, bottomLeft)
 }

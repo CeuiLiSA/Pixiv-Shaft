@@ -109,9 +109,7 @@ inline fun <reified T : FeedItem, VB : ViewBinding> feedRenderer(
             }
         }
 
-        override fun changePayload(oldItem: T, newItem: T): Any? {
-            return payloadOf?.invoke(oldItem, newItem)
-        }
+        override fun changePayload(oldItem: T, newItem: T): Any? = payloadOf?.invoke(oldItem, newItem)
 
         override fun onRecycled(cell: FeedCell<T, VB>) {
             recycle?.invoke(cell)

@@ -46,10 +46,10 @@ public class WitDialogAction @JvmOverloads constructor(
     }
 
     public constructor(context: Context, @StringRes strRes: Int) :
-            this(context.resources.getText(strRes), null)
+        this(context.resources.getText(strRes), null)
 
     public constructor(context: Context, @StringRes strRes: Int, listener: ActionListener?) :
-            this(context.resources.getText(strRes), listener)
+        this(context.resources.getText(strRes), listener)
 
     @DrawableRes
     private var iconRes: Int = 0
@@ -75,6 +75,7 @@ public class WitDialogAction @JvmOverloads constructor(
 
     internal fun buildActionView(dialog: WitDialog, index: Int, palette: V3Palette): AppCompatTextView {
         val context = dialog.context
+
         @ColorInt val textColor = when (actionProp) {
             ACTION_PROP_NEGATIVE -> ContextCompat.getColor(context, R.color.wit_danger)
             else -> palette.textAccent

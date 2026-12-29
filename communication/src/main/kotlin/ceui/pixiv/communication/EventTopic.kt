@@ -27,6 +27,7 @@ public interface EventPublisher<E : Any> {
 public enum class PublishResult {
     /** No subscribers is also accepted, with no retained message. */
     Accepted,
+
     /** Nothing was queued for any subscriber. */
     RejectedFull,
     Closed,

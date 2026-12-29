@@ -38,6 +38,7 @@ plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.2.21' apply false
     // 最后一个支持 KSP1 的版本，对应 Kotlin 2.2.21。
     id 'com.google.devtools.ksp' version '2.2.21-2.0.4' apply false
+    alias(libs.plugins.baselineprofile) apply false
     alias(libs.plugins.hilt) apply false
 }
 
@@ -73,12 +74,14 @@ ext.roomSchemaArgProvider = { File schemaDir ->
 subprojects { subproj ->
     subproj.plugins.withId('com.android.application') {
         subproj.apply plugin: 'org.jetbrains.kotlin.android'
+        subproj.dependencies.add('lintChecks', project(':lint-rules'))
     }
     subproj.plugins.withId('com.android.library') {
         def kotlinPlugin = subproj.path in [':actionqueue', ':sync']
                 ? 'org.jetbrains.kotlin.android'
                 : 'com.android.built-in-kotlin'
         subproj.apply plugin: kotlinPlugin
+        subproj.dependencies.add('lintChecks', project(':lint-rules'))
 
         subproj.tasks.withType(com.android.build.gradle.internal.tasks.BundleLibraryClassesJar).configureEach { task ->
             if (task.name in ['bundleLibCompileToJarDebug', 'bundleLibRuntimeToJarDebug']) {
@@ -142,7 +145,7 @@ def resolveKtlintTargets = {
 
 tasks.register('ktlintCheck', JavaExec) {
     group = 'verification'
-    description = 'Check Kotlin code style with isolated ktlint CLI (supports -PktlintFiles / -PktlintFilesFrom).'
+    description = 'Check Kotlin code style with isolated ktlint CLI (full-repo uses config/ktlint-baseline.xml ratchet; -PktlintFiles/-PktlintFilesFrom runs strictly without baseline).'
     classpath = configurations.ktlint
     mainClass = 'com.pinterest.ktlint.Main'
     workingDir = rootDir
@@ -156,12 +159,39 @@ tasks.register('ktlintCheck', JavaExec) {
             throw new StopExecutionException('No Kotlin files specified for ktlintCheck.')
         }
         def cliArgs = ['--relative']
+        def isScoped = providers.gradleProperty('ktlintFiles').isPresent() ||
+                providers.gradleProperty('ktlintFilesFrom').isPresent()
+        def baselineProp = providers.gradleProperty('ktlintBaseline').orNull
+        if (baselineProp != 'none') {
+            def baselinePath = baselineProp ?: (!isScoped ? 'config/ktlint-baseline.xml' : null)
+            if (baselinePath && rootProject.file(baselinePath).isFile()) {
+                cliArgs.add("--baseline=${baselinePath}")
+            }
+        }
         def reporter = providers.gradleProperty('ktlintReporter').orNull
         if (reporter) {
             cliArgs.add("--reporter=${reporter}")
         }
         cliArgs.addAll(targets)
         args = cliArgs
+    }
+}
+
+tasks.register('ktlintUpdateBaseline', JavaExec) {
+    group = 'verification'
+    description = 'Regenerate config/ktlint-baseline.xml for legacy :app violations (non-app modules must remain at 0 violations).'
+    classpath = configurations.ktlint
+    mainClass = 'com.pinterest.ktlint.Main'
+    workingDir = rootDir
+    jvmArgs('--add-opens=java.base/java.lang=ALL-UNNAMED')
+    ignoreExitValue = true
+    doFirst {
+        def baselineFile = rootProject.file('config/ktlint-baseline.xml')
+        baselineFile.parentFile.mkdirs()
+        if (baselineFile.exists()) {
+            baselineFile.delete()
+        }
+        args = ['--relative', '--baseline=config/ktlint-baseline.xml', 'app/src/**/*.kt', '!**/build/**']
     }
 }
 

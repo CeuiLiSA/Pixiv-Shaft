@@ -155,12 +155,18 @@ internal class WitMenuItemView(
             }
             Style.CHECK -> {
                 view.setImageResource(
-                    if (checked) R.drawable.wit_ic_dialog_checkbox_on
-                    else R.drawable.wit_ic_dialog_checkbox_off
+                    if (checked) {
+                        R.drawable.wit_ic_dialog_checkbox_on
+                    } else {
+                        R.drawable.wit_ic_dialog_checkbox_off
+                    }
                 )
                 view.imageTintList = ColorStateList.valueOf(
-                    if (checked) palette.textAccent
-                    else ContextCompat.getColor(context, R.color.wit_text_3)
+                    if (checked) {
+                        palette.textAccent
+                    } else {
+                        ContextCompat.getColor(context, R.color.wit_text_3)
+                    }
                 )
             }
             Style.TEXT -> Unit

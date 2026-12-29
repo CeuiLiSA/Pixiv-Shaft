@@ -19,16 +19,16 @@ class FeedTimelineSkeletonView @JvmOverloads constructor(
 ) : FeedSkeletonView(context, attrs) {
 
     // ── recy_timeline_illust 的真实尺寸 ────────────────────────────
-    private val sideMargin = 16f * density      // 卡片左右内边距
-    private val headerPadTop = 14f * density    // 卡片上内边距
+    private val sideMargin = 16f * density // 卡片左右内边距
+    private val headerPadTop = 14f * density // 卡片上内边距
     private val headerPadBottom = 12f * density // 头像 → 标题
     private val avatar = 40f * density
-    private val avatarTextGap = 12f * density   // 头像 → 名字列
-    private val titleH = 16f * density          // 标题条本身
-    private val titleLineH = 22f * density      // 标题一行实际占高（16sp）
-    private val titlePadBottom = 10f * density  // 标题 → 图区
+    private val avatarTextGap = 12f * density // 头像 → 名字列
+    private val titleH = 16f * density // 标题条本身
+    private val titleLineH = 22f * density // 标题一行实际占高（16sp）
+    private val titlePadBottom = 10f * density // 标题 → 图区
     private val imageCorner = 16f * density
-    private val cardPadBottom = 14f * density   // 卡片下内边距
+    private val cardPadBottom = 14f * density // 卡片下内边距
 
     private val lineCorner = 4f * density
 
@@ -52,8 +52,11 @@ class FeedTimelineSkeletonView @JvmOverloads constructor(
             out.add(block(textLeft, headerTop + 6f * density, nameW, 14f * density, lineCorner))
             out.add(
                 block(
-                    textLeft, headerTop + 24f * density,
-                    nameW * 0.6f, 12f * density, lineCorner,
+                    textLeft,
+                    headerTop + 24f * density,
+                    nameW * 0.6f,
+                    12f * density,
+                    lineCorner,
                 ),
             )
 

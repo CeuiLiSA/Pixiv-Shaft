@@ -24,8 +24,11 @@ public object WitTagStyle {
             addState(checked, palette.pillSecondary(radius, density.toInt().coerceAtLeast(1)))
             addState(intArrayOf(), palette.tagLockedBg(radius))
         }
-        return RippleDrawable(ColorStateList.valueOf(palette.alpha20), states,
-            palette.pillPrimary(radius).apply { setColor(Color.WHITE) })
+        return RippleDrawable(
+            ColorStateList.valueOf(palette.alpha20),
+            states,
+            palette.pillPrimary(radius).apply { setColor(Color.WHITE) }
+        )
     }
 
     @JvmStatic

@@ -1,6 +1,5 @@
 package ceui.pixiv.websocket
 
-
 /**
  * [WebSocketAuthProvider] that signs the WebSocket upgrade with a Bearer
  * token (or any other scheme — see [scheme]) pulled from an [IToken], and

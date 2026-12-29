@@ -1,6 +1,7 @@
 import java.security.SecureRandom
 
 apply plugin: 'com.android.application'
+apply plugin: 'androidx.baselineprofile'
 apply plugin: 'kotlin-parcelize'
 // 注解处理器（Glide / Room / Hilt）全部走 KSP，本仓已不再使用 kapt。
 apply plugin: 'com.google.devtools.ksp'
@@ -247,6 +248,26 @@ android {
     namespace = 'ceui.lisa'
 }
 
+baselineProfile {
+    // 常规 CI 与 Release 打包直接复用入库的 baseline-prof.txt / startup-prof.txt，
+    // 不在普通构建期触发设备采集；需要更新时显式执行 :app:generateGithubBaselineProfile。
+    automaticGenerationDuringBuild = false
+    // 合并输出到 app/src/main/generated/baselineProfiles/，使 github 与 google 渠道共享同一份 profile。
+    mergeIntoMain = true
+    // 启用 Startup Profile 驱动的 R8 DEX 布局优化，将冷启动关键类优先排入主 classes.dex。
+    dexLayoutOptimization = true
+}
+
+// baselineprofile 插件派生的 nonMinifiedRelease / benchmarkRelease 仅用于采集与基准测试，不上传 Crashlytics mapping。
+android.buildTypes.configureEach { bt ->
+    if (bt.name.contains('NonMinified') || bt.name.contains('Benchmark') ||
+            bt.name.startsWith('nonMinified') || bt.name.startsWith('benchmark')) {
+        bt.firebaseCrashlytics {
+            mappingFileUploadEnabled = false
+        }
+    }
+}
+
 // 按 flavor + buildType 生成一个可区分的名字,给 OutWakeActivity(pixiv 链接的
 // 「打开方式」处理器)当 label —— 同时装了多个 build 时在系统选择器里能分清是哪个。
 // github 渠道=Shaft、google(Play)渠道=PixShaft(沿用现有产品名),debug 追加 " Debug"。
@@ -416,6 +437,8 @@ dependencies {
     implementation libs.zoomImage
 
     implementation libs.androidxWork
+    implementation libs.androidxProfileInstaller
+    baselineProfile project(':baselineprofile')
 
     // Muzei 动态壁纸来源(issue #548):MuzeiArtProvider + 文件选择器可见的 DocumentsProvider
     implementation libs.muzei

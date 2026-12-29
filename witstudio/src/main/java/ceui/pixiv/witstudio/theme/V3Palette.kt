@@ -76,12 +76,18 @@ public class V3Palette @JvmOverloads public constructor(
      * tint 强度刻意压得很低（饱和度只保留一小截）：能看出"和主题色有关系"即可，
      * 不能一眼读出主题色本身（樱桃粉夜间此前 42% 饱和度算出 #32151C，太粉，被打回）。
      */
-    @ColorInt public val cardFill: Int = if (isDark) darken(desaturate(primary, 0.16f), 0.135f)
-    else lighten(desaturate(primary, 0.50f), 0.96f)
+    @ColorInt public val cardFill: Int = if (isDark) {
+        darken(desaturate(primary, 0.16f), 0.135f)
+    } else {
+        lighten(desaturate(primary, 0.50f), 0.96f)
+    }
 
     /** 与 [cardFill] 配套的 12% 主题色 hairline。 */
-    @ColorInt public val cardHairline: Int = if (isDark) withAlpha(ensureLightEnough(primary, 0.60f), 0.12f)
-    else withAlpha(ensureDarkEnough(primary, 0.40f), 0.12f)
+    @ColorInt public val cardHairline: Int = if (isDark) {
+        withAlpha(ensureLightEnough(primary, 0.60f), 0.12f)
+    } else {
+        withAlpha(ensureDarkEnough(primary, 0.40f), 0.12f)
+    }
 
     // ── text colors ─────────────────────────────────────────────────
 
@@ -105,9 +111,11 @@ public class V3Palette @JvmOverloads public constructor(
     )
 
     /** Variant for secondary button label */
-    @ColorInt public val textSecondary: Int = if (isDark)
+    @ColorInt public val textSecondary: Int = if (isDark) {
         withAlpha(ensureLightEnough(primary, 0.72f), 0.90f)
-    else withAlpha(ensureDarkEnough(primary, 0.35f), 0.90f)
+    } else {
+        withAlpha(ensureDarkEnough(primary, 0.35f), 0.90f)
+    }
 
     /** 标签原文按选中态的 20% 染色底校正；仅限制 HSL 亮度会让浅色黄/绿标签难以阅读。 */
     @ColorInt public val textTag: Int = tagTextColor(
@@ -138,21 +146,28 @@ public class V3Palette @JvmOverloads public constructor(
     /** [tagTextColor] 的未增强版本，给胶囊内的非原文元素用。 */
     @ColorInt
     public fun tagAuxTextColor(@ColorInt color: Int): Int = ensureContrastAgainst(
-        color, ColorUtils.compositeColors(alpha20, cardFill), goLighter = isDark,
+        color,
+        ColorUtils.compositeColors(alpha20, cardFill),
+        goLighter = isDark,
     )
 
     /** Series label text */
-    @ColorInt public val textSeries: Int = if (isDark)
+    @ColorInt public val textSeries: Int = if (isDark) {
         withAlpha(ensureLightEnough(primary, 0.68f), 0.70f)
-    else withAlpha(ensureDarkEnough(primary, 0.35f), 0.70f)
+    } else {
+        withAlpha(ensureDarkEnough(primary, 0.35f), 0.70f)
+    }
 
     /**
      * Series strip 正文文字(系列名/label/chevron 共用) —— 深色模式白字压在暗靛蓝渐变条上;
      * 浅色模式条底被 [seriesStripBg] tint 成浅粉,白字会糊,改主题色压深(L≤0.30)保证可读。
      * label 靠 XML 里 0.7 view alpha 再降一档灰度,不必单独配色。
      */
-    @ColorInt public val seriesStripText: Int = if (isDark) 0xFFFFFFFF.toInt()
-        else ensureDarkEnough(primary, 0.30f)
+    @ColorInt public val seriesStripText: Int = if (isDark) {
+        0xFFFFFFFF.toInt()
+    } else {
+        ensureDarkEnough(primary, 0.30f)
+    }
 
     // ── scroll progress gradient ────────────────────────────────────
 
@@ -313,8 +328,11 @@ public class V3Palette @JvmOverloads public constructor(
      *   过一道对比度兜底（盛夏黄 / 绿这类感知亮的档会再压深一点）。有状态的着色（红心 / 绿勾）
      *   是高饱和正色，压在这个哑光色旁边才拉得开。
      */
-    @ColorInt public val floatingPillContent: Int = if (isDark) 0xFFFFFFFF.toInt()
-    else ensureContrastAgainst(darken(desaturate(primary, 0.40f), 0.45f), cardFill, goLighter = false)
+    @ColorInt public val floatingPillContent: Int = if (isDark) {
+        0xFFFFFFFF.toInt()
+    } else {
+        ensureContrastAgainst(darken(desaturate(primary, 0.40f), 0.45f), cardFill, goLighter = false)
+    }
 
     /**
      * [pillPrimary] **实底主题色**胶囊上的文字 / 图标色。底就是 [primary] 本身,日夜同一个值:
@@ -326,8 +344,11 @@ public class V3Palette @JvmOverloads public constructor(
      * 曾这么错用过)。凡是 [pillPrimary] / [applyFollowBtn] 的底,前景一律用这个。
      */
     @ColorInt public val onPrimary: Int =
-        if (ColorUtils.calculateLuminance(primary) < 0.5) 0xFFFFFFFF.toInt()
-        else ensureDarkEnough(primary, 0.25f)
+        if (ColorUtils.calculateLuminance(primary) < 0.5) {
+            0xFFFFFFFF.toInt()
+        } else {
+            ensureDarkEnough(primary, 0.25f)
+        }
 
     // ── convenience ─────────────────────────────────────────────────
 
@@ -352,9 +373,9 @@ public class V3Palette @JvmOverloads public constructor(
             // 主题色是实底角色，派生色和对比度校正都按不透明算（calculateContrast 遇半透明
             // 背景直接抛异常）；线上见过解出 #FE847730 这种带 alpha 的 colorPrimary，这里抹平。
             val primary = resolveThemeAttribute(context, androidx.appcompat.R.attr.colorPrimary) or
-                    (0xFF shl 24)
+                (0xFF shl 24)
             val nightMode = context.resources.configuration.uiMode and
-                    Configuration.UI_MODE_NIGHT_MASK
+                Configuration.UI_MODE_NIGHT_MASK
             val isDark = nightMode == Configuration.UI_MODE_NIGHT_YES
             return V3Palette(primary, isDark, V3TagLegibility.boostFor(isDark))
         }

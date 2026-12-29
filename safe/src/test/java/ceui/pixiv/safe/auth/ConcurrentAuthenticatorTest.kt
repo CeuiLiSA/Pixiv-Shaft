@@ -1,5 +1,10 @@
 package ceui.pixiv.safe.auth
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
@@ -8,11 +13,6 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 class ConcurrentAuthenticatorTest {
 
@@ -23,23 +23,21 @@ class ConcurrentAuthenticatorTest {
         val freshRequests = AtomicInteger()
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    return when (request.getHeader("Authorization")) {
-                        "Bearer old" -> {
-                            staleRequests.incrementAndGet()
-                            staleArrivals.countDown()
-                            check(staleArrivals.await(5, TimeUnit.SECONDS))
-                            MockResponse()
-                                .setResponseCode(401)
-                                .addHeader("X-Pixshaft-Auth-Error", "access_token_expired")
-                                .addHeader("X-Pixshaft-Auth-Refreshable", "true")
-                        }
-                        "Bearer new" -> {
-                            freshRequests.incrementAndGet()
-                            MockResponse().setResponseCode(200)
-                        }
-                        else -> MockResponse().setResponseCode(500)
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.getHeader("Authorization")) {
+                    "Bearer old" -> {
+                        staleRequests.incrementAndGet()
+                        staleArrivals.countDown()
+                        check(staleArrivals.await(5, TimeUnit.SECONDS))
+                        MockResponse()
+                            .setResponseCode(401)
+                            .addHeader("X-Pixshaft-Auth-Error", "access_token_expired")
+                            .addHeader("X-Pixshaft-Auth-Refreshable", "true")
                     }
+                    "Bearer new" -> {
+                        freshRequests.incrementAndGet()
+                        MockResponse().setResponseCode(200)
+                    }
+                    else -> MockResponse().setResponseCode(500)
                 }
             }
             start()

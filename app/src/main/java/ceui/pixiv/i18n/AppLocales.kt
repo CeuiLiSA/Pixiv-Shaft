@@ -3,7 +3,6 @@ package ceui.pixiv.i18n
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
@@ -143,9 +142,7 @@ object AppLocales {
     private fun buildLocaleConfig(res: android.content.res.Resources, locale: Locale): Configuration {
         val cfg = Configuration(res.configuration)
         cfg.setLocale(locale)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            cfg.setLocales(LocaleList(locale))
-        }
+        cfg.setLocales(LocaleList(locale))
         return cfg
     }
 
@@ -172,9 +169,7 @@ object AppLocales {
     private fun localeOnlyOverride(locale: Locale): Configuration {
         val cfg = Configuration()
         cfg.setLocale(locale)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            cfg.setLocales(LocaleList(locale))
-        }
+        cfg.setLocales(LocaleList(locale))
         return cfg
     }
 

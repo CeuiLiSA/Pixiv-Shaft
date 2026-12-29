@@ -4,7 +4,6 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -440,16 +439,12 @@ class SlideshowFragment : Fragment(R.layout.fragment_slideshow) {
         )
         if (isPaused) {
             mainHandler.removeCallbacks(advanceRunnable)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                frontKenBurns?.pause()
-                backKenBurns?.pause()
-            }
+            frontKenBurns?.pause()
+            backKenBurns?.pause()
         } else {
             queueAdvance()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                frontKenBurns?.resume()
-                backKenBurns?.resume()
-            }
+            frontKenBurns?.resume()
+            backKenBurns?.resume()
         }
         scheduleControlsHide()
     }
@@ -491,19 +486,15 @@ class SlideshowFragment : Fragment(R.layout.fragment_slideshow) {
     override fun onPause() {
         super.onPause()
         mainHandler.removeCallbacks(advanceRunnable)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            frontKenBurns?.pause()
-            backKenBurns?.pause()
-        }
+        frontKenBurns?.pause()
+        backKenBurns?.pause()
     }
 
     override fun onResume() {
         super.onResume()
         if (!isPaused && view != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                frontKenBurns?.resume()
-                backKenBurns?.resume()
-            }
+            frontKenBurns?.resume()
+            backKenBurns?.resume()
             queueAdvance()
         }
     }

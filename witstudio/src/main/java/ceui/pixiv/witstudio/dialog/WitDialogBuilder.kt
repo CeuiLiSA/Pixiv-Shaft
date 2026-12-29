@@ -344,10 +344,13 @@ public abstract class WitDialogBuilder<T : WitDialogBuilder<T>>(
             orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = if (vertical) Gravity.CENTER_HORIZONTAL else Gravity.END
             val padH = WitDisplay.dp2px(
-                context, WitDialogMetrics.ACTION_CONTAINER_PADDING_HORIZONTAL_DP
+                context,
+                WitDialogMetrics.ACTION_CONTAINER_PADDING_HORIZONTAL_DP
             )
             setPadding(
-                padH, 0, padH,
+                padH,
+                0,
+                padH,
                 WitDisplay.dp2px(context, WitDialogMetrics.ACTION_CONTAINER_PADDING_BOTTOM_DP),
             )
         }

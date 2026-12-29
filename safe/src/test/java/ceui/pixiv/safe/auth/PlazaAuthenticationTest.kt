@@ -5,7 +5,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlazaAuthenticationTest {
@@ -32,22 +33,24 @@ class PlazaAuthenticationTest {
                     .addInterceptor(BearerInterceptor(sessions))
                     .authenticator(TokenAuthenticator(sessions))
                     .build()
-            for ((method, path) in
-                listOf(
-                    "GET" to "/v1/plaza/posts",
-                    "POST" to "/v1/plaza/posts",
-                    "GET" to "/v1/plaza/posts/1",
-                    "PUT" to "/v1/plaza/posts/1/like",
-                    "DELETE" to "/v1/plaza/posts/1/like",
-                    "DELETE" to "/v1/plaza/posts/1",
-                    "GET" to "/v1/plaza/follows",
-                    "PUT" to "/v1/plaza/follows/42",
-                    "DELETE" to "/v1/plaza/follows/42",
-                    "GET" to "/v1/users/42/community",
-                    "GET" to "/v1/community/notifications",
-                    "GET" to "/v1/community/notifications/unread",
-                    "POST" to "/v1/community/notifications/read",
-                )) {
+            for (
+            (method, path) in
+            listOf(
+                "GET" to "/v1/plaza/posts",
+                "POST" to "/v1/plaza/posts",
+                "GET" to "/v1/plaza/posts/1",
+                "PUT" to "/v1/plaza/posts/1/like",
+                "DELETE" to "/v1/plaza/posts/1/like",
+                "DELETE" to "/v1/plaza/posts/1",
+                "GET" to "/v1/plaza/follows",
+                "PUT" to "/v1/plaza/follows/42",
+                "DELETE" to "/v1/plaza/follows/42",
+                "GET" to "/v1/users/42/community",
+                "GET" to "/v1/community/notifications",
+                "GET" to "/v1/community/notifications/unread",
+                "POST" to "/v1/community/notifications/read",
+            )
+            ) {
                 server.enqueue(MockResponse().setBody("{}"))
                 client
                     .newCall(
@@ -55,8 +58,11 @@ class PlazaAuthenticationTest {
                             .url(server.url(path))
                             .method(
                                 method,
-                                if (method == "POST" || method == "PUT") "{}".toRequestBody()
-                                else null,
+                                if (method == "POST" || method == "PUT") {
+                                    "{}".toRequestBody()
+                                } else {
+                                    null
+                                },
                             )
                             .build()
                     )

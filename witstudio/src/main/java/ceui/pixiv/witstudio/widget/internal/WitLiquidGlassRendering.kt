@@ -168,7 +168,7 @@ internal enum class WitLiquidGlassBackend {
             Log.w("WitLiquidGlass", "Backdrop disabled after an allocation failure")
         } else {
             available = false
-            Log.w("WitLiquidGlass", "${name} disabled after a rendering failure", failure)
+            Log.w("WitLiquidGlass", "$name disabled after a rendering failure", failure)
         }
     }
 }

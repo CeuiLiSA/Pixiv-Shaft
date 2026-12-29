@@ -357,9 +357,21 @@ internal open class WitLiquidGlassRenderer {
     }
 
     internal open fun updateOptics(
-        left: Float, top: Float, right: Float, bottom: Float,
-        radius: Float, density: Float, dark: Boolean, clear: Boolean, largeSurface: Boolean,
-        tint: Int, clearDimming: Float, touchX: Float, touchY: Float, press: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float,
+        density: Float,
+        dark: Boolean,
+        clear: Boolean,
+        largeSurface: Boolean,
+        tint: Int,
+        clearDimming: Float,
+        touchX: Float,
+        touchY: Float,
+        press: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail?,
     ) {
         val radiusPx = density * renderScale * when {
@@ -376,8 +388,15 @@ internal open class WitLiquidGlassRenderer {
     internal open fun draw(
         canvas: Canvas,
         material: WitLiquidGlassPaint,
-        left: Float, top: Float, right: Float, bottom: Float, cornerRadius: Float,
-        touchX: Float, touchY: Float, press: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadius: Float,
+        touchX: Float,
+        touchY: Float,
+        press: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail?,
     ) {
         material.updateDeformation(left, top, right, bottom, cornerRadius, touchX, touchY, stretch, tail)
@@ -423,8 +442,14 @@ internal class WitLiquidGlassPaint {
     internal var rimAlpha: Float = 1f
 
     internal fun update(
-        width: Int, height: Int, density: Float, base: Int, tint: Int,
-        dark: Boolean, clear: Boolean, clearDimming: Float,
+        width: Int,
+        height: Int,
+        density: Float,
+        base: Int,
+        tint: Int,
+        dark: Boolean,
+        clear: Boolean,
+        clearDimming: Float,
     ) {
         this.density = density
         clearSurface = clear
@@ -440,7 +465,9 @@ internal class WitLiquidGlassPaint {
                 ColorUtils.setAlphaComponent(Color.BLACK, (clearDimming * 255f).toInt()),
                 translucentFill,
             )
-        } else translucentFill
+        } else {
+            translucentFill
+        }
         blurWash = if (clear) {
             ColorUtils.compositeColors(
                 ColorUtils.setAlphaComponent(Color.BLACK, (clearDimming * 255f).toInt()),
@@ -476,7 +503,9 @@ internal class WitLiquidGlassPaint {
                 )
             }
             LinearGradient(0f, 0f, 0f, 1f, colors, stops, Shader.TileMode.CLAMP)
-        } else null
+        } else {
+            null
+        }
         rim = if (width > 0 && height > 0) {
             // Paired diagonal specular catchlights (top-left key + bottom-right bounce), no dark ring.
             val rimColors = if (dark) {
@@ -485,12 +514,20 @@ internal class WitLiquidGlassPaint {
                 intArrayOf(0xFFFFFFFF.toInt(), 0x7AFFFFFF, 0x26FFFFFF, 0x70FFFFFF, 0xF2FFFFFF.toInt())
             }
             LinearGradient(0f, 0f, 1f, 1f, rimColors, floatArrayOf(0f, 0.26f, 0.50f, 0.74f, 1f), Shader.TileMode.CLAMP)
-        } else null
+        } else {
+            null
+        }
     }
 
     internal fun updateDeformation(
-        left: Float, top: Float, right: Float, bottom: Float, cornerRadius: Float,
-        touchX: Float, touchY: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadius: Float,
+        touchX: Float,
+        touchY: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail? = null,
     ) {
         val width = (right - left).coerceAtLeast(0f)
@@ -562,8 +599,15 @@ internal class WitLiquidGlassPaint {
 
     internal fun drawFallback(
         canvas: Canvas,
-        left: Float, top: Float, right: Float, bottom: Float, cornerRadius: Float,
-        touchX: Float, touchY: Float, press: Float, stretch: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadius: Float,
+        touchX: Float,
+        touchY: Float,
+        press: Float,
+        stretch: Float,
         tail: WitLiquidGlassMorphTail? = null,
     ) {
         updateDeformation(left, top, right, bottom, cornerRadius, touchX, touchY, stretch, tail)
@@ -577,7 +621,11 @@ internal class WitLiquidGlassPaint {
     /** 绘制纯实色表面：支持动态 baseFill、受控 rimAlpha 反光描边与流体形变。 */
     internal fun drawSolid(
         canvas: Canvas,
-        left: Float, top: Float, right: Float, bottom: Float, cornerRadius: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadius: Float,
         tail: WitLiquidGlassMorphTail? = null,
     ) {
         updateDeformation(left, top, right, bottom, cornerRadius, 0f, 0f, 0f, tail)
@@ -606,9 +654,13 @@ internal class WitLiquidGlassPaint {
                 val halfStroke = rimWidth / 2f
                 val rimRadius = (deformedRadius - halfStroke).coerceAtLeast(0f)
                 canvas.drawRoundRect(
-                    deformedBounds.left + halfStroke, deformedBounds.top + halfStroke,
-                    deformedBounds.right - halfStroke, deformedBounds.bottom - halfStroke,
-                    rimRadius, rimRadius, paint,
+                    deformedBounds.left + halfStroke,
+                    deformedBounds.top + halfStroke,
+                    deformedBounds.right - halfStroke,
+                    deformedBounds.bottom - halfStroke,
+                    rimRadius,
+                    rimRadius,
+                    paint,
                 )
             }
             paint.style = Paint.Style.FILL
@@ -660,9 +712,13 @@ internal class WitLiquidGlassPaint {
                 val halfStroke = rimWidth / 2f
                 val rimRadius = (deformedRadius - halfStroke).coerceAtLeast(0f)
                 canvas.drawRoundRect(
-                    deformedBounds.left + halfStroke, deformedBounds.top + halfStroke,
-                    deformedBounds.right - halfStroke, deformedBounds.bottom - halfStroke,
-                    rimRadius, rimRadius, paint,
+                    deformedBounds.left + halfStroke,
+                    deformedBounds.top + halfStroke,
+                    deformedBounds.right - halfStroke,
+                    deformedBounds.bottom - halfStroke,
+                    rimRadius,
+                    rimRadius,
+                    paint,
                 )
             }
             paint.style = Paint.Style.FILL

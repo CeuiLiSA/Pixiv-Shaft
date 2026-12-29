@@ -271,7 +271,8 @@ class WebSocketManagerTest {
                 delayMillis = 30_000,
                 nextAttemptAtMillis = 0,
                 lastFailure = FailureContext.Closed(
-                    code = 1011, reason = "server blew up"
+                    code = 1011,
+                    reason = "server blew up"
                 ),
             )
         )
@@ -287,7 +288,8 @@ class WebSocketManagerTest {
         // treated as "still active"); with it we see 2.
         assertEquals(
             "Reconnecting client must be closed and replaced on re-login",
-            2, factory.created.size
+            2,
+            factory.created.size
         )
         val second = factory.created[1]
         assertNotSame(first, second)
@@ -330,7 +332,8 @@ class WebSocketManagerTest {
 
         assertEquals(
             "Connected client from prior session must be rebuilt on re-login",
-            2, factory.created.size
+            2,
+            factory.created.size
         )
         val second = factory.created[1]
         assertNotSame(first, second)
@@ -551,7 +554,8 @@ class WebSocketManagerTest {
             } else {
                 assertEquals(
                     "non-active client ${c.id} must have been closed exactly once",
-                    1, c.closeCalls.get()
+                    1,
+                    c.closeCalls.get()
                 )
             }
         }
@@ -594,7 +598,8 @@ class WebSocketManagerTest {
         // activate the session.
         assertEquals(
             "start() must pick up the replayed loggedIn=true",
-            1, factory.created.size
+            1,
+            factory.created.size
         )
         val client = factory.created.single()
         assertSame(client, manager.activeClient.value)
@@ -629,7 +634,8 @@ class WebSocketManagerTest {
 
         assertEquals(
             "no events may fire while the user is not logged in",
-            0, collected.size
+            0,
+            collected.size
         )
         assertEquals(0, factory.created.size)
     }
@@ -682,7 +688,8 @@ class WebSocketManagerTest {
         testScheduler.runCurrent()
         assertEquals(
             "manager must not relay messages from the superseded client",
-            1, received.size
+            1,
+            received.size
         )
         assertEquals("from-session-1", (received[0] as IncomingMessage.Text).text)
 
@@ -717,7 +724,8 @@ class WebSocketManagerTest {
 
         assertEquals(
             "shutdown-before-start must not touch the factory",
-            0, factory.created.size
+            0,
+            factory.created.size
         )
         assertThrows(IllegalStateException::class.java) { manager.start() }
         assertThrows(IllegalStateException::class.java) { manager.send("x") }
@@ -780,7 +788,8 @@ class WebSocketManagerTest {
         )
         assertEquals(
             "client.close() must fire exactly once regardless of shutdown racers",
-            1, client.closeCalls.get(),
+            1,
+            client.closeCalls.get(),
         )
         assertNull(manager.activeClient.value)
 

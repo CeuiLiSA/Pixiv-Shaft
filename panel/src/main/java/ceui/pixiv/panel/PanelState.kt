@@ -4,8 +4,10 @@ package ceui.pixiv.panel
 enum class PanelState {
     /** Nothing below the input bar except the navigation bar. */
     NONE,
+
     /** The soft keyboard is visible. */
     KEYBOARD,
+
     /** A custom bottom panel (emoji, sticker, voice, etc.) is visible. */
     PANEL,
 }

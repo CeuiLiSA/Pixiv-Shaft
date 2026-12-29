@@ -89,8 +89,9 @@ jobs:
         name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # 使用独立 JVM 进程的 ktlint-cli 校验本次变更涉及的 Kotlin 代码风格（新增文件全量、修改文件增量行），
-      # 既避免 kotlinter 污染 buildscript classpath，也防止旧文件历史风格债阻塞小改动 PR。
+      # 使用独立 JVM 进程的 ktlint-cli：
+      # 1. ktlint_changed.py 校验本次变更（新增文件全量、非 app 严格模块全量、app 修改行增量）并守卫基线不含非 app 模块；
+      # 2. ./gradlew ktlintCheck 执行全仓校验（14 个非 app 模块零基线全量通过 + app 走 config/ktlint-baseline.xml 棘轮）。
       - &check_ktlint
         name: Check Kotlin formatting (ktlint)
         env:
@@ -99,21 +100,23 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             if git rev-parse --verify -q HEAD^2 >/dev/null; then
-              python3 scripts/ktlint_changed.py --base HEAD^1 --head HEAD
+              python3 scripts/ktlint_changed.py --base HEAD^1 --head HEAD --verify-baseline config/ktlint-baseline.xml
             else
-              python3 scripts/ktlint_changed.py --base "$PR_BASE_SHA" --head HEAD --triple-dot
+              python3 scripts/ktlint_changed.py --base "$PR_BASE_SHA" --head HEAD --triple-dot --verify-baseline config/ktlint-baseline.xml
             fi
           elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ]; then
-            python3 scripts/ktlint_changed.py --base "$PUSH_BEFORE_SHA" --head HEAD
+            python3 scripts/ktlint_changed.py --base "$PUSH_BEFORE_SHA" --head HEAD --verify-baseline config/ktlint-baseline.xml
           else
-            python3 scripts/ktlint_changed.py --base HEAD~1 --head HEAD
+            python3 scripts/ktlint_changed.py --base HEAD~1 --head HEAD --verify-baseline config/ktlint-baseline.xml
           fi
+          ./gradlew ktlintCheck
 
       - name: Run GitHub app and library unit tests
         shell: bash
         env:
           LIBRARY_UNIT_TEST_TASKS: &library_unit_test_tasks >-
             :actionqueue:testDebugUnitTest :sync:testDebugUnitTest :applock:testDebugUnitTest :communication:test
+            :lint-rules:test :baselineprofile:compileGithubNonMinifiedReleaseKotlin
             :feeds:testDebugUnitTest :websocket:testDebugUnitTest :banner:testDebugUnitTest :panel:testDebugUnitTest
             :models:testDebugUnitTest :progressmanager:testDebugUnitTest :safe:testDebugUnitTest :witstudio:testDebugUnitTest
         run: |
@@ -362,14 +365,14 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             if git rev-parse --verify -q HEAD^2 >/dev/null; then
-              python3 scripts/ktlint_changed.py --download-ktlint --base HEAD^1 --head HEAD
+              python3 scripts/ktlint_changed.py --download-ktlint --base HEAD^1 --head HEAD --verify-baseline config/ktlint-baseline.xml
             else
-              python3 scripts/ktlint_changed.py --download-ktlint --base "$PR_BASE_SHA" --head HEAD --triple-dot
+              python3 scripts/ktlint_changed.py --download-ktlint --base "$PR_BASE_SHA" --head HEAD --triple-dot --verify-baseline config/ktlint-baseline.xml
             fi
           elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ]; then
-            python3 scripts/ktlint_changed.py --download-ktlint --base "$PUSH_BEFORE_SHA" --head HEAD
+            python3 scripts/ktlint_changed.py --download-ktlint --base "$PUSH_BEFORE_SHA" --head HEAD --verify-baseline config/ktlint-baseline.xml
           else
-            python3 scripts/ktlint_changed.py --download-ktlint --base HEAD~1 --head HEAD
+            python3 scripts/ktlint_changed.py --download-ktlint --base HEAD~1 --head HEAD --verify-baseline config/ktlint-baseline.xml
           fi
       - *grant_gradlew
       - &restore_hosted_cache
