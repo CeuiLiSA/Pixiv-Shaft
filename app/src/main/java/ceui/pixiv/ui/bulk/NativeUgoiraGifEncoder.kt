@@ -12,7 +12,8 @@ import java.nio.ByteOrder
 import timber.log.Timber
 
 /**
- * Rust GIF89a 动图编码内核的 JNI 桥接（`libshaft_ugoira.so`，源码见 `app/src/main/rust/shaft_ugoira`）。
+ * Rust GIF89a 动图编码内核的 JNI 桥接（`libshaft_ugoira.so`）。
+ * 编码器源码和 AAR 构建见 [shaft-ugoira](https://github.com/wangwang-code/shaft-ugoira)。
  *
  * 相比旧的纯 Java `AnimatedGifEncoder`：
  * - 直接在 native 侧用 `zune-jpeg` / `png` 从磁盘解码，跳过 JVM `Bitmap` 分配与 GC 抖动；
