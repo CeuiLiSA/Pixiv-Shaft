@@ -130,15 +130,13 @@ class ActiveListV3Fragment : Fragment() {
 
         adapter.imagePageSaver = imagePageSaver
         adapter.onCancelItem = { uuid ->
-            JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
-                withContext(Dispatchers.IO) {
-                    try {
-                        Manager.get().clearOne(uuid)
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        Timber.tag(TAG).w(t, "clearOne failed")
-                    }
+            JavaAsync.appScope.launch(Dispatchers.IO + DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
+                try {
+                    Manager.get().clearOne(uuid)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Timber.tag(TAG).w(t, "clearOne failed")
                 }
             }
         }

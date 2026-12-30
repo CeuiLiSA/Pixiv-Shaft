@@ -546,10 +546,10 @@ public class FragmentSearch extends BaseFragment<FragmentSearchBinding> {
                     ServiceProviderKt.requireEntityWrapper(mActivity).deletePinnedUserAsync(
                             appContext, user.getId(),
                             () -> {
+                                Common.showToast(R.string.unpin_user_success);
                                 if (getView() == null) {
                                     return;
                                 }
-                                Common.showToast(R.string.unpin_user_success);
                                 ++pinnedUsersGeneration;
                                 List<User> rest = new ArrayList<>(pinnedUsers);
                                 rest.remove(user);

@@ -168,7 +168,7 @@ object SynonymOperate {
                     }
                     mainHandler.post {
                         submitting = false
-                        if (!canShowDialog(context)) return@post
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
                         if (target == null) {
                             Common.showToast(appContext.getString(R.string.synonym_target_not_found, name))
                             return@post
@@ -231,7 +231,7 @@ object SynonymOperate {
                         notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
                         mainHandler.post {
                             submitting = false
-                            if (!canShowDialog(context)) return@post
+                            if (!canShowDialog(context) || !dialog.isShowing) return@post
                             dismissIfShowing(dialog)
                             onCreated?.invoke(target.copy(id = id))
                         }
@@ -273,7 +273,7 @@ object SynonymOperate {
                     }
                     mainHandler.post {
                         submitting = false
-                        if (!canShowDialog(context)) return@post
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
                         if (existing != null && existing.id != target.id) {
                             // issue #905：与已有目标同名 → 不再报错阻止，转为二次确认后合并
                             // （典型场景：用户自建 "Genshin" 与内置词典导入的 "原神" 并存，想合并成一个）
@@ -590,7 +590,7 @@ object SynonymOperate {
                     }
                     mainHandler.post {
                         submitting = false
-                        if (!canShowDialog(context)) return@post
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
                         if (target == null) {
                             Common.showToast(appContext.getString(R.string.synonym_target_not_found, name))
                             return@post

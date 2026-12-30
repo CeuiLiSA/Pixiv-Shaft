@@ -17,6 +17,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.SearchEntity
+import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.models.TagsBean
 import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.LocalRuleDb
@@ -24,7 +25,6 @@ import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
-import ceui.lisa.helper.IllustNovelFilter
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.ui.muted.TagRuleConflict

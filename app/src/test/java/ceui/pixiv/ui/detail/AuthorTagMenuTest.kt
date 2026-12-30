@@ -211,11 +211,13 @@ class AuthorTagMenuTest {
             started.countDown()
             release.await(5, TimeUnit.SECONDS)
         }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-
-        flow.showTagActionMenu("tag-a", null)
-        flow.showTagActionMenu("tag-b", null)
-        release.countDown()
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            flow.showTagActionMenu("tag-a", null)
+            flow.showTagActionMenu("tag-b", null)
+        } finally {
+            release.countDown()
+        }
 
         val shown = awaitShowingDialog()
         val titles = (shown.window!!.decorView as ViewGroup).descendants
@@ -232,11 +234,13 @@ class AuthorTagMenuTest {
             finishStarted.countDown()
             finishRelease.await(5, TimeUnit.SECONDS)
         }
-        assertTrue(finishStarted.await(5, TimeUnit.SECONDS))
-
-        flow.showTagActionMenu("tag-a", null)
-        host.finish()
-        finishRelease.countDown()
+        try {
+            assertTrue(finishStarted.await(5, TimeUnit.SECONDS))
+            flow.showTagActionMenu("tag-a", null)
+            host.finish()
+        } finally {
+            finishRelease.countDown()
+        }
 
         val drained = CountDownLatch(1)
         LocalRuleDb.submit { drained.countDown() }

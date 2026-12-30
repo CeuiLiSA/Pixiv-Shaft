@@ -121,9 +121,11 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
     /** 作者维度的「原状态 / 当前勾选」，等价于标签那两个集合，只是就一个对象所以是布尔。 */
     private var authorOriginallyMuted = false
     private var authorSelected = false
+    private var saving = false
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        saving = false
 
         applyAccent()
 
@@ -399,6 +401,8 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
      * 只跳过吵架的那条」。
      */
     private fun save() {
+        if (saving) return
+        saving = true
         val toMute = tags.filter { it.name in selected && it.name !in originallyMuted }
         val toUnMute = originallyMuted - selected
         val user = author?.takeIf { authorSelected != authorOriginallyMuted }

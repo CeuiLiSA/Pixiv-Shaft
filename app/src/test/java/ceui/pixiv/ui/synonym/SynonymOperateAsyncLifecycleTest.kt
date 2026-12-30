@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.synonym
 
 import android.app.Dialog
+import android.content.Context
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.EditText
@@ -50,6 +51,8 @@ class SynonymOperateAsyncLifecycleTest {
     private lateinit var hostController: ActivityController<HiltTestHostActivity>
     private lateinit var host: HiltTestHostActivity
     private lateinit var db: AppDatabase
+    private var prevSettings: Settings? = null
+    private var prevContext: Context? = null
     private var prevToastInterceptor: IToastInterceptor? = null
 
     @Before
@@ -58,6 +61,8 @@ class SynonymOperateAsyncLifecycleTest {
         Toaster.init(app)
         prevToastInterceptor = Toaster.getInterceptor()
         Toaster.setInterceptor { true }
+        prevSettings = Shaft.sSettings
+        prevContext = Shaft.getContext()
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
@@ -78,6 +83,8 @@ class SynonymOperateAsyncLifecycleTest {
         Toaster.setInterceptor(prevToastInterceptor)
         AppDatabase.destroyInstance()
         db.close()
+        Shaft.sSettings = prevSettings
+        ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", prevContext)
     }
 
     @Test
@@ -115,18 +122,54 @@ class SynonymOperateAsyncLifecycleTest {
             started.countDown()
             release.await(5, TimeUnit.SECONDS)
         }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-
-        actionButton(renameDialog, R.string.sure).performClick()
-        renameDialog.dismiss()
-        host.finish()
-        release.countDown()
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            actionButton(renameDialog, R.string.sure).performClick()
+            renameDialog.dismiss()
+            host.finish()
+        } finally {
+            release.countDown()
+        }
 
         drainExecutor()
         shadowOf(Looper.getMainLooper()).idle()
         val latest = ShadowDialog.getLatestDialog()
         assertTrue(latest == null || !latest.isShowing)
         assertEquals("old_name", db.synonymDao().getTargetById(targetId)?.name)
+    }
+
+    @Test
+    fun `showRenameTargetDialog skips confirm dialog when user cancels before dbExecutor finishes`() {
+        val targetId = db.synonymDao().insertTarget(SynonymTargetEntity(name = "keep_name"))
+        val target = requireNotNull(db.synonymDao().getTargetById(targetId))
+
+        SynonymOperate.showRenameTargetDialog(host, target)
+        val renameDialog = requireNotNull(ShadowDialog.getLatestDialog())
+        val edit = (renameDialog.window!!.decorView as ViewGroup).descendants
+            .filterIsInstance<EditText>()
+            .first()
+        edit.setText("cancelled_name")
+
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        synonymExecutor().execute {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            actionButton(renameDialog, R.string.sure).performClick()
+            actionButton(renameDialog, R.string.cancel).performClick()
+            assertFalse(renameDialog.isShowing)
+        } finally {
+            release.countDown()
+        }
+
+        drainExecutor()
+        shadowOf(Looper.getMainLooper()).idle()
+        val latest = ShadowDialog.getLatestDialog()
+        assertTrue("cancelled rename must not pop confirm dialog", latest == null || !latest.isShowing)
+        assertEquals("keep_name", db.synonymDao().getTargetById(targetId)?.name)
     }
 
     @Test
@@ -142,19 +185,21 @@ class SynonymOperateAsyncLifecycleTest {
             started.countDown()
             release.await(5, TimeUnit.SECONDS)
         }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-
-        ReflectionHelpers.callInstanceMethod<Void>(
-            SynonymOperate,
-            "addSynonymChecked",
-            ReflectionHelpers.ClassParameter.from(android.content.Context::class.java, host),
-            ReflectionHelpers.ClassParameter.from(SynonymTargetEntity::class.java, dest),
-            ReflectionHelpers.ClassParameter.from(String::class.java, "shared_syn"),
-            ReflectionHelpers.ClassParameter.from(String::class.java, null),
-            ReflectionHelpers.ClassParameter.from(Function0::class.java, null),
-        )
-        host.finish()
-        release.countDown()
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            ReflectionHelpers.callInstanceMethod<Void>(
+                SynonymOperate,
+                "addSynonymChecked",
+                ReflectionHelpers.ClassParameter.from(Context::class.java, host),
+                ReflectionHelpers.ClassParameter.from(SynonymTargetEntity::class.java, dest),
+                ReflectionHelpers.ClassParameter.from(String::class.java, "shared_syn"),
+                ReflectionHelpers.ClassParameter.from(String::class.java, null),
+                ReflectionHelpers.ClassParameter.from(Function0::class.java, null),
+            )
+            host.finish()
+        } finally {
+            release.countDown()
+        }
 
         drainExecutor()
         shadowOf(Looper.getMainLooper()).idle()
