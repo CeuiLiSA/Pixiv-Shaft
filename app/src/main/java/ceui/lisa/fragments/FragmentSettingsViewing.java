@@ -175,6 +175,17 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
             }
         });
 
+        // 作品一级详情页图片完整自适应（issue #1498），独立于「平板适配排版」，默认关闭
+        baseBind.illustDetailFitViewport.setChecked(Shaft.sSettings.isIllustDetailFitViewport());
+        baseBind.illustDetailFitViewport.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                Shaft.sSettings.setIllustDetailFitViewport(isChecked);
+                Common.showToast(getString(R.string.string_428));
+                Local.setSettings(Shaft.sSettings);
+            }
+        });
+
         // 作品一级详情左右翻页 Shader 动画
         updateDetailTransformTypeLabel();
         baseBind.detailTransformType.setOnClickListener(v -> {

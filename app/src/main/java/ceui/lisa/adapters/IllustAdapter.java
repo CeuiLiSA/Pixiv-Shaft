@@ -556,11 +556,13 @@ public class IllustAdapter extends AbstractIllustAdapter<ViewHolder<RecyIllustDe
 
         // 回收重绑先退出全景(scaleType / 触摸监听还原),再由下面的尺寸判定决定要不要重新进。
         resetPanorama(holder);
-        boolean fitPortrait = "illust".equals(allIllust.getType());
-        holder.baseBind.illust.setFitPortraitInViewport(fitPortrait);
-        holder.baseBind.illustHd.setFitPortraitInViewport(fitPortrait);
-        // FIT_CENTER preserves the composition, including side margins when a wide
-        // detail pane caps portrait height to its viewport. Manga keeps natural height.
+        boolean fitViewport = (Shaft.sSettings != null && Shaft.sSettings.isIllustDetailFitViewport())
+                || "illust".equals(allIllust.getType());
+        holder.baseBind.illust.setFitPortraitInViewport(fitViewport);
+        holder.baseBind.illustHd.setFitPortraitInViewport(fitViewport);
+        // FIT_CENTER preserves the composition, including side margins when the
+        // detail pane caps image height to its viewport. Manga keeps natural height
+        // unless the user explicitly enables full-viewport fit (#1498).
         holder.baseBind.illust.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         boolean changeSize; // = ratio 未知,需等图解码后由 rememberDecodedRatio 定 ratio

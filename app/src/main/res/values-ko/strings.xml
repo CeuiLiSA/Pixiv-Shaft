@@ -774,6 +774,8 @@
     <string name="artwork_v3_comment_jump_desc">플로팅 바에 댓글 영역으로 바로 이동하는 버튼 표시</string>
     <string name="artwork_v3_auto_expand_title">여러 장 자동 펼치기</string>
     <string name="artwork_v3_auto_expand_desc">여러 장 작품을 열 때 첫 장으로 접지 않고 모든 페이지를 바로 표시합니다</string>
+    <string name="illust_detail_fit_viewport_title">상세 페이지 이미지 전체 맞춤</string>
+    <string name="illust_detail_fit_viewport_desc">작품 상세 페이지에서 원본 비율을 유지해 이미지를 현재 화면 안에 온전히 표시하고, 세로가 긴 이미지는 좌우 여백을 두고 가운데 정렬합니다. 태블릿 레이아웃과 별개로 동작하며 홈 목록에는 영향을 주지 않습니다</string>
     <string name="string_452">다운로드 제한 유형</string>
     <string name="string_453">자동 시작 안 함</string>
     <string name="string_454">첫 번째 이미지 공유</string>

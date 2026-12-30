@@ -101,6 +101,14 @@
                 app:m3Accessory="toggle" />
 
             <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/illust_detail_fit_viewport"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3Title="@string/illust_detail_fit_viewport_title"
+                app:m3Desc="@string/illust_detail_fit_viewport_desc"
+                app:m3Accessory="toggle" />
+
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/detail_panel_collapsed"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"

@@ -5,12 +5,15 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
+import ceui.lisa.fragments.SettingsCatalog
 import ceui.lisa.utils.Settings
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -128,6 +132,168 @@ class PortraitViewportTest {
             assertEquals(base.measuredHeight, hd.measuredHeight)
         }
 
+    @Test
+    fun `fit viewport setting defaults off and persists via gson`() {
+        assertFalse(Settings().isIllustDetailFitViewport)
+
+        val legacy = Gson().fromJson("{\"tabletLayout\":false}", Settings::class.java)
+        assertFalse(legacy.isIllustDetailFitViewport)
+
+        val enabled = Settings().apply { isIllustDetailFitViewport = true }
+        val restored = Gson().fromJson(Gson().toJson(enabled), Settings::class.java)
+        assertTrue(restored.isIllustDetailFitViewport)
+    }
+
+    @Test
+    fun `settings catalog search hits illust detail fit viewport row`() {
+        val context = RuntimeEnvironment.getApplication()
+        for (query in listOf("详情页图片完整自适应", "完整自适应", "竖图", "平板", "fit viewport")) {
+            val hits = SettingsCatalog.search(context, query)
+            assertTrue(
+                "Expected SettingsCatalog.search(\"$query\") to hit illust_detail_fit_viewport",
+                hits.any { it.rowId == R.id.illust_detail_fit_viewport && it.category === SettingsCatalog.VIEWING },
+            )
+        }
+    }
+
+    @Test
+    fun `fit viewport setting works with tablet layout off across portrait landscape square and tall strips`() =
+        withImages(ratio = 2.0f, tabletLayout = false, fitViewportSetting = true) { list, base, hd ->
+            list.setPadding(0, 0, 0, 100)
+            layout(list, 1600, 2400)
+            assertEquals(2300, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+            assertEquals(2300, base.resolveDecodeMaxHeight(1600, 8192))
+
+            // 横图按宽铺满，不额外拉伸或裁剪
+            for (image in listOf(base, hd)) image.setHeightRatio(0.5625f)
+            layout(list, 1600, 2400)
+            assertEquals(900, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+
+            // 横屏大窗下的方图自然高超视口时同样完整收进视口
+            for (image in listOf(base, hd)) image.setHeightRatio(1.0f)
+            layout(list, 2400, 1500)
+            assertEquals(1400, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+
+            // 显式开启后超长竖图也完整收进视口；关掉选项即恢复按宽撑满
+            for (image in listOf(base, hd)) image.setHeightRatio(3.0f)
+            layout(list, 1600, 2400)
+            assertEquals(2300, base.measuredHeight)
+
+            Shaft.sSettings.isIllustDetailFitViewport = false
+            for (image in listOf(base, hd)) image.requestLayout()
+            layout(list, 1600, 2400)
+            assertEquals(4800, base.measuredHeight)
+
+            // 首页瀑布流等未 opt-in 的 DynamicHeightImageView 始终不受该选项影响
+            Shaft.sSettings.isIllustDetailFitViewport = true
+            for (image in listOf(base, hd)) {
+                image.setHeightRatio(2.0f)
+                image.setFitPortraitInViewport(false)
+            }
+            layout(list, 1600, 2400)
+            assertEquals(3200, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+        }
+
+    @Test
+    fun `fit viewport setting works on narrow pane and follows resize and padding changes`() =
+        withImages(ratio = 2.2f, tabletLayout = false, fitViewportSetting = true) { list, base, hd ->
+            layout(list, 400, 700)
+            assertEquals(700, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+
+            list.setPadding(0, 0, 0, 80)
+            layout(list, 400, 700)
+            assertEquals(620, base.measuredHeight)
+            assertEquals(620, base.resolveDecodeMaxHeight(400, 8192))
+
+            layout(list, 400, 580)
+            assertEquals(500, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+        }
+
+    @Test
+    fun `wrap content recycler view uses parent host bounds for classic detail page`() {
+        val oldSettings = Shaft.sSettings
+        Shaft.sSettings = Settings().apply {
+            isTabletLayout = false
+            isIllustDetailFitViewport = true
+        }
+        val host = Robolectric.buildActivity(FragmentActivity::class.java)
+        host.get().setTheme(R.style.AppTheme)
+        host.setup()
+        try {
+            val activity = host.get()
+            val frame = LayoutInflater.from(activity).inflate(R.layout.recy_illust_detail, null, false)
+            val base = frame.findViewById<DynamicHeightImageView>(R.id.illust)
+            val hd = frame.findViewById<DynamicHeightImageView>(R.id.illust_hd)
+            for (image in listOf(base, hd)) {
+                image.setHeightRatio(0.4f)
+                image.setFitPortraitInViewport(true)
+                image.visibility = View.VISIBLE
+            }
+            val list = RecyclerView(activity).apply {
+                layoutManager = LinearLayoutManager(activity)
+                adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                    override fun getItemCount() = 1
+                    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                        frame.layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        return object : RecyclerView.ViewHolder(frame) {}
+                    }
+                    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+                }
+            }
+            val holder = FrameLayout(activity).apply {
+                addView(
+                    list,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            activity.setContentView(holder)
+
+            fun layoutHolder(width: Int, height: Int) {
+                holder.layoutParams = holder.layoutParams.apply {
+                    this.width = width
+                    this.height = height
+                }
+                repeat(2) {
+                    holder.measure(
+                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                    )
+                    holder.layout(0, 0, width, height)
+                    shadowOf(Looper.getMainLooper()).idle()
+                }
+            }
+
+            // 首帧短图把 wrap_content 列表撑到 640px，随后换竖图不得被卡死在 640px，应按父容器 1800px 适配
+            layoutHolder(1600, 1800)
+            assertEquals(640, base.measuredHeight)
+
+            for (image in listOf(base, hd)) image.setHeightRatio(2.0f)
+            layoutHolder(1600, 1800)
+            assertEquals(1800, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+
+            // 模拟经典详情页底部抽屉定高后压缩 holder：图片须跟随收缩至 1500px
+            layoutHolder(1600, 1500)
+            assertEquals(1500, base.measuredHeight)
+            assertEquals(base.measuredHeight, hd.measuredHeight)
+        } finally {
+            host.pause().stop().destroy()
+            Shaft.sSettings = oldSettings
+        }
+    }
+
     private fun layout(list: RecyclerView, width: Int, height: Int) {
         // Keep the host's subsequent traversal from restoring its default 320dp window.
         list.layoutParams = list.layoutParams.apply {
@@ -136,8 +302,10 @@ class PortraitViewportTest {
         }
         // The viewport's first layout/resize schedules a second measurement of its images.
         repeat(2) {
-            list.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            list.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+            )
             list.layout(0, 0, width, height)
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -147,10 +315,14 @@ class PortraitViewportTest {
         pageCount: Int = 1,
         ratio: Float = 1.5f,
         tabletLayout: Boolean = true,
+        fitViewportSetting: Boolean = false,
         check: (RecyclerView, DynamicHeightImageView, DynamicHeightImageView) -> Unit,
     ) {
         val oldSettings = Shaft.sSettings
-        Shaft.sSettings = Settings().apply { setTabletLayout(tabletLayout) }
+        Shaft.sSettings = Settings().apply {
+            setTabletLayout(tabletLayout)
+            isIllustDetailFitViewport = fitViewportSetting
+        }
         val host = Robolectric.buildActivity(FragmentActivity::class.java)
         host.get().setTheme(R.style.AppTheme)
         host.setup()
@@ -184,8 +356,10 @@ class PortraitViewportTest {
                                 }
                             }
                         }
-                        item.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT)
+                        item.layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
                         return object : RecyclerView.ViewHolder(item) {}
                     }
                     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit

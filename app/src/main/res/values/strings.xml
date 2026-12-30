@@ -812,6 +812,8 @@
     <string name="artwork_v3_comment_jump_desc">悬浮胶囊中显示一键跳到评论区的按钮</string>
     <string name="artwork_v3_auto_expand_title">多图自动展开</string>
     <string name="artwork_v3_auto_expand_desc">进入多图作品时自动展开全部页面，不再折叠为第一页</string>
+    <string name="illust_detail_fit_viewport_title">详情页图片完整自适应</string>
+    <string name="illust_detail_fit_viewport_desc">在作品详情页按原比例将图片完整显示在当前可视区域内，细长竖图左右留白居中；独立于平板适配排版，不影响首页列表</string>
     <string name="string_452">下载限制类型</string>
     <string name="string_453">不自动下载</string>
     <string name="string_454">分享首图</string>

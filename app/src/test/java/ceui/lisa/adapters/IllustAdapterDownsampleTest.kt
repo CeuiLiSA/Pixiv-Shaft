@@ -12,6 +12,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.RecyIllustDetailBinding
@@ -119,6 +121,52 @@ class IllustAdapterDownsampleTest {
         val networkReq =
             configureRequest(adapter, holder, "https://img.test/a.jpg", 0, holder.baseBind.illust, localSource = false)
         assertEquals(DiskCacheStrategy.AUTOMATIC, networkReq.diskCacheStrategy)
+    }
+
+    @Test
+    fun `fit viewport setting opts manga into viewport fit and bounds decode height without tablet layout`() {
+        val manga = Illust(id = 3346L, type = "manga", page_count = 1, width = 1000, height = 2000)
+
+        Shaft.sSettings.isTabletLayout = false
+        Shaft.sSettings.isIllustDetailFitViewport = false
+        val defaultAdapter = createAdapter(manga)
+        val defaultHolder = bindPage(defaultAdapter)
+        assertFalse(ReflectionHelpers.getField<Boolean>(defaultHolder.baseBind.illust, "fitPortraitInViewport"))
+        assertFalse(ReflectionHelpers.getField<Boolean>(defaultHolder.baseBind.illustHd, "fitPortraitInViewport"))
+
+        Shaft.sSettings.isIllustDetailFitViewport = true
+        val fitAdapter = createAdapter(manga)
+        val fitHolder = bindPage(fitAdapter)
+        assertTrue(ReflectionHelpers.getField<Boolean>(fitHolder.baseBind.illust, "fitPortraitInViewport"))
+        assertTrue(ReflectionHelpers.getField<Boolean>(fitHolder.baseBind.illustHd, "fitPortraitInViewport"))
+
+        fitHolder.itemView.layoutParams = RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        val list = RecyclerView(host).apply {
+            layoutManager = LinearLayoutManager(host)
+            setPadding(0, 0, 0, 100)
+            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = 1
+                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = fitHolder
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+            }
+        }
+        host.setContentView(list, ViewGroup.LayoutParams(1600, 2400))
+        repeat(2) {
+            list.measure(
+                View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY),
+            )
+            list.layout(0, 0, 1600, 2400)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val fitReq =
+            configureRequest(fitAdapter, fitHolder, "file:///m.jpg", 0, fitHolder.baseBind.illust, localSource = true)
+        assertEquals(1600, fitReq.overrideWidth)
+        assertEquals(2300, fitReq.overrideHeight)
     }
 
     @Test

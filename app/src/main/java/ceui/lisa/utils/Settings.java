@@ -2497,6 +2497,17 @@ public class Settings {
         this.artworkV3AutoExpandMultiPage = artworkV3AutoExpandMultiPage;
     }
 
+    // 作品一级详情页：图片完整自适应（issue #1498），按原比例完整放入可视区域，独立于「平板适配排版」，默认关闭
+    private boolean illustDetailFitViewport = false;
+
+    public boolean isIllustDetailFitViewport() {
+        return illustDetailFitViewport;
+    }
+
+    public void setIllustDetailFitViewport(boolean illustDetailFitViewport) {
+        this.illustDetailFitViewport = illustDetailFitViewport;
+    }
+
     // 插画V3详情页 / 二级大图页：悬浮胶囊水平位置（issue #1090）。
     // 0=居中（默认），1=靠左，2=靠右；靠边时收藏心固定在外侧，下载/收藏顺序设置只在居中时生效。
     public static final int ARTWORK_V3_FAB_POSITION_CENTER = 0;

@@ -774,6 +774,8 @@
     <string name="artwork_v3_comment_jump_desc">Yüzen çubukta yorum bölümüne hızlı geçiş düğmesini göster</string>
     <string name="artwork_v3_auto_expand_title">Çok sayfalıyı otomatik aç</string>
     <string name="artwork_v3_auto_expand_desc">Çok sayfalı bir eser açıldığında ilk sayfaya katlamak yerine tüm sayfaları göster</string>
+    <string name="illust_detail_fit_viewport_title">Ayrıntı sayfasında görseli ekrana tam sığdır</string>
+    <string name="illust_detail_fit_viewport_desc">Eser ayrıntı sayfasında en-boy oranını koruyarak görselin tamamını görünür alana sığdırır, uzun dikey görselleri yan boşluklarla ortalar; tablet düzeninden bağımsızdır ve akışları etkilemez</string>
     <string name="string_452">İndirme sınırı</string>
     <string name="string_453">Otomatik başlat</string>
     <string name="string_454">İlk resmi paylaş</string>

@@ -772,6 +772,8 @@
     <string name="artwork_v3_comment_jump_desc">Tampilkan tombol di kapsul melayang untuk langsung ke kolom komentar</string>
     <string name="artwork_v3_auto_expand_title">Buka otomatis karya multi-gambar</string>
     <string name="artwork_v3_auto_expand_desc">Saat membuka karya multi-gambar, semua halaman dibuka otomatis, tidak lagi diciutkan ke halaman pertama</string>
+    <string name="illust_detail_fit_viewport_title">Sesuaikan gambar utuh di halaman detail</string>
+    <string name="illust_detail_fit_viewport_desc">Menjaga rasio asli agar seluruh gambar tampil utuh di area layar pada halaman detail karya, dengan gambar vertikal tinggi berada di tengah beserta ruang kosong kiri-kanan; terpisah dari tata letak tablet dan tidak memengaruhi beranda</string>
     <string name="string_452">Jenis pembatasan unduhan</string>
     <string name="string_453">Jangan unduh otomatis</string>
     <string name="string_454">Bagikan gambar pertama</string>

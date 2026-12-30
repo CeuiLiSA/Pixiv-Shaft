@@ -185,6 +185,7 @@ object SettingsCatalog {
         add(Entry(VIEWING, R.id.artwork_v3_fab_order_select, R.string.artwork_v3_fab_order_title, keywords = "按钮顺序 下载按钮 收藏按钮 左右 fab"))
         add(Entry(VIEWING, R.id.artwork_v3_show_comments, R.string.artwork_v3_show_comments_title, R.string.artwork_v3_show_comments_desc, keywords = "评论 评论区 关闭评论 隐藏评论 不看评论 留言 comments hide"))
         add(Entry(VIEWING, R.id.artwork_v3_auto_expand, R.string.artwork_v3_auto_expand_title, R.string.artwork_v3_auto_expand_desc, keywords = "多图 多P 多页 自动展开 展开剩余 第一页 多张 expand multi page"))
+        add(Entry(VIEWING, R.id.illust_detail_fit_viewport, R.string.illust_detail_fit_viewport_title, R.string.illust_detail_fit_viewport_desc, keywords = "详情页图片完整自适应 详情页 作品详情 插画详情 一级详情 图片完整自适应 完整自适应 完整显示 完整展示 自适应 适配 缩放 平板 竖屏 竖图 长图 留白 居中 超出屏幕 首屏 独立 fit viewport full image contain tablet portrait"))
         add(Entry(VIEWING, R.id.detail_panel_collapsed, R.string.detail_panel_collapsed_default, R.string.detail_panel_collapsed_default_desc, keywords = "折叠 收起 默认折叠 默认收起 作品详情 作品档案 详情面板 档案 collapse fold details profile"))
         add(Entry(VIEWING, R.id.novel_direct_reader, R.string.novel_direct_reader, R.string.novel_direct_reader_desc, keywords = "小说 正文 阅读器 略过详情 跳过详情 直接阅读 novel reader skip detail"))
         add(Entry(VIEWING, R.id.detail_transform_type, R.string.detail_page_transform_title, keywords = "一级详情 详情页 翻页 动画 翻页动画 切页 切页动画 过渡 转场 转场动画 特效 翻页特效 shader 着色器 液态溶变 液态 溶变 棱镜折光 棱镜 折光 水波涟漪 水波 涟漪 仿真卷页 卷页 胶片光融 胶片 光融 默认平移 平移 morph prism ripple curl luma bloom"))
