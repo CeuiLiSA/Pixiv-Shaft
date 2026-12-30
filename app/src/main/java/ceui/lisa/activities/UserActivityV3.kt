@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import ceui.lisa.R
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.SearchDao
 import ceui.lisa.databinding.ActivityUserV3Binding
 import ceui.lisa.helper.UserIllustJumpHelper
@@ -1350,12 +1351,19 @@ class UserActivityV3 : BaseActivity<ActivityUserV3Binding>() {
                 ) {
                     val nowMuted = !isMuted
                     val user = data.user
-                    lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserActivityV3)) {
-                        LocalRuleDb.execute {
-                            if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                    val viewModel = mUserViewModel
+                    JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@UserActivityV3)) {
+                        try {
+                            LocalRuleDb.execute {
+                                if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                            }
+                            viewModel.isUserMuted.value = nowMuted
+                            viewModel.refreshEvent.value = Event(100, 0L)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Timber.w(e, "UserActivityV3 user mute toggle failed")
                         }
-                        mUserViewModel.isUserMuted.value = nowMuted
-                        mUserViewModel.refreshEvent.value = Event(100, 0L)
                     }
                 }
                 item(getString(R.string.pixiv_block_menu)) {

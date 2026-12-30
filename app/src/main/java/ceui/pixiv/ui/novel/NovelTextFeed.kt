@@ -27,10 +27,10 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
-import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.activities.TemplateActivity
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.databinding.CellNovelAuthorBinding
 import ceui.lisa.databinding.CellNovelCaptionBinding
 import ceui.lisa.databinding.CellNovelHeaderBinding
@@ -902,15 +902,21 @@ fun novelTagsRenderer(
             // 不构造 previewIllustsJson——那是插画强类型的封面预览，置顶标签页对没有
             // 预览的记录会回退成关键词卡，语义正确。
             cell.binding.tagsFlow.onPinTag = { name, _, newPinned ->
-                lifecycleOwner.lifecycleScope.launch {
-                    LocalRuleDb.execute {
-                        PixivOperate.insertPinnedSearchHistory(
-                            name,
-                            SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
-                            newPinned,
-                        )
+                JavaAsync.appScope.launch {
+                    try {
+                        LocalRuleDb.execute {
+                            PixivOperate.insertPinnedSearchHistory(
+                                name,
+                                SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                                newPinned,
+                            )
+                        }
+                        Common.showToast(R.string.operate_success)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Timber.w(e, "novelTagsRenderer.onPinTag failed")
                     }
-                    Common.showToast(R.string.operate_success)
                 }
             }
         },

@@ -40,6 +40,7 @@ import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,9 +130,15 @@ class ActiveListV3Fragment : Fragment() {
 
         adapter.imagePageSaver = imagePageSaver
         adapter.onCancelItem = { uuid ->
-            lifecycleScope.launch(DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
+            JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
                 withContext(Dispatchers.IO) {
-                    runCatching { Manager.get().clearOne(uuid) }
+                    try {
+                        Manager.get().clearOne(uuid)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        Timber.tag(TAG).w(t, "clearOne failed")
+                    }
                 }
             }
         }
@@ -206,27 +213,38 @@ class ActiveListV3Fragment : Fragment() {
             // 加确认 dialog：destructive 操作不应一键直行 —— 用户误点损失大。
             setOnClickListener {
                 showClearConfirmDialog {
+                    val dao = queueDao
+                    val qdm = queueDownloadManager
                     JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
                         val failed = withContext(Dispatchers.IO) {
                             var anyFailed = false
-                            runCatching { Manager.get().clearAll() }
-                                .onFailure {
-                                    anyFailed = true
-                                    Timber.tag(TAG).w(it, "clearAll failed")
-                                }
+                            try {
+                                Manager.get().clearAll()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "clearAll failed")
+                            }
                             // 跟 QueueListV3Fragment 一致：同步取消 ugoira workers，否则
                             // 用户清完仍有 ugoira 正在跑、跑完还往用户图库写 GIF（违反"全清"）
-                            runCatching { queueDownloadManager.cancelOngoingUgoiraWorkers() }
-                                .onFailure {
-                                    anyFailed = true
-                                    Timber.tag(TAG).w(it, "cancelOngoingUgoiraWorkers failed")
-                                }
-                            runCatching { queueDao.deleteAll() }
-                                .onFailure {
-                                    anyFailed = true
-                                    Timber.tag(TAG).w(it, "queueDao.deleteAll failed")
-                                }
-                            queueDownloadManager.queueListInvalidations.tryEmit(Unit)
+                            try {
+                                qdm.cancelOngoingUgoiraWorkers()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "cancelOngoingUgoiraWorkers failed")
+                            }
+                            try {
+                                dao.deleteAll()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "queueDao.deleteAll failed")
+                            }
+                            qdm.queueListInvalidations.tryEmit(Unit)
                             anyFailed
                         }
                         if (failed) {

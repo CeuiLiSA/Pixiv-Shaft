@@ -44,7 +44,9 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import kotlin.math.roundToInt
 import ceui.pixiv.ui.navigation.TemplateRoute
 
@@ -175,6 +177,9 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
     }
 
     private fun applyMutedState(state: MutedState) {
+        originallyMuted.clear()
+        ineffective.clear()
+        selected.clear()
         tags.forEach { tag ->
             val record = state.mutedByName[tag.name] ?: return@forEach
             originallyMuted.add(tag.name)
@@ -404,31 +409,45 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
         // Dialog 需要 Activity 的 window token；dismiss 之后 fragment 的 getActivity() 可能已经空了，
         // 所以先抓住再关 sheet。
         val host = activity
+        val muteAuthor = authorSelected
+        val pageContext = DbCallTracker.pageContextElement(host)
         dismissAllowingStateLoss()
         val scope = JavaAsync.appScope
-        scope.launch {
-            val hits = if (toMute.isEmpty()) {
-                emptyList()
-            } else {
+        scope.launch(pageContext) {
+            val hits: List<TagRuleConflict.Hit>? = try {
                 LocalRuleDb.execute {
-                    // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
-                    // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
-                    val remainingMuted = if (toUnMute.isEmpty()) {
-                        IllustNovelFilter.getMutedTags()
+                    val conflicts = if (toMute.isEmpty()) {
+                        emptyList()
                     } else {
-                        IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
+                        // 排除本批即将取消屏蔽的标签：否则「取消勾选 A 同时勾选 B」会误报与 A 重叠，
+                        // 选「保留原有」后 toUnMute 仍会删掉 A，导致两条全丢。
+                        val remainingMuted = if (toUnMute.isEmpty()) {
+                            IllustNovelFilter.getMutedTags()
+                        } else {
+                            IllustNovelFilter.getMutedTags().filter { it.name !in toUnMute }
+                        }
+                        // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
+                        TagRuleConflict.findIncomingConflicts(
+                            toMute,
+                            false,
+                            remainingMuted,
+                            IllustNovelFilter.getAllowTags(),
+                        )
                     }
-                    // Java 方法的参数名对 Kotlin 不可见，只能按位置传。
-                    TagRuleConflict.findIncomingConflicts(
-                        toMute,
-                        false,
-                        remainingMuted,
-                        IllustNovelFilter.getAllowTags(),
-                    )
+                    if (conflicts.isEmpty()) {
+                        commitRules(toMute, toUnMute, user, muteAuthor)
+                        null
+                    } else {
+                        conflicts
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Timber.w(e, "MuteTagSheet.save failed")
+                return@launch
             }
-            if (hits.isEmpty()) {
-                LocalRuleDb.execute { commit(toMute, toUnMute, user) }
+            if (hits == null) {
                 showSavedToast()
                 return@launch
             }
@@ -437,11 +456,18 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
                 return@launch
             }
             TagRuleConflictDialog.show(host, hits) { keep ->
-                scope.launch {
-                    val toWrite = LocalRuleDb.execute {
-                        val resolved = TagRuleConflictDialog.resolve(hits, keep, toMute)
-                        commit(resolved, toUnMute, user)
-                        resolved
+                scope.launch(pageContext) {
+                    val toWrite = try {
+                        LocalRuleDb.execute {
+                            val resolved = TagRuleConflictDialog.resolve(hits, keep, toMute)
+                            commitRules(resolved, toUnMute, user, muteAuthor)
+                            resolved
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Timber.w(e, "MuteTagSheet conflict commit failed")
+                        return@launch
                     }
                     if (toWrite.isNotEmpty() || toUnMute.isNotEmpty() || user != null) {
                         showSavedToast()
@@ -449,27 +475,6 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
                 }
             }
         }
-    }
-
-    /** 真正落库。冲突裁决把 [toMute] 可能砍掉几条，其余部分与裁决无关，照常执行。 */
-    private fun commit(toMute: List<TagsBean>, toUnMute: Set<String>, user: User?) {
-        toMute.forEach { PixivOperate.muteTag(it) }
-        toUnMute.forEach { name ->
-            // 删除按主键 (name.hashCode(), MUTE_TAG) 走，只需要名字；toast 交给这里统一发一条。
-            PixivOperate.unMuteTag(TagsBean().apply { this.name = name }, false)
-        }
-        // 同样吞掉自带 toast：一次保存可能既动标签又动作者，连弹三条 toast 是噪音。
-        user?.let {
-            if (authorSelected) {
-                PixivOperate.muteUser(it, false)
-            } else {
-                PixivOperate.unMuteUser(it, false)
-            }
-        }
-    }
-
-    private fun showSavedToast() {
-        Common.showToast(Shaft.getContext().getString(R.string.operate_success))
     }
 
     override fun onStart() {
@@ -495,6 +500,32 @@ class MuteTagSheet : BottomSheetDialogFragment(R.layout.sheet_mute_tag) {
 
         /** 作者 argument key（[User] 本身 Serializable，整只带过来即可）。 */
         private const val KEY_AUTHOR = "mute_sheet_author"
+
+        /** 真正落库。放在伴生对象中，避免异步落库或冲突弹窗回调持有已关闭的 Fragment 实例。 */
+        private fun commitRules(
+            toMute: List<TagsBean>,
+            toUnMute: Set<String>,
+            user: User?,
+            muteAuthor: Boolean,
+        ) {
+            toMute.forEach { PixivOperate.muteTag(it) }
+            toUnMute.forEach { name ->
+                // 删除按主键 (name.hashCode(), MUTE_TAG) 走，只需要名字；toast 交给这里统一发一条。
+                PixivOperate.unMuteTag(TagsBean().apply { this.name = name }, false)
+            }
+            // 同样吞掉自带 toast：一次保存可能既动标签又动作者，连弹三条 toast 是噪音。
+            user?.let {
+                if (muteAuthor) {
+                    PixivOperate.muteUser(it, false)
+                } else {
+                    PixivOperate.unMuteUser(it, false)
+                }
+            }
+        }
+
+        private fun showSavedToast() {
+            Common.showToast(Shaft.getContext().getString(R.string.operate_success))
+        }
 
         /**
          * 唯一入口。空名字的标签直接滤掉——[PixivOperate.muteTag] 上来就 `name.hashCode()`，

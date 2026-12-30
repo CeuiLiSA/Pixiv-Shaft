@@ -46,6 +46,7 @@ import ceui.pixiv.utils.SystemBars
 import ceui.pixiv.witstudio.dialog.WitDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -77,9 +78,12 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
     private val viewModel by viewModels<SynonymDictViewModel>()
     private lateinit var adapter: DictAdapter
     private val searchDebounce = android.os.Handler(android.os.Looper.getMainLooper())
+    private var clearAllCheckJob: Job? = null
 
     override fun onDestroyView() {
         searchDebounce.removeCallbacksAndMessages(null)
+        clearAllCheckJob?.cancel()
+        clearAllCheckJob = null
         super.onDestroyView()
     }
 
@@ -254,7 +258,8 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
     private fun confirmClearAll() {
         val appContext = requireContext().applicationContext
         val scope = viewLifecycleOwner.lifecycleScope
-        scope.launch {
+        clearAllCheckJob?.cancel()
+        clearAllCheckJob = scope.launch {
             // 不依赖 totalCount 流的发射时序，避免数据未加载完时弹出「清空 0 个目标标签」的误导文案
             val targetCount = try {
                 withContext(Dispatchers.IO) { synonymDaoLazy.get().countTargets() }
@@ -268,7 +273,11 @@ class SynonymDictFragment : Fragment(R.layout.fragment_synonym_dict) {
                 Common.showToast(appContext.getString(R.string.synonym_dict_empty))
                 return@launch
             }
-            val host = context ?: return@launch
+            val host = context
+            val act = activity
+            if (!isAdded || host == null || act == null || act.isFinishing || act.isDestroyed) {
+                return@launch
+            }
             WitDialog.MessageDialogBuilder(host)
                 .setTitle(appContext.getString(R.string.synonym_clear_all))
                 .setMessage(appContext.getString(R.string.synonym_clear_all_confirm, targetCount))

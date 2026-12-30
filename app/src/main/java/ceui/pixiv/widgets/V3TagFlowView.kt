@@ -1,5 +1,6 @@
 package ceui.pixiv.widgets
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
@@ -25,6 +26,7 @@ import ceui.lisa.utils.SearchTypeUtil
 import ceui.loxia.Tag
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.ui.muted.TagRuleConflict
 import ceui.pixiv.ui.muted.TagRuleConflictDialog
 import ceui.pixiv.ui.prime.CorpusNavigation
@@ -42,8 +44,11 @@ import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.widget.WitTagFlowView
 import ceui.pixiv.witstudio.widget.WitTagItem
 import com.hjq.toast.Toaster
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 internal fun resolveTagTranslationColor(palette: V3Palette): Int {
     // 译文属"非原文"：一律走未增强口径，用户设的颜色不该被增强静默改掉。
@@ -72,6 +77,14 @@ class V3TagFlowView @JvmOverloads constructor(
     var onAppendToSearch: ((name: String) -> Unit)? = null
     /** 搜索首页在固定 / 屏蔽状态变化后刷新（固定区、热门标签行）；详情和 feed 无需额外处理。 */
     var onTagActionsChanged: Runnable? = null
+
+    private var pendingMenuJob: Job? = null
+
+    override fun onDetachedFromWindow() {
+        pendingMenuJob?.cancel()
+        pendingMenuJob = null
+        super.onDetachedFromWindow()
+    }
 
     override fun setItems(values: List<WitTagItem>) {
         values.forEach { item ->
@@ -105,13 +118,23 @@ class V3TagFlowView @JvmOverloads constructor(
     @JvmOverloads
     fun showTagActionMenu(name: String, translation: String?, allowTopicAuthors: Boolean = true) {
         val appContext = context.applicationContext ?: context
-        localScope().launch {
-            val (existing, alreadyMuted) = LocalRuleDb.execute {
-                val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
-                val alreadyMuted = AppDatabase.getAppDatabase(appContext).searchDao()
-                    .getTagMuteEntityByID(name.hashCode()) != null
-                existing to alreadyMuted
+        val wasAttached = isAttachedToWindow
+        pendingMenuJob?.cancel()
+        pendingMenuJob = localScope().launch(DbCallTracker.pageContextElement(context.findActivity())) {
+            val (existing, alreadyMuted) = try {
+                LocalRuleDb.execute {
+                    val existing = PixivOperate.getSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
+                    val alreadyMuted = AppDatabase.getAppDatabase(appContext).searchDao()
+                        .getTagMuteEntityByID(name.hashCode()) != null
+                    existing to alreadyMuted
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Timber.w(e, "V3TagFlowView.showTagActionMenu query failed")
+                return@launch
             }
+            if (!canShowHostDialog(wasAttached)) return@launch
             showTagActionMenu(name, translation, allowTopicAuthors, existing, alreadyMuted)
         }
     }
@@ -158,6 +181,7 @@ class V3TagFlowView @JvmOverloads constructor(
                 pinHandler.invoke(name, translated, !pinned)
                 onTagActionsChanged?.run()
             } else {
+                val wasAttached = isAttachedToWindow
                 launchLocalWrite {
                     LocalRuleDb.execute {
                         val preview = existing?.previewIllustsJson ?: buildPinnedTagPreviewJson(
@@ -174,7 +198,7 @@ class V3TagFlowView @JvmOverloads constructor(
                         )
                     }
                     Toaster.showShort(R.string.operate_success)
-                    onTagActionsChanged?.run()
+                    if (!wasAttached || isAttachedToWindow) onTagActionsChanged?.run()
                 }
             }
         }
@@ -266,6 +290,7 @@ class V3TagFlowView @JvmOverloads constructor(
             this.name = name
             this.translated_name = translated
         }
+        val wasAttached = isAttachedToWindow
         launchLocalWrite {
             // Java 方法的参数名对 Kotlin 不可见，这里只能按位置传。
             val hits: List<TagRuleConflict.Hit>? = LocalRuleDb.execute {
@@ -284,9 +309,10 @@ class V3TagFlowView @JvmOverloads constructor(
             }
             if (hits == null) {
                 Toaster.showShort(R.string.string_382)
-                onTagActionsChanged?.run()
+                if (!wasAttached || isAttachedToWindow) onTagActionsChanged?.run()
                 return@launchLocalWrite
             }
+            if (!canShowHostDialog(wasAttached)) return@launchLocalWrite
             TagRuleConflictDialog.show(context, hits) { keep ->
                 launchLocalWrite {
                     val toWrite = LocalRuleDb.execute {
@@ -297,7 +323,7 @@ class V3TagFlowView @JvmOverloads constructor(
                     // 选了「保留白名单」等于没加这条，什么都不该报——它本来就没进过名单，
                     // 说「已取消屏蔽」是答非所问。
                     if (toWrite.isNotEmpty()) Toaster.showShort(R.string.string_382)
-                    onTagActionsChanged?.run()
+                    if (!wasAttached || isAttachedToWindow) onTagActionsChanged?.run()
                 }
             }
         }
@@ -308,11 +334,18 @@ class V3TagFlowView @JvmOverloads constructor(
             this.name = name
             this.translated_name = translated
         }
+        val wasAttached = isAttachedToWindow
         launchLocalWrite {
             LocalRuleDb.execute { PixivOperate.unMuteTag(bean, false) }
             Toaster.showShort(R.string.string_383)
-            onTagActionsChanged?.run()
+            if (!wasAttached || isAttachedToWindow) onTagActionsChanged?.run()
         }
+    }
+
+    private fun canShowHostDialog(wasAttached: Boolean): Boolean {
+        if (wasAttached && !isAttachedToWindow) return false
+        val host = context.findActivity()
+        return host == null || (!host.isFinishing && !host.isDestroyed)
     }
 
     private fun localScope(): CoroutineScope {
@@ -321,12 +354,30 @@ class V3TagFlowView @JvmOverloads constructor(
     }
 
     private fun launchLocalWrite(block: suspend () -> Unit) {
-        localScope().launch { block() }
+        JavaAsync.appScope.launch(DbCallTracker.pageContextElement(context.findActivity())) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Timber.w(e, "V3TagFlowView local rule write failed")
+            }
+        }
     }
 
     private companion object {
         // 只记 API 已返回的官方译文；打开菜单不预取网络，搜索历史正文仍保持原文。
         val knownTranslations = LruCache<String, String>(256)
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (true) {
+        if (current is Activity) return current
+        val base = (current as? ContextWrapper)?.baseContext ?: return null
+        if (base === current) return null
+        current = base
     }
 }
 

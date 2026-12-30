@@ -14,6 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.SearchDao
 import ceui.lisa.databinding.ActivityNewUserBinding
 import ceui.lisa.fragments.FragmentHolder.Companion.newInstance
@@ -56,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 @AndroidEntryPoint
@@ -369,12 +371,19 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
                 ) {
                     val nowMuted = !isMuted
                     val user = data.user
-                    lifecycleScope.launch(DbCallTracker.pageContextElement(this@UActivity)) {
-                        LocalRuleDb.execute {
-                            if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                    val viewModel = mUserViewModel
+                    JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@UActivity)) {
+                        try {
+                            LocalRuleDb.execute {
+                                if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                            }
+                            viewModel.isUserMuted.setValue(nowMuted)
+                            viewModel.refreshEvent.setValue(Event(100, 0L))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Timber.w(e, "UActivity user mute toggle failed")
                         }
-                        mUserViewModel.isUserMuted.setValue(nowMuted)
-                        mUserViewModel.refreshEvent.setValue(Event(100, 0L))
                     }
                 }
                 item(getString(R.string.pixiv_block_menu)) {

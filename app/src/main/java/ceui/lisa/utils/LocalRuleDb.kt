@@ -22,9 +22,9 @@ object LocalRuleDb {
     /** 不需要等待结果的写入，供 Java 调用方复用同一条串行队列。 */
     @JvmStatic
     fun submit(block: Runnable) {
-        JavaAsync.appScope.launch {
+        JavaAsync.appScope.launch(dispatcher) {
             try {
-                withContext(dispatcher) { block.run() }
+                block.run()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

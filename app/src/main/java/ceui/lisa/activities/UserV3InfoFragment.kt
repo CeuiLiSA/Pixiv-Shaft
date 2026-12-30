@@ -12,8 +12,8 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.databinding.FragmentUserV3InfoBinding
 import ceui.lisa.helper.formatWebLinks
 import ceui.lisa.databinding.ItemV3ProfileChipBinding
@@ -76,7 +76,8 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
             val user = userViewModel.user.value?.user ?: return@OnCheckedChangeListener
             val desired = isChecked
             val generation = ++muteToggleGeneration
-            lifecycleScope.launch(DbCallTracker.pageContextElement(this@UserV3InfoFragment)) {
+            val viewModel = userViewModel
+            JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@UserV3InfoFragment)) {
                 val success = try {
                     LocalRuleDb.execute {
                         if (desired) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
@@ -90,10 +91,10 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
                 }
                 if (generation != muteToggleGeneration) return@launch
                 if (success) {
-                    userViewModel.isUserMuted.value = desired
-                    userViewModel.refreshEvent.value = Event(100, 0L)
+                    viewModel.isUserMuted.value = desired
+                    viewModel.refreshEvent.value = Event(100, 0L)
                 } else {
-                    val current = userViewModel.isUserMuted.value == true
+                    val current = viewModel.isUserMuted.value == true
                     val switch = _binding?.muteSwitch ?: return@launch
                     if (switch.isChecked != current) {
                         switch.setOnCheckedChangeListener(null)
