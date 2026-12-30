@@ -3853,4 +3853,15 @@
     <string name="detail_page_transform_luma_bloom_desc">Parlaklık öncelikli geçiş ve sinematik parıltı</string>
     <string name="detail_page_transform_none">Klasik Kaydırma</string>
     <string name="detail_page_transform_none_desc">Gölgelendiricisiz yerel yatay kaydırma</string>
+    <string name="detail_prefetch_title">Detay kapak ön yükleme</string>
+    <string name="detail_prefetch_desc">Yatay kaydırırken komşu eserlerin ilk görselini önbelleğe al</string>
+    <string name="detail_prefetch_summary">+%1$d / -%2$d · ×%3$d</string>
+    <string name="detail_prefetch_summary_off">Kapalı</string>
+    <string name="detail_prefetch_dialog_hint">Yalnızca komşu eserlerin ilk görselini önbelleğe alır (ek sayfa veya geçmiş kaydı oluşturmaz) ve orijinal görsel ayarına uyar. Mevcut eser önceliklidir; HTTP 429 durumunda otomatik beklenir.</string>
+    <string name="detail_prefetch_forward_label">Sonraki eserleri ön yükle</string>
+    <string name="detail_prefetch_backward_label">Önceki eserleri ön yükle</string>
+    <string name="detail_prefetch_concurrency_label">Eşzamanlı ön yükleme</string>
+    <string name="detail_prefetch_count_off">Kapalı</string>
+    <string name="detail_prefetch_count_value">%1$d</string>
+    <string name="detail_prefetch_concurrency_value">%1$d</string>
 </resources>

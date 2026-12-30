@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -319,6 +320,67 @@ class ImageLoadTaskTest {
 
         assertEquals(1, calls)
         assertTrue(task.state.value is ImageLoadState.Error)
+    }
+
+    @Test
+    fun `prefetch skips errored task and pauses unviewed original when cancelled`() = runTest {
+        var errorCalls = 0
+        val errored = ImageLoadTask(
+            request = ImageRequest("https://i.pximg.net/img-original/img/prefetch-error.jpg", isOriginal = true),
+            scope = this,
+            fetcher = object : ImageFetcher {
+                override suspend fun fetch(url: String, onProgress: (Int) -> Unit): File = error("unused")
+
+                override suspend fun fetchWithProgress(
+                    url: String,
+                    readPause: ImageReadPause?,
+                    onProgress: (ImageFetcher.Progress) -> Unit,
+                ): File {
+                    errorCalls++
+                    throw IOException("HTTP 404 Not Found")
+                }
+            },
+            elapsedRealtime = { 0L },
+        )
+        errored.start()
+        advanceUntilIdle()
+        assertEquals(1, errorCalls)
+        assertNull("prefetch must not retry previously failed task", errored.prefetch())
+        assertEquals(1, errorCalls)
+
+        lateinit var pause: ImageReadPause
+        val started = CompletableDeferred<Unit>()
+        val original = ImageLoadTask(
+            request = ImageRequest("https://i.pximg.net/img-original/img/prefetch-cancel.jpg", isOriginal = true),
+            scope = this,
+            fetcher = object : ImageFetcher {
+                override suspend fun fetch(url: String, onProgress: (Int) -> Unit): File = error("unused")
+
+                override suspend fun fetchWithProgress(
+                    url: String,
+                    readPause: ImageReadPause?,
+                    onProgress: (ImageFetcher.Progress) -> Unit,
+                ): File {
+                    pause = requireNotNull(readPause)
+                    started.complete(Unit)
+                    awaitCancellation()
+                }
+            },
+            elapsedRealtime = { 0L },
+        )
+
+        val job = launch { original.prefetch() }
+        runCurrent()
+        assertTrue(started.isCompleted)
+        assertTrue(!pause.isPaused)
+
+        job.cancel()
+        runCurrent()
+        assertTrue("cancelling prefetch with no view consumer must pause original transfer", pause.isPaused)
+
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertEquals(ImageLoadState.Idle, original.state.value)
     }
 
     private fun tempImageFile(name: String): File = File.createTempFile("imageloadtask-$name-", ".jpg").apply {

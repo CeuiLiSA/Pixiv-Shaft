@@ -29,11 +29,18 @@ import ceui.lisa.transformer.IllustDetailTransitionStyle;
 import ceui.lisa.utils.Common;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Settings;
+import ceui.pixiv.services.SettingsProvider;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.ui.comic.reader.ComicReaderSettings;
+import ceui.pixiv.ui.settings.DetailPrefetchDialog;
+import dagger.hilt.android.AndroidEntryPoint;
+import javax.inject.Inject;
 
 /** 设置 · 看图与详情 */
+@AndroidEntryPoint
 public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettingsViewingBinding> {
+
+    @Inject SettingsProvider settingsProvider;
 
     /**
      * RIFE 开关点了「开」但模型缺失、已跳下载页。此时开关只停在界面上的 on,设置尚未落盘;
@@ -197,6 +204,11 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
                 updateDetailTransformTypeLabel();
             });
         });
+
+        // 作品一级详情左右切换首图预加载（issue #1499）
+        updateDetailPrefetchLabel();
+        baseBind.detailPrefetch.setOnClickListener(v ->
+                DetailPrefetchDialog.show(mActivity, settingsProvider, this::updateDetailPrefetchLabel));
 
         // 作品二级详情翻页模式
         String[] transformerNames = PageTransformerHelper.getTransformerNames();
@@ -443,6 +455,12 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
         IllustDetailTransitionStyle style = IllustDetailTransitionStyle.fromId(
                 Shaft.sSettings.getDetailPageTransformerType());
         baseBind.detailTransformType.setText(style.getTitleRes());
+    }
+
+    private void updateDetailPrefetchLabel() {
+        if (baseBind == null || mContext == null) return;
+        baseBind.detailPrefetch.setText(
+                DetailPrefetchDialog.formatSummary(mContext, settingsProvider.current()));
     }
 
     private void updateArtworkV3FabPositionLabel() {
@@ -701,6 +719,7 @@ public class FragmentSettingsViewing extends SettingsPageFragment<FragmentSettin
             baseBind.ugoiraRifeEnable.setChecked(ceui.pixiv.ui.interpolate.RifePrefs.isEnabled());
             rifeSuppressToggleCallback = false;
             updateDetailTransformTypeLabel();
+            updateDetailPrefetchLabel();
         }
     }
 

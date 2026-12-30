@@ -3843,4 +3843,15 @@
     <string name="detail_page_transform_none">기본 슬라이드</string>
     <string name="detail_page_transform_none_desc">셰이더 없는 기본 좌우 슬라이드</string>
     <string name="network_test_dns_cf_image_edge">건너뜀(이미지 요청에 우선 사용하는 Cloudflare 엣지: %1$s)</string>
+    <string name="detail_prefetch_title">상세 페이지 표지 미리 불러오기</string>
+    <string name="detail_prefetch_desc">좌우 스와이프 시 앞뒤 작품의 첫 이미지를 미리 캐시</string>
+    <string name="detail_prefetch_summary">뒤 %1$d · 앞 %2$d · 동시 %3$d</string>
+    <string name="detail_prefetch_summary_off">꺼짐</string>
+    <string name="detail_prefetch_dialog_hint">주변 작품의 첫 번째 이미지만 캐시하며(추가 페이지 생성 및 기록 저장 없음) 원본 보기 설정을 따릅니다. 현재 작품을 우선 불러오며 HTTP 429 발생 시 자동으로 일시 중지합니다.</string>
+    <string name="detail_prefetch_forward_label">다음 작품 미리 불러오기</string>
+    <string name="detail_prefetch_backward_label">이전 작품 미리 불러오기</string>
+    <string name="detail_prefetch_concurrency_label">동시 미리 불러오기 수</string>
+    <string name="detail_prefetch_count_off">꺼짐</string>
+    <string name="detail_prefetch_count_value">%1$d개</string>
+    <string name="detail_prefetch_concurrency_value">%1$d장</string>
 </resources>

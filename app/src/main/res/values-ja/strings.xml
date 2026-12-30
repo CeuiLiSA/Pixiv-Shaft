@@ -3843,4 +3843,15 @@
     <string name="detail_page_transform_none">標準スライド</string>
     <string name="detail_page_transform_none_desc">シェーダーなしの通常横スライド</string>
     <string name="network_test_dns_cf_image_edge">スキップ（画像リクエストで優先する Cloudflare エッジ：%1$s）</string>
+    <string name="detail_prefetch_title">詳細ページの先読み</string>
+    <string name="detail_prefetch_desc">横スワイプ時に前後作品の1枚目を事前キャッシュ（原画設定に準拠）</string>
+    <string name="detail_prefetch_summary">後 %1$d · 前 %2$d · 同時 %3$d</string>
+    <string name="detail_prefetch_summary_off">オフ</string>
+    <string name="detail_prefetch_dialog_hint">前後作品の1枚目のみキャッシュします（余分なページ生成や閲覧履歴への記録なし）。画質は原画表示設定に従い、表示中の作品を優先し、429 制限時は自動で待機します。</string>
+    <string name="detail_prefetch_forward_label">次の作品を先読み</string>
+    <string name="detail_prefetch_backward_label">前の作品を先読み</string>
+    <string name="detail_prefetch_concurrency_label">同時先読み数</string>
+    <string name="detail_prefetch_count_off">オフ</string>
+    <string name="detail_prefetch_count_value">%1$d 件</string>
+    <string name="detail_prefetch_concurrency_value">%1$d 枚</string>
 </resources>

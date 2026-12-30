@@ -3870,4 +3870,15 @@
     <string name="detail_page_transform_luma_bloom_desc">Highlight-first dissolve with film light leak</string>
     <string name="detail_page_transform_none">Classic Slide</string>
     <string name="detail_page_transform_none_desc">Native horizontal swipe with no shader</string>
+    <string name="detail_prefetch_title">Detail cover preload</string>
+    <string name="detail_prefetch_desc">Pre-cache nearby artworks\' first image when swiping horizontally</string>
+    <string name="detail_prefetch_summary">+%1$d / -%2$d · ×%3$d</string>
+    <string name="detail_prefetch_summary_off">Off</string>
+    <string name="detail_prefetch_dialog_hint">Caches only the first image of nearby artworks (no extra pages or view history), matching the original-image setting. Current artwork always loads first, with automatic backoff on HTTP 429.</string>
+    <string name="detail_prefetch_forward_label">Preload next artworks</string>
+    <string name="detail_prefetch_backward_label">Preload previous artworks</string>
+    <string name="detail_prefetch_concurrency_label">Preload concurrency</string>
+    <string name="detail_prefetch_count_off">Off</string>
+    <string name="detail_prefetch_count_value">%1$d</string>
+    <string name="detail_prefetch_concurrency_value">%1$d</string>
 </resources>

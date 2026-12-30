@@ -133,6 +133,15 @@
                 app:m3Accessory="value" />
 
             <ceui.pixiv.widgets.M3SetRowView
+                android:id="@+id/detail_prefetch"
+                style="@style/M3SetRow"
+                android:background="@drawable/wit_row_mid"
+                app:m3TextsMarginEnd="160dp"
+                app:m3Title="@string/detail_prefetch_title"
+                app:m3Desc="@string/detail_prefetch_desc"
+                app:m3Accessory="value" />
+
+            <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/transform_type"
                 style="@style/M3SetRow"
                 android:background="@drawable/wit_row_mid"

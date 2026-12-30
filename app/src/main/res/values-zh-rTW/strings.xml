@@ -3841,4 +3841,15 @@
     <string name="detail_page_transform_luma_bloom_desc">畫面高光優先顯影與寬銀幕漏光</string>
     <string name="detail_page_transform_none">預設平移</string>
     <string name="detail_page_transform_none_desc">原生左右滑動，不使用著色器</string>
+    <string name="detail_prefetch_title">詳情頁首圖預載</string>
+    <string name="detail_prefetch_desc">左右滑切換作品時提前快取相鄰作品首圖，遵循原圖設定</string>
+    <string name="detail_prefetch_summary">後 %1$d · 前 %2$d · 並發 %3$d</string>
+    <string name="detail_prefetch_summary_off">已關閉</string>
+    <string name="detail_prefetch_dialog_hint">僅快取相鄰作品的第一張圖（不建立額外頁面、不計瀏覽紀錄），畫質跟隨「詳情頁面顯示原圖」。優先載入目前作品，遇到限流（429）時自動冷卻退避。</string>
+    <string name="detail_prefetch_forward_label">向後預載作品數</string>
+    <string name="detail_prefetch_backward_label">向前預載作品數</string>
+    <string name="detail_prefetch_concurrency_label">圖片預載並發數</string>
+    <string name="detail_prefetch_count_off">關閉</string>
+    <string name="detail_prefetch_count_value">%1$d 個</string>
+    <string name="detail_prefetch_concurrency_value">%1$d 張</string>
 </resources>

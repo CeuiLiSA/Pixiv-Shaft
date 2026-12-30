@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import android.view.ViewTreeObserver;
 
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.LifecycleOwnerKt;
 import androidx.viewpager.widget.ViewPager;
 import ceui.pixiv.events.AppEventBus;
 
@@ -26,9 +27,12 @@ import ceui.lisa.fragments.FragmentIllust;
 import ceui.lisa.fragments.FragmentImageDetail;
 import ceui.lisa.transformer.IllustDetailPageTransformer;
 import ceui.lisa.transformer.IllustDetailTransitionStyle;
+import ceui.pixiv.services.SettingsProvider;
 import ceui.pixiv.ui.common.TabletLayout;
 import ceui.pixiv.ui.common.IllustDetailFeedPagination;
 import ceui.pixiv.ui.detail.ArtworkV3Fragment;
+import ceui.pixiv.ui.detail.DetailIllustPrefetcher;
+import ceui.pixiv.ui.detail.DetailPrefetchCooldown;
 import ceui.lisa.helper.DeduplicateArrayList;
 import ceui.lisa.http.LegacyApiCalls;
 import ceui.lisa.model.ListIllust;
@@ -47,6 +51,8 @@ import javax.inject.Inject;
 public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Inject Analytics analytics;
+    @Inject SettingsProvider settingsProvider;
+    @Inject DetailPrefetchCooldown detailPrefetchCooldown;
 
     private String pageUUID = "";
     private String originPageUUID = "";
@@ -57,6 +63,7 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     private FrameQueue mFrameQueue;
     private LazyFragmentStatePagerAdapter mLazyAdapter;
     private IllustDetailPageTransformer mDetailPageTransformer;
+    private DetailIllustPrefetcher mPrefetcher;
     private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     /** 本页是否已经展示过一幅作品：GA4 illust_view 据此区分「从列表点进来」和「在详情里滑到」。 */
     private boolean viewedFirstIllust = false;
@@ -164,10 +171,21 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
             // 前后页保留 View 和 feed 数据以保证横滑手感，但 lifecycle 限制在 STARTED。
             baseBind.viewPager.setOffscreenPageLimit(1);
             mDetailPageTransformer = IllustDetailPageTransformer.attachTo(baseBind.viewPager);
+            mPrefetcher = DetailIllustPrefetcher.create(
+                    this,
+                    LifecycleOwnerKt.getLifecycleScope(this),
+                    settingsProvider,
+                    detailPrefetchCooldown,
+                    pageData::getList);
 
             IllustDetailFeedPagination feedPagination = pageData.getFeedPagination();
             if (feedPagination != null) {
-                feedPagination.bind(this, pageData.getList(), mLazyAdapter::notifyDataSetChanged);
+                feedPagination.bind(this, pageData.getList(), () -> {
+                    mLazyAdapter.notifyDataSetChanged();
+                    if (mPrefetcher != null && baseBind != null) {
+                        mPrefetcher.onListUpdated(baseBind.viewPager.getCurrentItem());
+                    }
+                });
             }
 
             ViewPager.OnPageChangeListener listener = new ViewPager.OnPageChangeListener() {
@@ -196,6 +214,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                             analytics.illustView(viewed.getType(), viewedFirstIllust);
                         }
                         viewedFirstIllust = true;
+                    }
+                    if (mPrefetcher != null) {
+                        mPrefetcher.onPageSelected(position);
                     }
 
                     if (position == (pageData.getList().size() - 1) || position == (pageData.getList().size() - 2)) {
@@ -227,6 +248,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
                                     if (baseBind.viewPager.getAdapter() != null) {
                                         baseBind.viewPager.getAdapter().notifyDataSetChanged();
                                     }
+                                    if (mPrefetcher != null) {
+                                        mPrefetcher.onListUpdated(baseBind.viewPager.getCurrentItem());
+                                    }
                                 }, pageData::finishNextPageLoad);
                             } else {
                                 Common.showLog("Container 不去请求下一页 00");
@@ -239,6 +263,9 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
                 @Override
                 public void onPageScrollStateChanged(int state) {
+                    if (mPrefetcher != null && baseBind != null) {
+                        mPrefetcher.onScrollStateChanged(state, baseBind.viewPager.getCurrentItem());
+                    }
                     if (feedPagination != null && state == ViewPager.SCROLL_STATE_DRAGGING
                             && baseBind.viewPager.getCurrentItem() == pageData.getList().size() - 1) {
                         feedPagination.loadMore(true);
@@ -317,6 +344,22 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mPrefetcher != null && baseBind != null) {
+            mPrefetcher.onHostStarted(baseBind.viewPager.getCurrentItem());
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mPrefetcher != null) {
+            mPrefetcher.onHostStopped();
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (mDetailPageTransformer != null) {
@@ -326,6 +369,10 @@ public class VActivity extends BaseActivity<ActivityViewPagerBinding> {
 
     @Override
     protected void onDestroy() {
+        if (mPrefetcher != null) {
+            mPrefetcher.onHostStopped();
+            mPrefetcher = null;
+        }
         if (mPreDrawListener != null && baseBind != null) {
             ViewTreeObserver observer = baseBind.viewPager.getViewTreeObserver();
             if (observer.isAlive()) {

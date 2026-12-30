@@ -3881,4 +3881,15 @@
     <string name="detail_page_transform_luma_bloom_desc">Проявление по яркости и кинематографичный блик</string>
     <string name="detail_page_transform_none">Обычный сдвиг</string>
     <string name="detail_page_transform_none_desc">Стандартное пролистывание без шейдера</string>
+    <string name="detail_prefetch_title">Предзагрузка обложек</string>
+    <string name="detail_prefetch_desc">Кэшировать первое изображение соседних работ при свайпе</string>
+    <string name="detail_prefetch_summary">+%1$d / -%2$d · ×%3$d</string>
+    <string name="detail_prefetch_summary_off">Выкл.</string>
+    <string name="detail_prefetch_dialog_hint">Кэшируется только первое изображение соседних работ без создания страниц и записи в историю. Качество соответствует настройке оригинала; текущая работа в приоритете, при HTTP 429 включается пауза.</string>
+    <string name="detail_prefetch_forward_label">Предзагрузка вперёд</string>
+    <string name="detail_prefetch_backward_label">Предзагрузка назад</string>
+    <string name="detail_prefetch_concurrency_label">Параллельная предзагрузка</string>
+    <string name="detail_prefetch_count_off">Выкл.</string>
+    <string name="detail_prefetch_count_value">%1$d</string>
+    <string name="detail_prefetch_concurrency_value">%1$d</string>
 </resources>

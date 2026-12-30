@@ -245,6 +245,34 @@ class ImageLoadTask(
         }
     }
 
+    /**
+     * 后台预取该图片直至终态（不重试已落入 [ImageLoadState.Error] 的任务，避免预加载引发重试风暴）。
+     *
+     * 与 [awaitFile] 一样持有一次 consumer 计数，从而在预取被取消（快速滑走 / 退后台）且无其他
+     * 视图消费者时，立即经 [ImageReadPause] 暂停原图读取并在宽限期后回收传输；同时不增加
+     * `viewportOwners`，前台视口原图加载期间自动受 [OriginalImageThrottle] 让流。
+     */
+    suspend fun prefetch(): File? {
+        val current = _state.value
+        if (current is ImageLoadState.Success && current.file.isUsableImageFile()) {
+            return current.file
+        }
+        if (current is ImageLoadState.Error) {
+            return null
+        }
+        retain()
+        try {
+            start()
+            return when (val terminal = state.first { it.isTerminal }) {
+                is ImageLoadState.Success -> terminal.file.takeIf { it.isUsableImageFile() }
+                is ImageLoadState.Error -> throw terminal.cause
+                else -> null
+            }
+        } finally {
+            release()
+        }
+    }
+
     private suspend fun awaitResult(
         onDetailedProgress: ((ImageLoadState.Loading) -> Unit)?,
         onProgress: (Int) -> Unit,
