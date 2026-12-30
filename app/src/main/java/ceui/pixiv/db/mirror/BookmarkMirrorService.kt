@@ -67,8 +67,8 @@ import javax.inject.Singleton
  *    还是关注，公开还是悄悄，同一时刻只有一个请求在飞；手上的一轮（回填 / 维护 / 重扫）没跑完不会换书架
  *    （见 [pickJob]，只有这一轮失败挂起时才会让位）。
  *    `limitedParallelism(1)` 保护的是引擎内部状态；它在挂起点会让出，所以串行的保证来自
- *    单循环，不是来自它。页与页之间恒定 [PAGE_INTERVAL_MS]（默认 5 秒 = 12 次/分，
- *    大约是 pixiv 读接口配额的十分之一）再叠随机抖动。真撞上 429 时不只是退避——
+ *    单循环，不是来自它。页与页之间恒定 [PAGE_INTERVAL_MS]（默认 3 秒 ≈ 18 次/分，
+ *    约占 pixiv 读接口配额的 15%）再叠随机抖动。真撞上 429 时不只是退避——
  *    **本次进程内的每页间隔会被永久放大**（[intervalMultiplier]），宁可慢一倍也不再撞第二次。
  * 2. **静默。** 不弹窗、不发通知、不占前台、不打断任何操作；出错只进 Timber。
  *    用户唯一能察觉它的地方，是收藏页上那条可选的进度条。
@@ -93,7 +93,7 @@ import javax.inject.Singleton
  *
  * ## 为什么是进程内长活协程而不是 WorkManager
  *
- * 首次回填是小时级的活（3 万条 ÷ 30 条/页 × 5 秒 ≈ 80 分钟），而 WorkManager 的单次
+ * 首次回填是小时级的活（3 万条 ÷ 30 条/页 × 3 秒 ≈ 50 分钟），而 WorkManager 的单次
  * Worker 有 10 分钟执行上限，拆成周期任务又会被系统按电量/待机随意推迟到几小时后。
  * 既然进度本来就每页落盘、随时可续，跟着进程活着最简单也最可控：用户用 app 的时候它慢慢
  * 往前挪，用户不用了它就停在断点上。
@@ -215,7 +215,7 @@ class BookmarkMirrorService internal constructor(
 
     /**
      * 撞过 429 之后本进程内的限速放大系数。**只增不减**：这一次会话里既然已经证明
-     * 5 秒还是太快，就没有理由再赌一次。进程重启回到 1.0（换了网络环境/时段，重新试探）。
+     * 基准间隔还是太快，就没有理由再赌一次。进程重启回到 1.0（换了网络环境/时段，重新试探）。
      */
     @Volatile
     private var intervalMultiplier: Double = 1.0
@@ -838,7 +838,7 @@ class BookmarkMirrorService internal constructor(
         run.newItems += written.newCount
         run.knownStreak = if (written.newCount == 0) run.knownStreak + page.items.size else 0
         // 防呆：服务端若把 next_url 原样回来（协议异常 / 中间层缓存），照翻下去就是
-        // 每 5 秒一次的永动机。判成到底，让这一轮正常收尾。
+        // 停不下来的永动机。判成到底，让这一轮正常收尾。
         val stuckCursor = page.nextUrl != null && page.nextUrl == run.cursor
         if (stuckCursor) {
             Timber.tag(TAG).w("[%s] next_url 与当前游标相同，判定到底以免空转", shelf.label)
@@ -1389,10 +1389,11 @@ class BookmarkMirrorService internal constructor(
         private const val TAG = "BookmarkMirror"
 
         /**
-         * 每页之间的基准间隔。5 秒 = 12 次/分，约为 pixiv 读接口配额（~120 次/分/IP）的
-         * 十分之一 —— 即使用户同时在正常刷 app，两边加起来也离限流线很远。
+         * 每页之间的基准间隔。3 秒（算上网络耗时约 18 次/分），约占 pixiv 读接口配额
+         * （~120 次/分）的 15% —— 给用户前台正常刷图留足余量；真撞上 429 时 ×1.6 自动降到
+         * 4.8 秒。实测依据见 `docs/pixiv-rate-limit.md`。
          */
-        const val PAGE_INTERVAL_MS: Long = 5_000L
+        const val PAGE_INTERVAL_MS: Long = 3_000L
 
         /** 间隔抖动比例，±15%。 */
         private const val JITTER_RATIO = 0.15

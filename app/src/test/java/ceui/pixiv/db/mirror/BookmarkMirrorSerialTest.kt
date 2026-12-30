@@ -38,8 +38,8 @@ import org.robolectric.util.ReflectionHelpers
  * 不会插进另一个书架的请求，而且两次请求之间的限速间隔跨内容类型共享。
  *
  * 跑的是真引擎（真协程、真 Room、真限速），只把网络换成可观测的假翻页器 —— 它在请求里挂起一段，
- * 正是「如果存在第二条执行路径，它就会趁这时发请求」的那个窗口。限速间隔是真实的 5 秒，
- * 所以这条测试要十来秒。
+ * 正是「如果存在第二条执行路径，它就会趁这时发请求」的那个窗口。限速间隔是真实的 3 秒，
+ * 所以这条测试要七八秒。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -159,10 +159,11 @@ class BookmarkMirrorSerialTest {
             assertEquals(2, illustIndexes.size)
             assertEquals("插画那一轮被关注插队了：$order", 1, illustIndexes[1] - illustIndexes[0])
 
-            // 限速间隔跨书架、跨内容类型共享（5 秒 ±15%）
+            // 限速间隔跨书架、跨内容类型共享（PAGE_INTERVAL_MS ±15%，3 秒时下限 2,550ms）
+            val minExpectedGapMs = (BookmarkMirrorService.PAGE_INTERVAL_MS * 0.80).toLong()
             done.zipWithNext().forEach { (a, b) ->
                 val gap = b.startedAt - a.endedAt
-                assertTrue("${a.shelf.label} → ${b.shelf.label} 只隔了 ${gap}ms", gap >= 4_000L)
+                assertTrue("${a.shelf.label} → ${b.shelf.label} 只隔了 ${gap}ms", gap >= minExpectedGapMs)
             }
 
             assertEquals(6, db.bookmarkMirrorDao().countOf(illustShelf.key))
