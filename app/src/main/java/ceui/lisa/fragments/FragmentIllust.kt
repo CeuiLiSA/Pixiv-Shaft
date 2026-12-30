@@ -63,6 +63,7 @@ import ceui.pixiv.ui.detail.bindSelectableTitleTap
 import ceui.pixiv.ui.detail.showArtworkTitleSearchMenu
 import ceui.pixiv.ui.detail.UgoiraPlayerAdapter
 import ceui.pixiv.ui.detail.ViewerPageLink
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.FragmentIllustBinding
 import ceui.pixiv.ui.muted.MuteTagSheet
@@ -74,8 +75,10 @@ import ceui.lisa.utils.Common
 import ceui.lisa.utils.SystemBarMetrics
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
+import ceui.pixiv.db.DbCallTracker
 import ceui.lisa.utils.SearchTypeUtil
 import ceui.lisa.utils.ShareIllust
 import ceui.pixiv.cache.ObjectPool
@@ -126,6 +129,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetBehavior.BottomSheetCallback
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialog.CheckableDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1078,13 +1082,27 @@ class FragmentIllust : BaseLazyFragment<FragmentIllustBinding>() {
         }
         flow.setOnItemLongClickListener(null)
         flow.onPinTag = { name, translated, pinned ->
-            val tag = ceui.lisa.models.TagsBean().apply {
-                this.name = name
-                this.translated_name = translated
+            JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@FragmentIllust)) {
+                try {
+                    LocalRuleDb.execute {
+                        val tag = ceui.lisa.models.TagsBean().apply {
+                            this.name = name
+                            this.translated_name = translated
+                        }
+                        PixivOperate.insertPinnedSearchHistory(
+                            name,
+                            SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                            pinned,
+                            if (pinned) buildPinnedTagPreviewJson(tag, illust) else null,
+                        )
+                    }
+                    Common.showToast(R.string.operate_success)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Timber.w(e, "FragmentIllust.onPinTag failed")
+                }
             }
-            PixivOperate.insertPinnedSearchHistory(name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
-                pinned, if (pinned) buildPinnedTagPreviewJson(tag, illust) else null)
-            Common.showToast(R.string.operate_success)
         }
         flow.onViewAuthorWorks = illust.user?.id?.takeIf { it > 0L }?.let { userId ->
             { tagName ->

@@ -32,6 +32,7 @@ import ceui.lisa.download.FileSizeUtil
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.queue.DownloadQueueDao
 import ceui.pixiv.ui.bulk.UgoiraInFlight
 import ceui.pixiv.ui.bulk.UgoiraPhase
@@ -39,6 +40,7 @@ import com.bumptech.glide.Glide
 import com.hjq.toast.Toaster
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import timber.log.Timber
 import ceui.pixiv.ui.bulk.QueueDownloadManager
@@ -126,6 +129,17 @@ class ActiveListV3Fragment : Fragment() {
         list.setHasFixedSize(true)
 
         adapter.imagePageSaver = imagePageSaver
+        adapter.onCancelItem = { uuid ->
+            JavaAsync.appScope.launch(Dispatchers.IO + DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
+                try {
+                    Manager.get().clearOne(uuid)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Timber.tag(TAG).w(t, "clearOne failed")
+                }
+            }
+        }
 
         // 断流文案「已断流N/10s」的分母：下载 client 的读超时秒数，运行时取、不硬编码。
         adapter.readTimeoutSeconds = downloadReadTimeoutSeconds()
@@ -197,18 +211,42 @@ class ActiveListV3Fragment : Fragment() {
             // 加确认 dialog：destructive 操作不应一键直行 —— 用户误点损失大。
             setOnClickListener {
                 showClearConfirmDialog {
-                    Manager.get().clearAll()
-                    // 跟 QueueListV3Fragment 一致：同步取消 ugoira workers，否则
-                    // 用户清完仍有 ugoira 正在跑、跑完还往用户图库写 GIF（违反"全清"）
-                    runCatching { queueDownloadManager.cancelOngoingUgoiraWorkers() }
                     val dao = queueDao
-                    JavaAsync.appScope.launch(Dispatchers.IO) {
-                        try {
-                            dao.deleteAll()
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (t: Throwable) {
-                            Timber.tag(TAG).w(t, "queueDao.deleteAll failed")
+                    val qdm = queueDownloadManager
+                    JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@ActiveListV3Fragment)) {
+                        val failed = withContext(Dispatchers.IO) {
+                            var anyFailed = false
+                            try {
+                                Manager.get().clearAll()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "clearAll failed")
+                            }
+                            // 跟 QueueListV3Fragment 一致：同步取消 ugoira workers，否则
+                            // 用户清完仍有 ugoira 正在跑、跑完还往用户图库写 GIF（违反"全清"）
+                            try {
+                                qdm.cancelOngoingUgoiraWorkers()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "cancelOngoingUgoiraWorkers failed")
+                            }
+                            try {
+                                dao.deleteAll()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                anyFailed = true
+                                Timber.tag(TAG).w(t, "queueDao.deleteAll failed")
+                            }
+                            qdm.queueListInvalidations.tryEmit(Unit)
+                            anyFailed
+                        }
+                        if (failed) {
+                            Toaster.showShort(R.string.clear_bulk_download_cache_failed)
                         }
                     }
                 }
@@ -690,6 +728,9 @@ private class ActiveAdapterV3 : ListAdapter<ActiveSnapshot, ActiveAdapterV3.VH>(
 
     var imagePageSaver: ceui.pixiv.download.ImagePageSaver? = null
 
+    /** 点击单条取消：DB/Gson 清理交给 fragment 切到 IO。 */
+    var onCancelItem: ((String) -> Unit)? = null
+
     companion object {
         private const val VIEW_TYPE_ACTIVE = 0
         private const val VIEW_TYPE_SINGLE = 1
@@ -792,7 +833,7 @@ private class ActiveAdapterV3 : ListAdapter<ActiveSnapshot, ActiveAdapterV3.VH>(
             }
         }
         h.cancelBtn.setOnClickListener {
-            Manager.get().clearOne(snap.item.uuid)
+            onCancelItem?.invoke(snap.item.uuid)
         }
     }
 

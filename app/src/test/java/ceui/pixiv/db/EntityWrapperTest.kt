@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteException
+import android.os.Looper
 import androidx.room.DatabaseConfiguration
 import androidx.room.InvalidationTracker
 import androidx.room.Room
@@ -36,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
@@ -406,6 +408,44 @@ class EntityWrapperTest {
             }
         } finally {
             commScope.close()
+        }
+    }
+
+    @Test
+    fun `deletePinnedUserAsync invokes onDone on success and stays silent when DB fails`() = runBlocking {
+        val wrapper = newWrapper()
+        val user = User(id = 707L, name = "pinned")
+        wrapper.pinUser(app, user)
+        wrapper.awaitIdle()
+
+        val doneCount = AtomicInteger(0)
+        val doneLatch = CountDownLatch(1)
+        wrapper.deletePinnedUserAsync(app, user.id) {
+            doneCount.incrementAndGet()
+            doneLatch.countDown()
+        }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (doneLatch.count > 0 && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, doneCount.get())
+        assertFalse(wrapper.isUserPinned(user.id))
+
+        wrapper.pinUser(app, user)
+        wrapper.awaitIdle()
+
+        ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", failingAppDatabase())
+        try {
+            val failedDone = AtomicBoolean(false)
+            wrapper.deletePinnedUserAsync(app, user.id) { failedDone.set(true) }
+            wrapper.awaitIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("onDone must not run when DB delete fails", failedDone.get())
+            assertTrue(wrapper.isUserPinned(user.id))
+        } finally {
+            ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         }
     }
 }

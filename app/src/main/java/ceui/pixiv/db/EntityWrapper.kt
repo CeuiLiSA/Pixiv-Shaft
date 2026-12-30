@@ -3,6 +3,7 @@ package ceui.pixiv.db
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import ceui.lisa.activities.Shaft
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -282,9 +283,34 @@ class EntityWrapper @JvmOverloads constructor(
      * 同样切到 [serialDispatcher]，与 fire-and-forget 的 [pinUser] / [unpinUser] 严格保序。
      */
     suspend fun deletePinnedUser(context: Context, userId: Long) {
+        deletePinnedUserInternal(context, userId)
+    }
+
+    private suspend fun deletePinnedUserInternal(context: Context, userId: Long): Boolean =
         withContext(serialDispatcher) {
-            if (deleteEntity(context, RecordType.PINNED_USER, userId)) {
+            val deleted = deleteEntity(context, RecordType.PINNED_USER, userId)
+            if (deleted) {
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.PINNED)
+            }
+            deleted
+        }
+
+    /**
+     * 供 legacy Java 页面使用：与 [deletePinnedUser] 同一条落库队列，仅在删除成功后回主线程回调 [onDone]，
+     * 让调用方在 DB 已删干净后再摘条/重载，不再和后台写入赛跑，也不在失败时误报成功。
+     */
+    fun deletePinnedUserAsync(context: Context, userId: Long, onDone: Runnable) {
+        JavaAsync.appScope.launch {
+            val deleted = try {
+                deletePinnedUserInternal(context.applicationContext ?: context, userId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                Timber.w(e, "deletePinnedUserAsync failed")
+                false
+            }
+            if (deleted) {
+                onDone.run()
             }
         }
     }

@@ -42,10 +42,13 @@ import ceui.pixiv.ui.novel.novelTagsRenderer
 import ceui.pixiv.ui.synonym.SynonymMatchView
 import ceui.pixiv.widgets.V3TagFlowView
 import ceui.pixiv.utils.pinnedTagTranslation
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
 import java.lang.reflect.Proxy
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -168,14 +171,83 @@ class AuthorTagMenuTest {
         }
         assertNull(authorAction(dialog))
         menuAction(dialog, R.string.string_442)!!.performClick()
+        awaitCondition {
+            PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)?.isPinned == true
+        }
         val pinned = PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)
         assertTrue(pinned.isPinned)
         assertEquals("官方译名", pinnedTagTranslation(pinned.previewIllustsJson))
         dialog = openMenu(flow)
         assertNotNull(menuAction(dialog, R.string.string_443))
         menuAction(dialog, R.string.string_443)!!.performClick()
+        awaitCondition {
+            PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)?.isPinned == false
+        }
         assertFalse(PixivOperate.getSearchHistory("menu-1146", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD).isPinned)
         assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `detail tag pin commits even when fragment view is absent`() {
+        com.hjq.toast.Toaster.init(RuntimeEnvironment.getApplication())
+        val flow = render(work("illust"))
+        val dialog = openMenu(flow)
+        assertNotNull(menuAction(dialog, R.string.string_442))
+        assertTrue(menuAction(dialog, R.string.string_442)!!.performClick())
+        awaitCondition {
+            PixivOperate.getSearchHistory("初音 ミク", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD)?.isPinned == true
+        }
+        assertTrue(PixivOperate.getSearchHistory("初音 ミク", SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD).isPinned)
+    }
+
+    @Test
+    fun `tag menu skips showing when host finishes during db lookup and cancels superseded lookup`() {
+        val flow = V3TagFlowView(host).apply {
+            setTagNames(listOf("tag-a", "tag-b"))
+        }
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        LocalRuleDb.submit {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            flow.showTagActionMenu("tag-a", null)
+            flow.showTagActionMenu("tag-b", null)
+        } finally {
+            release.countDown()
+        }
+
+        val shown = awaitShowingDialog()
+        val titles = (shown.window!!.decorView as ViewGroup).descendants
+            .filterIsInstance<TextView>()
+            .map { it.text.toString() }
+            .toList()
+        assertTrue("expected latest tag menu 'tag-b', got $titles", titles.any { it.contains("tag-b") })
+        assertFalse("superseded menu 'tag-a' must not win", titles.any { it.contains("tag-a") })
+        shown.dismiss()
+
+        val finishStarted = CountDownLatch(1)
+        val finishRelease = CountDownLatch(1)
+        LocalRuleDb.submit {
+            finishStarted.countDown()
+            finishRelease.await(5, TimeUnit.SECONDS)
+        }
+        try {
+            assertTrue(finishStarted.await(5, TimeUnit.SECONDS))
+            flow.showTagActionMenu("tag-a", null)
+            host.finish()
+        } finally {
+            finishRelease.countDown()
+        }
+
+        val drained = CountDownLatch(1)
+        LocalRuleDb.submit { drained.countDown() }
+        assertTrue(drained.await(5, TimeUnit.SECONDS))
+        idle()
+        val latest = ShadowDialog.getLatestDialog()
+        assertTrue(latest == null || !latest.isShowing)
     }
 
     @Test
@@ -255,8 +327,7 @@ class AuthorTagMenuTest {
             if (initialMatchGeneration == null) initialMatchGeneration = matchGeneration
             else assertEquals(initialMatchGeneration, matchGeneration)
             assertTrue(illustTag.getChildAt(0).performLongClick())
-            idle()
-            val dialog = ShadowDialog.getLatestDialog()
+            val dialog = awaitShowingDialog()
             assertTrue(requests.isEmpty())
             assertNull(shadowOf(host).nextStartedActivity)
             assertTrue(authorAction(dialog)!!.performClick())
@@ -337,9 +408,32 @@ class AuthorTagMenuTest {
 
     private fun openMenu(flow: V3TagFlowView): Dialog {
         assertTrue(flow.getChildAt(0).performLongClick())
-        idle()
+        val dialog = awaitShowingDialog()
         assertTrue(requests.isEmpty())
-        return ShadowDialog.getLatestDialog()
+        return dialog
+    }
+
+    private fun awaitShowingDialog(): Dialog {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            idle()
+            val dialog = ShadowDialog.getLatestDialog()
+            if (dialog != null && dialog.isShowing) return dialog
+            Thread.sleep(10)
+        }
+        idle()
+        val dialog = ShadowDialog.getLatestDialog()
+        assertNotNull("menu dialog did not appear", dialog)
+        return dialog!!
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            idle()
+            Thread.sleep(10)
+        }
+        idle()
     }
 
     /** 菜单行是文字的最近可点击祖先；文字与行之间可能隔着副标题列，不能写死 `parent`。 */

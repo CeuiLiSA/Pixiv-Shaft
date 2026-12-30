@@ -28,6 +28,7 @@ import ceui.lisa.activities.followedLabelRes
 import ceui.lisa.activities.unfollowUser
 import ceui.lisa.adapters.LAdapter
 import ceui.lisa.core.Container
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.core.PageData
 import ceui.lisa.databinding.CellCommentPreviewBinding
 import ceui.lisa.databinding.SectionV3ArchiveNoticeBinding
@@ -48,9 +49,11 @@ import ceui.lisa.utils.ClipBoardUtils
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SearchTypeUtil
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.plaza.PlazaPost
@@ -72,6 +75,9 @@ import ceui.pixiv.ui.user.binding_loadUserIcon
 import ceui.pixiv.utils.buildPinnedTagPreviewJson
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import timber.log.Timber
 import java.text.NumberFormat
 import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.haptic.WitHaptics
@@ -702,15 +708,28 @@ internal fun ArtworkV3Fragment.tagsRenderer() =
                 TagEditSheet.show(childFragmentManager, illust.id)
             }
             b.tagsFlow.onPinTag = { name, translated, newPinned ->
-                val tagBean = TagsBean().apply {
-                    this.name = name
-                    this.translated_name = translated
+                JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@tagsRenderer)) {
+                    try {
+                        LocalRuleDb.execute {
+                            val tagBean = TagsBean().apply {
+                                this.name = name
+                                this.translated_name = translated
+                            }
+                            val previewJson = if (newPinned) buildPinnedTagPreviewJson(tagBean, illust) else null
+                            PixivOperate.insertPinnedSearchHistory(
+                                name,
+                                SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD,
+                                newPinned,
+                                previewJson,
+                            )
+                        }
+                        Common.showToast(R.string.operate_success)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Timber.w(e, "ArtworkSectionRenderers.onPinTag failed")
+                    }
                 }
-                val previewJson = if (newPinned) buildPinnedTagPreviewJson(tagBean, illust) else null
-                PixivOperate.insertPinnedSearchHistory(
-                    name, SearchTypeUtil.SEARCH_TYPE_DB_KEYWORD, newPinned, previewJson,
-                )
-                Common.showToast(R.string.operate_success)
             }
         }
         b.tagsFlow.setTags(illust.tags.orEmpty())

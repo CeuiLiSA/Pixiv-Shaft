@@ -23,6 +23,7 @@ import ceui.pixiv.sync.notifyCloudSyncChanged
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogView
 import java.util.concurrent.Executors
+import timber.log.Timber
 
 /**
  * 同义词词典共享操作弹窗（issue #904）。
@@ -33,8 +34,8 @@ import java.util.concurrent.Executors
  * 日夜由 witstudio 自带的 values-night 处理，弹窗侧不需要挂任何皮肤管理器。
  * DB 写入后由 Room LiveData 驱动各处 UI 自动刷新，不需要手动回调链。
  *
- * 线程模型：全表级查询（getRecentTargets）放 [dbExecutor]；单目标索引查询（getTargetByName /
- * getSynonymsOfTarget 等，毫秒级）沿用项目 PixivOperate 的主线程同步模式。
+ * 线程模型：所有 DAO 读写（含单目标索引查询与写事务）都走 [dbExecutor] 单线程串行队列，
+ * 不在主线程碰 Room；弹窗 / toast / onDone 回调经 [mainHandler] 回主线程。
  */
 object SynonymOperate {
 
@@ -48,6 +49,18 @@ object SynonymOperate {
 
     private fun dao(context: Context): SynonymDao =
         AppDatabase.getAppDatabase(context).synonymDao()
+
+    private fun appContextOf(context: Context): Context =
+        context.applicationContext ?: context
+
+    private fun dismissIfShowing(dialog: WitDialog) {
+        if (!dialog.isShowing) return
+        try {
+            dialog.dismiss()
+        } catch (t: IllegalArgumentException) {
+            Timber.w(t, "dismiss synonym dialog failed")
+        }
+    }
 
     /** 后台查询回主线程弹窗前，确认宿主 Activity 还活着（避免 BadTokenException）。
      *  view 的 context 可能是 ContextThemeWrapper，要沿 wrapper 链找到底层 Activity 再判活。 */
@@ -135,19 +148,35 @@ object SynonymOperate {
         onDone: (() -> Unit)?,
     ) {
         val builder = WitDialog.EditTextDialogBuilder(context)
+        var submitting = false
         builder.setTitle(R.string.synonym_pick_target_by_name)
             .setPlaceholder(context.getString(R.string.synonym_new_target_hint))
             .setInputType(InputType.TYPE_CLASS_TEXT)
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.sure)) { dialog, _ ->
+                if (submitting) return@addAction
                 val name = builder.editText.text?.toString()?.trim().orEmpty()
-                val target = dao(context).getTargetByName(name)
-                if (target == null) {
-                    Common.showToast(context.getString(R.string.synonym_target_not_found, name))
-                    return@addAction
+                val appContext = appContextOf(context)
+                submitting = true
+                dbExecutor.execute {
+                    val target = try {
+                        dao(appContext).getTargetByName(name)
+                    } catch (t: Throwable) {
+                        Timber.w(t, "showPickTargetByNameDialog query failed")
+                        mainHandler.post { submitting = false }
+                        return@execute
+                    }
+                    mainHandler.post {
+                        submitting = false
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
+                        if (target == null) {
+                            Common.showToast(appContext.getString(R.string.synonym_target_not_found, name))
+                            return@post
+                        }
+                        dismissIfShowing(dialog)
+                        addSynonymChecked(context, target, tagName, translatedName, onDone)
+                    }
                 }
-                dialog.dismiss()
-                addSynonymChecked(context, target, tagName, translatedName, onDone)
             }
             .show()
     }
@@ -166,29 +195,51 @@ object SynonymOperate {
         onCreated: ((SynonymTargetEntity) -> Unit)? = null,
     ) {
         val builder = WitDialog.EditTextDialogBuilder(context)
+        var submitting = false
         builder.setTitle(R.string.synonym_new_target)
             .setPlaceholder(context.getString(R.string.synonym_new_target_hint))
             .setInputType(InputType.TYPE_CLASS_TEXT)
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.add)) { dialog, _ ->
+                if (submitting) return@addAction
                 val name = builder.editText.text?.toString()?.trim().orEmpty()
                 if (name.isEmpty() || name.contains(' ') || name.contains('　')) {
                     Common.showToast(context.getString(R.string.synonym_target_name_invalid))
                     return@addAction
                 }
-                if (dao(context).getTargetByName(name) != null) {
-                    Common.showToast(context.getString(R.string.synonym_target_exists))
-                    return@addAction
+                val appContext = appContextOf(context)
+                submitting = true
+                dbExecutor.execute {
+                    try {
+                        val dao = dao(appContext)
+                        if (dao.getTargetByName(name) != null) {
+                            mainHandler.post {
+                                submitting = false
+                                Common.showToast(appContext.getString(R.string.synonym_target_exists))
+                            }
+                            return@execute
+                        }
+                        val target = SynonymTargetEntity(name = name)
+                        var id = dao.insertTarget(target)
+                        if (id == -1L) {
+                            // IGNORE 策略下唯一索引冲突（并发写入等罕见情况）→ 复用已存在的行
+                            id = dao.getTargetByName(name)?.id ?: run {
+                                mainHandler.post { submitting = false }
+                                return@execute
+                            }
+                        }
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            submitting = false
+                            if (!canShowDialog(context) || !dialog.isShowing) return@post
+                            dismissIfShowing(dialog)
+                            onCreated?.invoke(target.copy(id = id))
+                        }
+                    } catch (t: Throwable) {
+                        Timber.w(t, "showCreateTargetDialog failed")
+                        mainHandler.post { submitting = false }
+                    }
                 }
-                val target = SynonymTargetEntity(name = name)
-                var id = dao(context).insertTarget(target)
-                if (id == -1L) {
-                    // IGNORE 策略下唯一索引冲突（并发写入等罕见情况）→ 复用已存在的行
-                    id = dao(context).getTargetByName(name)?.id ?: return@addAction
-                }
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                dialog.dismiss()
-                onCreated?.invoke(target.copy(id = id))
             }
             .show()
     }
@@ -197,33 +248,49 @@ object SynonymOperate {
     @JvmStatic
     fun showRenameTargetDialog(context: Context, target: SynonymTargetEntity) {
         val builder = WitDialog.EditTextDialogBuilder(context)
+        var submitting = false
         builder.setTitle(context.getString(R.string.synonym_rename_target_title, target.name))
             .setPlaceholder(context.getString(R.string.synonym_new_target_hint))
             .setDefaultText(target.name)
             .setInputType(InputType.TYPE_CLASS_TEXT)
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.sure)) { dialog, _ ->
+                if (submitting) return@addAction
                 val name = builder.editText.text?.toString()?.trim().orEmpty()
                 if (name.isEmpty() || name.contains(' ') || name.contains('　')) {
                     Common.showToast(context.getString(R.string.synonym_target_name_invalid))
                     return@addAction
                 }
-                val existing = dao(context).getTargetByName(name)
-                if (existing != null && existing.id != target.id) {
-                    // issue #905：与已有目标同名 → 不再报错阻止，转为二次确认后合并
-                    //（典型场景：用户自建 "Genshin" 与内置词典导入的 "原神" 并存，想合并成一个）
-                    dialog.dismiss()
-                    showMergeTargetDialog(context, source = target, dest = existing)
-                    return@addAction
+                val appContext = appContextOf(context)
+                submitting = true
+                dbExecutor.execute {
+                    val existing = try {
+                        dao(appContext).getTargetByName(name)
+                    } catch (t: Throwable) {
+                        Timber.w(t, "showRenameTargetDialog query failed")
+                        mainHandler.post { submitting = false }
+                        return@execute
+                    }
+                    mainHandler.post {
+                        submitting = false
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
+                        if (existing != null && existing.id != target.id) {
+                            // issue #905：与已有目标同名 → 不再报错阻止，转为二次确认后合并
+                            // （典型场景：用户自建 "Genshin" 与内置词典导入的 "原神" 并存，想合并成一个）
+                            dismissIfShowing(dialog)
+                            showMergeTargetDialog(context, source = target, dest = existing)
+                            return@post
+                        }
+                        if (name == target.name) {
+                            // 没改动 → 直接关掉，不弹无意义的确认
+                            dismissIfShowing(dialog)
+                            return@post
+                        }
+                        // issue #910：普通重命名也二次确认 —— 没删干净就粘贴/打错字时给个拦截点
+                        dismissIfShowing(dialog)
+                        showRenameTargetConfirm(context, target, name)
+                    }
                 }
-                if (name == target.name) {
-                    // 没改动 → 直接关掉，不弹无意义的确认
-                    dialog.dismiss()
-                    return@addAction
-                }
-                // issue #910：普通重命名也二次确认 —— 没删干净就粘贴/打错字时给个拦截点
-                dialog.dismiss()
-                showRenameTargetConfirm(context, target, name)
             }
             .show()
     }
@@ -239,10 +306,19 @@ object SynonymOperate {
             .setMessage(context.getString(R.string.synonym_rename_target_confirm, target.name, newName))
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.sure)) { dialog, _ ->
-                dao(context).renameTarget(target.id, newName)
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
+                val appContext = appContextOf(context)
+                dbExecutor.execute {
+                    try {
+                        dao(appContext).renameTarget(target.id, newName)
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            Common.showToast(appContext.getString(R.string.operate_success))
+                        }
+                    } catch (t: Throwable) {
+                        Timber.w(t, "renameTarget failed")
+                    }
+                }
             }
             .create()
             .show()
@@ -278,30 +354,39 @@ object SynonymOperate {
         source: SynonymTargetEntity,
         dest: SynonymTargetEntity,
     ) {
-        val db = AppDatabase.getAppDatabase(context)
-        val dao = db.synonymDao()
-        db.runInTransaction {
-            val destNorm = dest.name.trim().lowercase()
-            val seenNorms = dao.getSynonymsOfTarget(dest.id)
-                .mapTo(HashSet()) { it.name.trim().lowercase() }
-            dao.getSynonymsOfTarget(source.id).forEach { syn ->
-                val norm = syn.name.trim().lowercase()
-                if (norm == destNorm || !seenNorms.add(norm)) {
-                    dao.deleteSynonymById(syn.id)
-                } else {
-                    dao.moveSynonymToTarget(syn.id, dest.id)
+        val appContext = appContextOf(context)
+        dbExecutor.execute {
+            try {
+                val db = AppDatabase.getAppDatabase(appContext)
+                val dao = db.synonymDao()
+                db.runInTransaction {
+                    val destNorm = dest.name.trim().lowercase()
+                    val seenNorms = dao.getSynonymsOfTarget(dest.id)
+                        .mapTo(HashSet()) { it.name.trim().lowercase() }
+                    dao.getSynonymsOfTarget(source.id).forEach { syn ->
+                        val norm = syn.name.trim().lowercase()
+                        if (norm == destNorm || !seenNorms.add(norm)) {
+                            dao.deleteSynonymById(syn.id)
+                        } else {
+                            dao.moveSynonymToTarget(syn.id, dest.id)
+                        }
+                    }
+                    val sourceNorm = source.name.trim().lowercase()
+                    if (sourceNorm != destNorm && seenNorms.add(sourceNorm)) {
+                        dao.insertSynonym(SynonymTagEntity(targetId = dest.id, name = source.name))
+                    }
+                    // issue #910：被合并入的目标冒泡到「最近」顶部
+                    dao.touchTarget(dest.id, System.currentTimeMillis())
+                    dao.deleteTargetOnly(source.id)
                 }
+                notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                mainHandler.post {
+                    Common.showToast(appContext.getString(R.string.synonym_merged_into, source.name, dest.name))
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "mergeTargets failed")
             }
-            val sourceNorm = source.name.trim().lowercase()
-            if (sourceNorm != destNorm && seenNorms.add(sourceNorm)) {
-                dao.insertSynonym(SynonymTagEntity(targetId = dest.id, name = source.name))
-            }
-            // issue #910：被合并入的目标冒泡到「最近」顶部
-            dao.touchTarget(dest.id, System.currentTimeMillis())
-            dao.deleteTargetOnly(source.id)
         }
-        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-        Common.showToast(context.getString(R.string.synonym_merged_into, source.name, dest.name))
     }
 
     /** 删除目标标签（issue：删除要有二次确认；不同步删除用户已收藏的标签） */
@@ -314,10 +399,19 @@ object SynonymOperate {
             )
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.synonym_delete)) { dialog, _ ->
-                dao(context).deleteTargetWithSynonyms(target.id)
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
+                val appContext = appContextOf(context)
+                dbExecutor.execute {
+                    try {
+                        dao(appContext).deleteTargetWithSynonyms(target.id)
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            Common.showToast(appContext.getString(R.string.operate_success))
+                        }
+                    } catch (t: Throwable) {
+                        Timber.w(t, "deleteTargetWithSynonyms failed")
+                    }
+                }
             }
             .create()
             .show()
@@ -405,9 +499,19 @@ object SynonymOperate {
             // issue：将备注添加为同义词（在该同义词所属的目标标签下）
             labels.add(context.getString(R.string.synonym_remark_to_synonym))
             actions.add {
-                val target = dao(context).getTargetById(synonym.targetId)
-                if (target != null) {
-                    addSynonymChecked(context, target, synonym.remark!!.trim(), null, null)
+                val appContext = appContextOf(context)
+                dbExecutor.execute {
+                    val target = try {
+                        dao(appContext).getTargetById(synonym.targetId)
+                    } catch (t: Throwable) {
+                        Timber.w(t, "getTargetById failed")
+                        null
+                    }
+                    if (target != null) {
+                        mainHandler.post {
+                            addSynonymChecked(context, target, synonym.remark!!.trim(), null, null)
+                        }
+                    }
                 }
             }
             // issue：点击备注 → 搜索备注（管理页单击整行搜的是原文，备注搜索从这里走）
@@ -466,19 +570,35 @@ object SynonymOperate {
     /** 手动输入目标标签名移动（不在最近列表里的旧目标） */
     private fun showMoveSynonymByNameDialog(context: Context, synonym: SynonymTagEntity) {
         val builder = WitDialog.EditTextDialogBuilder(context)
+        var submitting = false
         builder.setTitle(R.string.synonym_pick_target_by_name)
             .setPlaceholder(context.getString(R.string.synonym_new_target_hint))
             .setInputType(InputType.TYPE_CLASS_TEXT)
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.sure)) { dialog, _ ->
+                if (submitting) return@addAction
                 val name = builder.editText.text?.toString()?.trim().orEmpty()
-                val target = dao(context).getTargetByName(name)
-                if (target == null) {
-                    Common.showToast(context.getString(R.string.synonym_target_not_found, name))
-                    return@addAction
+                val appContext = appContextOf(context)
+                submitting = true
+                dbExecutor.execute {
+                    val target = try {
+                        dao(appContext).getTargetByName(name)
+                    } catch (t: Throwable) {
+                        Timber.w(t, "showMoveSynonymByNameDialog query failed")
+                        mainHandler.post { submitting = false }
+                        return@execute
+                    }
+                    mainHandler.post {
+                        submitting = false
+                        if (!canShowDialog(context) || !dialog.isShowing) return@post
+                        if (target == null) {
+                            Common.showToast(appContext.getString(R.string.synonym_target_not_found, name))
+                            return@post
+                        }
+                        dismissIfShowing(dialog)
+                        doMoveSynonym(context, synonym, target)
+                    }
                 }
-                dialog.dismiss()
-                doMoveSynonym(context, synonym, target)
             }
             .show()
     }
@@ -493,19 +613,28 @@ object SynonymOperate {
         dest: SynonymTargetEntity,
     ) {
         if (dest.id == synonym.targetId) return
-        val dao = dao(context)
-        val norm = synonym.name.trim().lowercase()
-        val covered = norm == dest.name.trim().lowercase() ||
-                dao.getSynonymsOfTarget(dest.id).any { it.name.trim().lowercase() == norm }
-        if (covered) {
-            dao.deleteSynonymById(synonym.id)
-        } else {
-            dao.moveSynonymToTarget(synonym.id, dest.id)
+        val appContext = appContextOf(context)
+        dbExecutor.execute {
+            try {
+                val dao = dao(appContext)
+                val norm = synonym.name.trim().lowercase()
+                val covered = norm == dest.name.trim().lowercase() ||
+                    dao.getSynonymsOfTarget(dest.id).any { it.name.trim().lowercase() == norm }
+                if (covered) {
+                    dao.deleteSynonymById(synonym.id)
+                } else {
+                    dao.moveSynonymToTarget(synonym.id, dest.id)
+                }
+                // issue #910：被移入的目标冒泡到「最近」顶部
+                dao.touchTarget(dest.id, System.currentTimeMillis())
+                notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                mainHandler.post {
+                    Common.showToast(appContext.getString(R.string.synonym_moved_to, dest.name))
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "doMoveSynonym failed")
+            }
         }
-        // issue #910：被移入的目标冒泡到「最近」顶部
-        dao.touchTarget(dest.id, System.currentTimeMillis())
-        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-        Common.showToast(context.getString(R.string.synonym_moved_to, dest.name))
     }
 
     /**
@@ -561,10 +690,19 @@ object SynonymOperate {
                     return@addAction
                 }
                 val newRemark = remarkEdit.text?.toString()?.trim()?.ifEmpty { null }
-                dao(context).updateSynonym(synonym.id, newName, newRemark)
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
+                val appContext = appContextOf(context)
+                dbExecutor.execute {
+                    try {
+                        dao(appContext).updateSynonym(synonym.id, newName, newRemark)
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            Common.showToast(appContext.getString(R.string.operate_success))
+                        }
+                    } catch (t: Throwable) {
+                        Timber.w(t, "updateSynonym failed")
+                    }
+                }
             }
             .create()
             .show()
@@ -578,10 +716,19 @@ object SynonymOperate {
             .setMessage(context.getString(R.string.synonym_delete_synonym_confirm, synonym.name))
             .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
             .addAction(context.getString(R.string.synonym_delete)) { dialog, _ ->
-                dao(context).deleteSynonymById(synonym.id)
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                Common.showToast(context.getString(R.string.operate_success))
                 dialog.dismiss()
+                val appContext = appContextOf(context)
+                dbExecutor.execute {
+                    try {
+                        dao(appContext).deleteSynonymById(synonym.id)
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            Common.showToast(appContext.getString(R.string.operate_success))
+                        }
+                    } catch (t: Throwable) {
+                        Timber.w(t, "deleteSynonymById failed")
+                    }
+                }
             }
             .create()
             .show()
@@ -606,54 +753,69 @@ object SynonymOperate {
         remark: String?,
         onDone: (() -> Unit)?,
     ) {
-        val dao = dao(context)
         val norm = name.trim().lowercase()
         if (norm == target.name.trim().lowercase()) {
             // 与目标标签自身同名（目标名已参与匹配），没有备注可补 → 维持原行为
             Common.showToast(context.getString(R.string.synonym_already_in_target))
             return
         }
-        val existingInTarget = dao.getSynonymsOfTarget(target.id)
-            .firstOrNull { it.name.trim().lowercase() == norm }
-        if (existingInTarget != null) {
-            // issue #910「完全更优时覆盖」：新词带备注、旧词无备注、名字归一相同 → 补全备注，不再驳回。
-            // 内置词典同义词备注大多为空，把作品标签连译文加进来时直接补上，省去手动改的纠结。
-            val newRemark = remark?.trim()?.ifEmpty { null }
-            if (newRemark != null && existingInTarget.remark.isNullOrBlank()) {
-                dao.updateSynonymRemark(existingInTarget.id, newRemark)
-                dao.touchTarget(target.id, System.currentTimeMillis())
-                notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-                Common.showToast(context.getString(R.string.synonym_remark_filled, target.name))
-                onDone?.invoke()
-                return
-            }
-            Common.showToast(context.getString(R.string.synonym_already_in_target))
-            return
-        }
-        val usedElsewhere = dao.getSynonymsByName(name)
-            .firstOrNull { it.targetId != target.id }
-        if (usedElsewhere != null) {
-            val otherTarget = dao.getTargetById(usedElsewhere.targetId)
-            WitDialog.MessageDialogBuilder(context)
-                .setTitle(name)
-                .setMessage(
-                    context.getString(
-                        R.string.synonym_in_other_target_confirm,
-                        name, otherTarget?.name ?: "?", target.name
-                    )
-                )
-                .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
-                .addAction(context.getString(R.string.synonym_force_add)) { dialog, _ ->
-                    doInsertSynonym(context, target, name, remark)
-                    dialog.dismiss()
-                    onDone?.invoke()
+        val appContext = appContextOf(context)
+        dbExecutor.execute {
+            try {
+                val dao = dao(appContext)
+                val existingInTarget = dao.getSynonymsOfTarget(target.id)
+                    .firstOrNull { it.name.trim().lowercase() == norm }
+                if (existingInTarget != null) {
+                    // issue #910「完全更优时覆盖」：新词带备注、旧词无备注、名字归一相同 → 补全备注，不再驳回。
+                    // 内置词典同义词备注大多为空，把作品标签连译文加进来时直接补上，省去手动改的纠结。
+                    val newRemark = remark?.trim()?.ifEmpty { null }
+                    if (newRemark != null && existingInTarget.remark.isNullOrBlank()) {
+                        dao.updateSynonymRemark(existingInTarget.id, newRemark)
+                        dao.touchTarget(target.id, System.currentTimeMillis())
+                        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+                        mainHandler.post {
+                            Common.showToast(appContext.getString(R.string.synonym_remark_filled, target.name))
+                            onDone?.invoke()
+                        }
+                        return@execute
+                    }
+                    mainHandler.post {
+                        Common.showToast(appContext.getString(R.string.synonym_already_in_target))
+                    }
+                    return@execute
                 }
-                .create()
-                .show()
-            return
+                val usedElsewhere = dao.getSynonymsByName(name)
+                    .firstOrNull { it.targetId != target.id }
+                if (usedElsewhere != null) {
+                    val otherTarget = dao.getTargetById(usedElsewhere.targetId)
+                    mainHandler.post {
+                        if (!canShowDialog(context)) return@post
+                        WitDialog.MessageDialogBuilder(context)
+                            .setTitle(name)
+                            .setMessage(
+                                context.getString(
+                                    R.string.synonym_in_other_target_confirm,
+                                    name,
+                                    otherTarget?.name ?: "?",
+                                    target.name,
+                                )
+                            )
+                            .addAction(context.getString(R.string.cancel)) { dialog, _ -> dialog.dismiss() }
+                            .addAction(context.getString(R.string.synonym_force_add)) { dialog, _ ->
+                                dialog.dismiss()
+                                doInsertSynonym(appContext, target, name, remark, onDone)
+                            }
+                            .create()
+                            .show()
+                    }
+                    return@execute
+                }
+                insertSynonymOnDbThread(appContext, target, name, remark)
+                mainHandler.post { onDone?.invoke() }
+            } catch (t: Throwable) {
+                Timber.w(t, "addSynonymChecked failed")
+            }
         }
-        doInsertSynonym(context, target, name, remark)
-        onDone?.invoke()
     }
 
     private fun doInsertSynonym(
@@ -661,14 +823,36 @@ object SynonymOperate {
         target: SynonymTargetEntity,
         name: String,
         remark: String?,
+        onDone: (() -> Unit)? = null,
     ) {
-        val dao = dao(context)
+        val appContext = appContextOf(context)
+        dbExecutor.execute {
+            try {
+                insertSynonymOnDbThread(appContext, target, name, remark)
+                mainHandler.post { onDone?.invoke() }
+            } catch (t: Throwable) {
+                Timber.w(t, "doInsertSynonym failed")
+            }
+        }
+    }
+
+    /** 必须已在 [dbExecutor] 上调用。 */
+    private fun insertSynonymOnDbThread(
+        context: Context,
+        target: SynonymTargetEntity,
+        name: String,
+        remark: String?,
+    ) {
+        val appContext = appContextOf(context)
+        val dao = dao(appContext)
         dao.insertSynonym(
             SynonymTagEntity(targetId = target.id, name = name, remark = remark)
         )
         // issue #910：收到新同义词的目标冒泡到「最近」顶部（手动输入旧目标后也能刷新）
         dao.touchTarget(target.id, System.currentTimeMillis())
-        notifyCloudSyncChanged(context, SyncCollections.SYNONYMS)
-        Common.showToast(context.getString(R.string.synonym_added_to, target.name))
+        notifyCloudSyncChanged(appContext, SyncCollections.SYNONYMS)
+        mainHandler.post {
+            Common.showToast(appContext.getString(R.string.synonym_added_to, target.name))
+        }
     }
 }

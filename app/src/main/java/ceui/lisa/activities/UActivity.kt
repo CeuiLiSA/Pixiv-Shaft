@@ -14,6 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.lisa.core.JavaAsync
 import ceui.lisa.database.SearchDao
 import ceui.lisa.databinding.ActivityNewUserBinding
 import ceui.lisa.fragments.FragmentHolder.Companion.newInstance
@@ -25,9 +26,11 @@ import ceui.lisa.models.UserDetailResponse
 import ceui.lisa.models.UserFollowDetail
 import ceui.lisa.utils.Common
 import ceui.lisa.utils.GlideUtil
+import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.Params
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.utils.SystemBarMetrics
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.EntityWrapper
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -54,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import ceui.pixiv.ui.navigation.TemplateRoute
 
 @AndroidEntryPoint
@@ -365,14 +369,22 @@ class UActivity : BaseActivity<ActivityNewUserBinding>(), Display<UserDetailResp
                     if (isMuted) getString(R.string.cancel_block_this_users_work)
                     else getString(R.string.block_this_users_work)
                 ) {
-                    if (isMuted) {
-                        PixivOperate.unMuteUser(data.user)
-                        mUserViewModel.isUserMuted.setValue(false)
-                    } else {
-                        PixivOperate.muteUser(data.user)
-                        mUserViewModel.isUserMuted.setValue(true)
+                    val nowMuted = !isMuted
+                    val user = data.user
+                    val viewModel = mUserViewModel
+                    JavaAsync.appScope.launch(DbCallTracker.pageContextElement(this@UActivity)) {
+                        try {
+                            LocalRuleDb.execute {
+                                if (nowMuted) PixivOperate.muteUser(user) else PixivOperate.unMuteUser(user)
+                            }
+                            viewModel.isUserMuted.setValue(nowMuted)
+                            viewModel.refreshEvent.setValue(Event(100, 0L))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Timber.w(e, "UActivity user mute toggle failed")
+                        }
                     }
-                    mUserViewModel.refreshEvent.setValue(Event(100, 0L))
                 }
                 item(getString(R.string.pixiv_block_menu)) {
                     ceui.pixiv.ui.user.PixivBlockOperate.showBlockDialog(this@UActivity, data.user, isMuted) {

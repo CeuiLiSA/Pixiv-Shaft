@@ -1,6 +1,7 @@
 package ceui.lisa.activities
 
 import android.app.Dialog
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -29,6 +30,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
@@ -81,6 +83,7 @@ class SearchTagDeletionTest {
         records.reverse()
         action(confirmed, R.string.action_delete).performClick()
         assertFalse(confirmed.isShowing)
+        awaitCondition { db.searchDao().getRecentUnpinned(50).map { it.id } == listOf(2) }
         assertEquals(listOf(2), db.searchDao().getRecentUnpinned(50).map { it.id })
     }
 
@@ -130,6 +133,15 @@ class SearchTagDeletionTest {
         assertTrue(it.isShowing)
         assertEquals(it.context.getColor(ceui.pixiv.witstudio.R.color.wit_danger),
             action(it, R.string.action_delete).currentTextColor)
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun action(dialog: Dialog, label: Int): TextView =
