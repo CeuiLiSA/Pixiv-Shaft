@@ -48,7 +48,10 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [35], application = DownloadPublicationTest.TestApplication::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class DownloadPublicationTest {
-    class TestApplication : Shaft() { override fun onCreate() = Unit }
+    class TestApplication : Shaft() {
+        override fun onCreate() = Unit
+    }
+
     @get:Rule val temp = TemporaryFolder()
     private val context get() = RuntimeEnvironment.getApplication() as TestApplication
     private lateinit var db: AppDatabase
@@ -67,9 +70,13 @@ class DownloadPublicationTest {
         }
         manager = ReflectionHelpers.callConstructor(Manager::class.java)
         ReflectionHelpers.setField(manager, "content", java.util.concurrent.CopyOnWriteArrayList<DownloadItem>())
-        ReflectionHelpers.setField(manager, "mDownloadOkHttpClient", OkHttpClient.Builder().addInterceptor {
-            error("完整 stage 重试不应访问网络")
-        }.build())
+        ReflectionHelpers.setField(
+            manager,
+            "mDownloadOkHttpClient",
+            OkHttpClient.Builder().addInterceptor {
+                error("完整 stage 重试不应访问网络")
+            }.build()
+        )
         item = DownloadItem(Illust(id = 2468, title = "publication", type = "illust", page_count = 1), 0).apply {
             url = "https://example.test/2468_p0.png"
             isSilent = true
@@ -293,7 +300,10 @@ class DownloadPublicationTest {
     }
 
     private fun verifyCancelledPublicationFailure(saf: Boolean) {
-        val backend = Sink().apply { blockPublish = true; failPublish = true }
+        val backend = Sink().apply {
+            blockPublish = true
+            failPublish = true
+        }
         seedStage()
         runChain(factory(saf, backend))
         val handles = ReflectionHelpers.getField<ConcurrentHashMap<String, DownloadTask>>(manager, "handles")
@@ -324,10 +334,18 @@ class DownloadPublicationTest {
     }
 
     private fun factory(saf: Boolean, backend: Sink): DownloadFileFactory {
-        val plan = Downloads.Plan(DownloadItems.illustPage(item.illust, item.index, item.url),
-            RelativePath.parse("publication.png"), backend, OverwritePolicy.Replace, false)
-        return if (saf) SAFactory(context, item).also { ReflectionHelpers.setField(it, "mPlan", plan) }
-        else Android10DownloadFactory22(context, item).also { ReflectionHelpers.setField(it, "plan", plan) }
+        val plan = Downloads.Plan(
+            DownloadItems.illustPage(item.illust, item.index, item.url),
+            RelativePath.parse("publication.png"),
+            backend,
+            OverwritePolicy.Replace,
+            false
+        )
+        return if (saf) {
+            SAFactory(context, item).also { ReflectionHelpers.setField(it, "mPlan", plan) }
+        } else {
+            Android10DownloadFactory22(context, item).also { ReflectionHelpers.setField(it, "plan", plan) }
+        }
     }
 
     private fun stageDir() = File(context.cacheDir, StageStore.STAGE_DIR_NAME)
@@ -346,9 +364,16 @@ class DownloadPublicationTest {
     }
 
     private fun startChain(factory: DownloadFileFactory) {
-        val method = Manager::class.java.getDeclaredMethod("startDownloadChain", Context::class.java,
-            DownloadItem::class.java, DownloadFileFactory::class.java, Uri::class.java, String::class.java,
-            Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        val method = Manager::class.java.getDeclaredMethod(
+            "startDownloadChain",
+            Context::class.java,
+            DownloadItem::class.java,
+            DownloadFileFactory::class.java,
+            Uri::class.java,
+            String::class.java,
+            Long::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType
+        ).apply { isAccessible = true }
         method.invoke(manager, context, item, factory, null, item.url, 0L, true)
     }
 
@@ -377,6 +402,9 @@ class DownloadPublicationTest {
                 entered.countDown()
                 if (blockPublish) check(release.await(10, TimeUnit.SECONDS))
                 if (failPublish) throw SecurityException("provider rejected publication")
-            }, onAbort = { aborts++; file.delete() }).also { opened.countDown() }
+            }, onAbort = {
+                aborts++
+                file.delete()
+            }).also { opened.countDown() }
     }
 }

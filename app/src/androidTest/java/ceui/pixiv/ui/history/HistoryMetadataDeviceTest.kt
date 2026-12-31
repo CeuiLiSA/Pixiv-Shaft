@@ -12,8 +12,8 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
-import ceui.pixiv.cache.withoutViewerState
 import ceui.pixiv.auth.HistoryV2Credentials
+import ceui.pixiv.cache.withoutViewerState
 import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.HistoryQueueHead
 import ceui.pixiv.db.HistoryRecord
@@ -78,8 +78,10 @@ class HistoryMetadataDeviceTest {
                 if (dao.artworkSnapshotRevisions(uid, original.targetId, false).isNotEmpty()) continue
                 val artwork = runCatching { gson.fromJson(original.payload, Illust::class.java) }.getOrNull()
                     ?.takeIf { it.id == original.targetId } ?: continue
-                assertEquals(artwork.withoutViewerState().copy(is_muted = null),
-                    metadata.artworkSnapshot(dao, uid, original.targetId, false))
+                assertEquals(
+                    artwork.withoutViewerState().copy(is_muted = null),
+                    metadata.artworkSnapshot(dao, uid, original.targetId, false)
+                )
                 checked++
             }
         }
@@ -98,7 +100,10 @@ class HistoryMetadataDeviceTest {
                 app.openOrCreateDatabase(valueName, mode, factory).also { valueConnection = it }
 
             override fun openOrCreateDatabase(
-                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?,
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?,
             ) = app.openOrCreateDatabase(valueName, mode, factory, errorHandler).also { valueConnection = it }
         }
         val db = Room.databaseBuilder(app, AppDatabase::class.java, dbName).build()
@@ -122,16 +127,27 @@ class HistoryMetadataDeviceTest {
         fun authorize() {
             val owner = history.viewer.value
             val now = System.currentTimeMillis()
-            assertTrue(credentials.accept(owner, HistoryV2Token(
-                scope = "history:sync", uid = owner.uid, generation = 1L, tokenType = "Bearer",
-                sessionId = "test-${owner.uid}", accessToken = "ps_history_at_fixture",
-                refreshToken = "ps_history_rt_fixture", accessExpiresAt = now + 60_000,
-                refreshExpiresAt = now + 120_000,
-            ), "isolated-test-device"))
+            assertTrue(
+                credentials.accept(
+                    owner,
+                    HistoryV2Token(
+                        scope = "history:sync", uid = owner.uid, generation = 1L, tokenType = "Bearer",
+                        sessionId = "test-${owner.uid}", accessToken = "ps_history_at_fixture",
+                        refreshToken = "ps_history_rt_fixture", accessExpiresAt = now + 60_000,
+                        refreshExpiresAt = now + 120_000,
+                    ),
+                    "isolated-test-device"
+                )
+            )
         }
         authorize()
-        sync = HistorySync(database, history, prefs, HistoryV2Transport(credentials, origin),
-            Lazy { error("Isolated replay must never enroll a device") })
+        sync = HistorySync(
+            database,
+            history,
+            prefs,
+            HistoryV2Transport(credentials, origin),
+            Lazy { error("Isolated replay must never enroll a device") }
+        )
 
         try {
             val work = Illust(id = 890_123_042, type = "illust", title = "Shared work fixture")
@@ -195,12 +211,21 @@ class HistoryMetadataDeviceTest {
             val pins = store.pins("", null, 16)
             assertEquals(4, pins.size)
             assertEquals(1, pins.map { it.reference }.distinct().size)
-            assertEquals(2, db.openHelper.readableDatabase.query(
-                "SELECT COUNT(*) FROM browse_history_operation WHERE viewer_uid = 71",
-            ).use { check(it.moveToFirst()); it.getInt(0) })
-            instrumentation.sendStatus(2, Bundle().apply {
-                putString("isolatedHistoryResult", "A/B/A switch, A cleared, B preserved, download and both pending visits verified")
-            })
+            assertEquals(
+                2,
+                db.openHelper.readableDatabase.query(
+                    "SELECT COUNT(*) FROM browse_history_operation WHERE viewer_uid = 71",
+                ).use {
+                    check(it.moveToFirst())
+                    it.getInt(0)
+                }
+            )
+            instrumentation.sendStatus(
+                2,
+                Bundle().apply {
+                    putString("isolatedHistoryResult", "A/B/A switch, A cleared, B preserved, download and both pending visits verified")
+                }
+            )
         } finally {
             settings.isCloudHistorySync = false
             account.value = 0

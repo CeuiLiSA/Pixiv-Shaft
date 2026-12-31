@@ -204,8 +204,13 @@ class WatchLaterSyncAdapter internal constructor(
                         },
                     )
                     writeRemote(
-                        GeneralEntity(id, CloudSyncJson.gson.toJson(illust), EntityType.ILLUST,
-                            RecordType.WATCH_LATER, addedAt),
+                        GeneralEntity(
+                            id,
+                            CloudSyncJson.gson.toJson(illust),
+                            EntityType.ILLUST,
+                            RecordType.WATCH_LATER,
+                            addedAt
+                        ),
                         suppliedFields(id, payload),
                     )
                     illustDirty = true
@@ -237,8 +242,13 @@ class WatchLaterSyncAdapter internal constructor(
                         },
                     )
                     writeRemote(
-                        GeneralEntity(id, CloudSyncJson.gson.toJson(novel), EntityType.NOVEL,
-                            RecordType.WATCH_LATER_NOVEL, addedAt),
+                        GeneralEntity(
+                            id,
+                            CloudSyncJson.gson.toJson(novel),
+                            EntityType.NOVEL,
+                            RecordType.WATCH_LATER_NOVEL,
+                            addedAt
+                        ),
                         suppliedFields(id, payload),
                     )
                     novelDirty = true

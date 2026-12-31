@@ -183,10 +183,16 @@ class ImagePageSaver @Inject constructor(
                             currentMap[key] is PageState.Paused -> currentMap
                             failed -> {
                                 val saving = currentMap[key] as? PageState.Saving
-                                currentMap + (key to PageState.Failed(
-                                    target, illust, page, errorDetail,
-                                    saving?.bytesRead ?: -1L, saving?.totalBytes ?: -1L,
-                                ))
+                                currentMap + (
+                                    key to PageState.Failed(
+                                        target,
+                                        illust,
+                                        page,
+                                        errorDetail,
+                                        saving?.bytesRead ?: -1L,
+                                        saving?.totalBytes ?: -1L,
+                                    )
+                                    )
                             }
                             else -> currentMap - key
                         }
@@ -209,10 +215,16 @@ class ImagePageSaver @Inject constructor(
         val job = cancellable.remove(key) ?: return false
         pausedKeys.add(key)
         _states.update {
-            it + (key to PageState.Paused(
-                current.target, current.illust, current.page, current.percent,
-                current.bytesRead, current.totalBytes,
-            ))
+            it + (
+                key to PageState.Paused(
+                    current.target,
+                    current.illust,
+                    current.page,
+                    current.percent,
+                    current.bytesRead,
+                    current.totalBytes,
+                )
+                )
         }
         job.cancel()
         return true
@@ -266,7 +278,9 @@ class ImagePageSaver @Inject constructor(
                     totalBytes = progress.totalBytes,
                 )
                 if (updated != current) states + (key to updated) else states
-            } else states
+            } else {
+                states
+            }
         }
     }
 
@@ -275,7 +289,9 @@ class ImagePageSaver @Inject constructor(
             val current = states[key]
             if (current is PageState.Saving) {
                 states + (key to current.copy(percent = 100, bytesRead = size, totalBytes = size))
-            } else states
+            } else {
+                states
+            }
         }
     }
 
@@ -369,14 +385,17 @@ class ImagePageSaver @Inject constructor(
                 // 这一页已下载时,本地来源可能正是这次要写的目标本身(同模板同路径)。替换策略下后端会先删 /
                 // 截断目标再写,边读边写就把用户的原图抹成 0 字节。私有目录之外的来源先落一份副本再写。
                 val staged =
-                    if (file.isInsideAppPrivateDir()) null
-                    else runCatching {
-                        File.createTempFile("save_src", null, app.cacheDir).also { file.copyTo(it, overwrite = true) }
-                    }.getOrElse {
-                        if (it is CancellationException) throw it
-                        Timber.w(it, "[ImagePageSaver] stage local source failed page=%d", page)
-                        withContext(Dispatchers.Main) { toastFailure(it) }
-                        return@withContext false
+                    if (file.isInsideAppPrivateDir()) {
+                        null
+                    } else {
+                        runCatching {
+                            File.createTempFile("save_src", null, app.cacheDir).also { file.copyTo(it, overwrite = true) }
+                        }.getOrElse {
+                            if (it is CancellationException) throw it
+                            Timber.w(it, "[ImagePageSaver] stage local source failed page=%d", page)
+                            withContext(Dispatchers.Main) { toastFailure(it) }
+                            return@withContext false
+                        }
                     }
                 val source = staged ?: file
 

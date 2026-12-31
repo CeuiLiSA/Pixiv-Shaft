@@ -51,7 +51,9 @@ class LocalHistoryMetadata private constructor(
     }
 
     private fun stageRecord(
-        row: HistoryRecord, operation: HistoryOperation?, fetchedAt: Long,
+        row: HistoryRecord,
+        operation: HistoryOperation?,
+        fetchedAt: Long,
     ): Pair<HistoryRecord, HistoryOperation?> {
         val split = if (row.metadataRevision == null) split(row.targetType, row.targetId, row.payload) else null
         return if (split == null || (row.title == null && split.title == null)) {
@@ -63,9 +65,16 @@ class LocalHistoryMetadata private constructor(
                 if (operation != null) add("history:operation:${operation.viewerUid}:${operation.operationId}")
             }
             val revision = storeSnapshot(key, shared, owners, row.viewedAt, fetchedAt)
-            if (revision == null) row to operation
-            else row.copy(title = row.title ?: title, payload = "", metadataRevision = revision,
-                metadataViewerState = viewerState) to operation?.copy(payload = viewerState ?: "{}", metadataRevision = revision)
+            if (revision == null) {
+                row to operation
+            } else {
+                row.copy(
+                    title = row.title ?: title,
+                    payload = "",
+                    metadataRevision = revision,
+                    metadataViewerState = viewerState
+                ) to operation?.copy(payload = viewerState ?: "{}", metadataRevision = revision)
+            }
         }
     }
 
@@ -80,11 +89,22 @@ class LocalHistoryMetadata private constructor(
         val updated = db.runInTransaction<Int> {
             val staged = details.map { detail ->
                 val split = split(detail.targetType, detail.targetId, detail.payload) ?: return@map detail
-                val revision = storeSnapshot(split.key, split.shared, setOf("history:cloud:$uid:${detail.targetType}"), detail.viewedAt,
-                    trackEngagement = false)
-                if (revision == null) detail else detail.copy(
-                    payload = "", metadataRevision = revision, metadataViewerState = split.viewerState,
+                val revision = storeSnapshot(
+                    split.key,
+                    split.shared,
+                    setOf("history:cloud:$uid:${detail.targetType}"),
+                    detail.viewedAt,
+                    trackEngagement = false
                 )
+                if (revision == null) {
+                    detail
+                } else {
+                    detail.copy(
+                        payload = "",
+                        metadataRevision = revision,
+                        metadataViewerState = split.viewerState,
+                    )
+                }
             }
             val changed = db.cloudHistoryDao().applyDetails(uid, generation, observedThrough, staged)
             if (changed > 0) {
@@ -103,7 +123,9 @@ class LocalHistoryMetadata private constructor(
     }
 
     internal fun prepareSharingRow(
-        db: AppDatabase, candidate: HistorySharingRow, cloud: Boolean,
+        db: AppDatabase,
+        candidate: HistorySharingRow,
+        cloud: Boolean,
     ): DownloadMetadata.HistorySnapshot? {
         val row = candidate.record
         sharingSnapshot(row)?.let { return it }
@@ -114,17 +136,29 @@ class LocalHistoryMetadata private constructor(
         return db.runInTransaction<DownloadMetadata.HistorySnapshot?> {
             val dao = db.localHistoryDao()
             val ownerType = if (cloud) "cloud" else "row"
-            val revision = storeSnapshot(split.key, split.shared, setOf("history:$ownerType:${row.viewerUid}:${row.targetType}"),
-                row.viewedAt, keepInlineOnWriteFailure = false) ?: return@runInTransaction null
+            val revision = storeSnapshot(
+                split.key,
+                split.shared,
+                setOf("history:$ownerType:${row.viewerUid}:${row.targetType}"),
+                row.viewedAt,
+                keepInlineOnWriteFailure = false
+            ) ?: return@runInTransaction null
             val changed = if (cloud) {
-                dao.detachCloudSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
-                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState)
+                dao.detachCloudSharingRow(
+                    candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
+                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState
+                )
             } else {
-                dao.detachLocalSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
-                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState)
+                dao.detachLocalSharingRow(
+                    candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
+                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState
+                )
             }
-            if (changed == 0) null
-            else DownloadMetadata.HistorySnapshot(WorkMetadataStore.Reference(split.key, revision), row.viewedAt)
+            if (changed == 0) {
+                null
+            } else {
+                DownloadMetadata.HistorySnapshot(WorkMetadataStore.Reference(split.key, revision), row.viewedAt)
+            }
         }
     }
 
@@ -139,14 +173,20 @@ class LocalHistoryMetadata private constructor(
     }
 
     private fun storeSnapshot(
-        key: WorkMetadataKey, json: String, owners: Set<String>, observedAt: Long = 0, fetchedAt: Long = 0,
+        key: WorkMetadataKey,
+        json: String,
+        owners: Set<String>,
+        observedAt: Long = 0,
+        fetchedAt: Long = 0,
         trackEngagement: Boolean = true,
         keepInlineOnWriteFailure: Boolean = true,
     ): String? =
         try {
             val engagement = if (trackEngagement && observedAt > 0) {
                 EngagementObservation.from(JsonParser.parseString(json).asJsonObject, observedAt, fetchedAt)
-            } else null
+            } else {
+                null
+            }
             store.putSnapshot(key, json, owners, observedAt, engagement).revision
         } catch (error: Exception) {
             if (!keepInlineOnWriteFailure) throw error
@@ -184,9 +224,15 @@ class LocalHistoryMetadata private constructor(
         return rows.map { row ->
             val ref = reference(row.targetType, row.targetId, row.metadataRevision)
             val shared = ref?.let(values::get)
-            if (shared == null) row else row.copy(
-                payload = combine(shared, row.metadataViewerState), metadataRevision = null, metadataViewerState = null,
-            )
+            if (shared == null) {
+                row
+            } else {
+                row.copy(
+                    payload = combine(shared, row.metadataViewerState),
+                    metadataRevision = null,
+                    metadataViewerState = null,
+                )
+            }
         }
     }
 
@@ -202,8 +248,11 @@ class LocalHistoryMetadata private constructor(
     }
 
     internal fun workMetaPayload(task: HistoryWorkMetaTask): String? =
-        if (task.metadataRevision == null) task.payload
-        else queuedPayload(task.targetType, task.targetId, task.metadataRevision)
+        if (task.metadataRevision == null) {
+            task.payload
+        } else {
+            queuedPayload(task.targetType, task.targetId, task.metadataRevision)
+        }
 
     // Only a successful lookup without a row proves the snapshot is missing. Never use readAll
     // here: its best-effort decoding intentionally omits transient failures from the result.

@@ -169,10 +169,12 @@ class WatchLaterRepository @Inject constructor(
 
     private fun releaseUnused(pins: List<WorkMetadataStore.Pin>) {
         db.runInTransaction {
-            store.release(pins.filterNot { pin ->
-                val key = pin.reference.key
-                dao.getWatchLaterRevision(recordType(key.kind), key.id) == pin.reference.revision
-            })
+            store.release(
+                pins.filterNot { pin ->
+                    val key = pin.reference.key
+                    dao.getWatchLaterRevision(recordType(key.kind), key.id) == pin.reference.revision
+                }
+            )
         }
     }
 
@@ -202,18 +204,24 @@ class WatchLaterRepository @Inject constructor(
         if (body["id"]?.asLong != row.id) return row
         stripViewerState(body)
         val expected = suppliedFields ?: body
-        val compatible = if (!body.isShareableWorkSnapshot()) null else candidates.firstOrNull { reference ->
-            if (reference == existing) return@firstOrNull false
-            val value = bodies[reference] ?: return@firstOrNull false
-            val candidate = JsonParser.parseString(value).asJsonObject
-            candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(expected, localFields) &&
-                (existing == null || !expected.coversWorkSnapshot(candidate, localFields))
+        val compatible = if (!body.isShareableWorkSnapshot()) {
+            null
+        } else {
+            candidates.firstOrNull { reference ->
+                if (reference == existing) return@firstOrNull false
+                val value = bodies[reference] ?: return@firstOrNull false
+                val candidate = JsonParser.parseString(value).asJsonObject
+                candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(expected, localFields) &&
+                    (existing == null || !expected.coversWorkSnapshot(candidate, localFields))
+            }
         }
         // Remote summaries are reconstructed with display defaults. Only the supplied fields can
         // establish compatibility, and the original summary remains the source for cloud sync.
         val observation = if (existing == null && suppliedFields == null) {
             EngagementObservation.from(body, row.updatedTime, fetchedAt)
-        } else null
+        } else {
+            null
+        }
         val owner = consumer(row.recordType)
         val revision = when {
             compatible != null && store.retainSharedSnapshot(compatible, owner, listOfNotNull(observation)) ->
@@ -227,8 +235,10 @@ class WatchLaterRepository @Inject constructor(
     }
 
     private fun pin(row: GeneralEntity): WorkMetadataStore.Pin? = row.metadataRevision?.let { revision ->
-        WorkMetadataStore.Pin(WorkMetadataStore.Reference(WorkMetadataKey(kind(row.recordType), row.id), revision),
-            consumer(row.recordType))
+        WorkMetadataStore.Pin(
+            WorkMetadataStore.Reference(WorkMetadataKey(kind(row.recordType), row.id), revision),
+            consumer(row.recordType)
+        )
     }
 
     companion object {
@@ -236,8 +246,10 @@ class WatchLaterRepository @Inject constructor(
         private const val CONSUMER_PREFIX = "watch_later:"
         private val viewerFields = setOf("is_bookmarked", "is_followed", "is_muted")
         private val localFields = viewerFields + setOf("total_view", "total_bookmarks")
-        private val summaryFields = setOf("id", "title", "type", "image_urls", "visible", "x_restrict",
-            "restrict", "sanity_level", "width", "height", "page_count", "illust_ai_type", "novel_ai_type", "text_length")
+        private val summaryFields = setOf(
+            "id", "title", "type", "image_urls", "visible", "x_restrict",
+            "restrict", "sanity_level", "width", "height", "page_count", "illust_ai_type", "novel_ai_type", "text_length"
+        )
 
         internal fun handles(recordType: Int): Boolean =
             recordType == RecordType.WATCH_LATER || recordType == RecordType.WATCH_LATER_NOVEL

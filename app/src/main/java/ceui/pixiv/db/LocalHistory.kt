@@ -363,16 +363,19 @@ abstract class LocalHistoryDao {
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND op = 'upsert'")
     abstract fun removePendingVisits(uid: Long)
 
-    @Query("""
+    @Query(
+        """
         SELECT h.rowid AS storageRowId, h.* FROM browse_history h
         WHERE h.rowid > :after AND h.target_type IN ('illust', 'manga', 'novel')
           AND EXISTS (SELECT 1 FROM illust_download_table d WHERE d.illustId = h.target_id
             AND (instr(d.fileName, :novelKey) > 0) = (h.target_type = 'novel'))
         ORDER BY h.rowid LIMIT :limit
-    """)
+    """
+    )
     internal abstract fun localSharingPage(after: Long, limit: Int, novelKey: String): List<HistorySharingRow>
 
-    @Query("""
+    @Query(
+        """
         SELECT h.rowid AS storageRowId, h.viewer_uid, h.target_type, h.target_id, h.viewed_at, h.title,
                h.name, h.thumb_url AS thumbnail_url, COALESCE(h.payload, '') AS payload,
                h.metadata_revision, h.metadata_viewer_state
@@ -382,29 +385,48 @@ abstract class LocalHistoryDao {
           AND EXISTS (SELECT 1 FROM illust_download_table d WHERE d.illustId = h.target_id
             AND (instr(d.fileName, :novelKey) > 0) = (h.target_type = 'novel'))
         ORDER BY h.rowid LIMIT :limit
-    """)
+    """
+    )
     internal abstract fun cloudSharingPage(after: Long, limit: Int, novelKey: String): List<HistorySharingRow>
 
-    @Query("""
+    @Query(
+        """
         UPDATE browse_history SET title = COALESCE(title, :searchTitle), payload = '',
             metadata_revision = :revision, metadata_viewer_state = :viewerState
         WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
           AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
-    """)
+    """
+    )
     internal abstract fun detachLocalSharingRow(
-        rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
-        oldPayload: String, searchTitle: String, revision: String, viewerState: String?,
+        rowId: Long,
+        uid: Long,
+        type: String,
+        id: Long,
+        viewedAt: Long,
+        oldPayload: String,
+        searchTitle: String,
+        revision: String,
+        viewerState: String?,
     ): Int
 
-    @Query("""
+    @Query(
+        """
         UPDATE browse_history_cloud_member SET title = COALESCE(title, :searchTitle), payload = '',
             metadata_revision = :revision, metadata_viewer_state = :viewerState
         WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
           AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
-    """)
+    """
+    )
     internal abstract fun detachCloudSharingRow(
-        rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
-        oldPayload: String, searchTitle: String, revision: String, viewerState: String?,
+        rowId: Long,
+        uid: Long,
+        type: String,
+        id: Long,
+        viewedAt: Long,
+        oldPayload: String,
+        searchTitle: String,
+        revision: String,
+        viewerState: String?,
     ): Int
 
     @Query("SELECT metadata_revision FROM browse_history_cloud_member WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
@@ -413,45 +435,57 @@ abstract class LocalHistoryDao {
     @Query("SELECT metadata_revision FROM browse_history WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
     abstract fun metadataRevision(uid: Long, type: String, id: Long): String?
 
-    @Query("""
+    @Query(
+        """
         SELECT EXISTS(SELECT 1 FROM browse_history_operation
           WHERE viewer_uid = :uid AND operation_id = :operationId AND metadata_revision = :revision
             AND target_type IN (:types) AND target_id = :id)
-    """)
+    """
+    )
     abstract fun hasOperationMetadata(uid: Long, operationId: String, revision: String, types: List<String>, id: Long): Boolean
 
-    @Query("""
+    @Query(
+        """
         SELECT EXISTS(SELECT 1 FROM browse_history_work_meta_queue
           WHERE viewer_uid = :uid AND operation_id = :operationId AND metadata_revision = :revision
             AND target_type IN (:types) AND target_id = :id)
-    """)
+    """
+    )
     abstract fun hasWorkMetaMetadata(uid: Long, operationId: String, revision: String, types: List<String>, id: Long): Boolean
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM browse_history
         WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga')
         ORDER BY viewed_at DESC, target_type ASC, target_id DESC LIMIT :limit OFFSET :offset
-    """)
+    """
+    )
     internal abstract fun recentViewedArt(uid: Long, limit: Int, offset: Int): List<HistoryRecord>
 
-    @Query("""
+    @Query(
+        """
         SELECT target_id FROM browse_history
         WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga')
-    """)
+    """
+    )
     internal abstract fun viewedArtIds(uid: Long): List<Long>
 
-    @Query("""
+    @Query(
+        """
         SELECT metadata_revision FROM (""" + ARTWORK_SNAPSHOT_ROWS + """)
         WHERE metadata_revision IS NOT NULL
         ORDER BY source, viewed_at DESC
-    """)
+    """
+    )
     internal abstract fun artworkSnapshotRevisions(uid: Long, id: Long, includeCloud: Boolean): List<String>
 
-    @Query("""
+    @Query(
+        """
         SELECT payload FROM (""" + ARTWORK_SNAPSHOT_ROWS + """)
         WHERE payload NOT IN ('', 'null', '{}')
         ORDER BY source, viewed_at DESC
-    """)
+    """
+    )
     internal abstract fun inlineArtworkSnapshots(uid: Long, id: Long, includeCloud: Boolean): List<String>
 
     @Query("SELECT COUNT(*) FROM browse_history WHERE viewer_uid = :uid")

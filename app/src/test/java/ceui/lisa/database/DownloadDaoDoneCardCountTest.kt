@@ -95,13 +95,15 @@ class DownloadDaoDoneCardCountTest {
 
     @Test fun `recent pages match grouping across tied times and include older pages in counts`() {
         val dao = db.downloadDao()
-        dao.insertIgnoreAll((1L..550L).map { id ->
-            DownloadEntity().apply {
-                fileName = "${id}_p0.png"
-                illustId = id
-                downloadTime = id / 3
+        dao.insertIgnoreAll(
+            (1L..550L).map { id ->
+                DownloadEntity().apply {
+                    fileName = "${id}_p0.png"
+                    illustId = id
+                    downloadTime = id / 3
+                }
             }
-        })
+        )
         insert("550_p1.png", 1, id = 550)
         insert("550_tied.png", 550L / 3, id = 550)
 
@@ -116,13 +118,15 @@ class DownloadDaoDoneCardCountTest {
 
     @Test fun `equal-time candidate window falls back to the full grouped page`() {
         val dao = db.downloadDao()
-        dao.insertIgnoreAll((0 until 320).map { page ->
-            DownloadEntity().apply {
-                fileName = "100_p$page.png"
-                illustId = 100
-                downloadTime = 2
+        dao.insertIgnoreAll(
+            (0 until 320).map { page ->
+                DownloadEntity().apply {
+                    fileName = "100_p$page.png"
+                    illustId = 100
+                    downloadTime = 2
+                }
             }
-        })
+        )
         insert("200_p0.png", 1, id = 200)
 
         assertEquals(emptyList<DoneDownloadCard>(), dao.getRecentDoneCardsIndexed(2, 0, 256))

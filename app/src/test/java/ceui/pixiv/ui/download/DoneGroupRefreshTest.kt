@@ -33,12 +33,14 @@ class DoneGroupRefreshTest {
             val dao = db.downloadDao()
             val metadata = DownloadMetadata(WorkMetadataStore(app), dao)
             fun insert(id: Long, name: String, time: Long, title: String) {
-                dao.insertDownload(DownloadEntity().apply {
-                    fileName = name
-                    downloadTime = time
-                    illustId = id
-                    illustGson = """{"id":$id,"title":"$title"}"""
-                })
+                dao.insertDownload(
+                    DownloadEntity().apply {
+                        fileName = name
+                        downloadTime = time
+                        illustId = id
+                        illustGson = """{"id":$id,"title":"$title"}"""
+                    }
+                )
             }
             fun page(prior: List<DownloadGroup> = emptyList(), changed: Long? = null) =
                 readDoneGroups(dao.getDoneCards(Params.NOVEL_KEY, null, 30, 0), dao, metadata, prior, changed)

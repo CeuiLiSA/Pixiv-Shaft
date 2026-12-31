@@ -75,7 +75,9 @@ class DiscoveryMetadata @Inject constructor(
                     val revision = requireNotNull(row.metadataRevision)
                     if (dao.detach(row.illustId, row.collectedTime, previous.illustJson, row.illustJson, revision) == 0) {
                         pin(DiscoveryMetadataRef(row.illustId, revision))
-                    } else null
+                    } else {
+                        null
+                    }
                 }
             }
             releaseUnused(unused)
@@ -118,13 +120,19 @@ class DiscoveryMetadata @Inject constructor(
         val candidates = store.sharedSnapshotsFor(drafts.filter { it.shareable }.mapTo(linkedSetOf()) { it.key })
         val bodies = store.readAll(candidates.values.flatten().toSet(), timing = null, cacheMisses = false)
         val inputs = drafts.map { (row, key, body, raw, shareable) ->
-            val preferred = if (!shareable) null else candidates[key].orEmpty().firstOrNull { ref ->
-                val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
-                candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(body, localFields)
+            val preferred = if (!shareable) {
+                null
+            } else {
+                candidates[key].orEmpty().firstOrNull { ref ->
+                    val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
+                    candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(body, localFields)
+                }
             }
             val observation = if (shareable) {
                 EngagementObservation.from(body, row.collectedTime, fetchedAt[row.illustId] ?: 0L)
-            } else null
+            } else {
+                null
+            }
             WorkMetadataStore.SnapshotInput(key, raw, CONSUMER, row.collectedTime, observation, preferred)
         }
         return store.putSnapshots(inputs).zip(drafts) { snapshot, (row, _, body) ->
@@ -171,10 +179,12 @@ class DiscoveryMetadata @Inject constructor(
         val counts = recovering(emptyMap<WorkMetadataKey, WorkEngagement>()) { store.readEngagement(eligible) }
         return works.map { work ->
             val latest = counts[workKey(work.row.illustId)] ?: return@map work
-            work.copy(illust = work.illust.copy(
-                total_view = latest.views ?: work.illust.total_view,
-                total_bookmarks = latest.bookmarks ?: work.illust.total_bookmarks,
-            ))
+            work.copy(
+                illust = work.illust.copy(
+                    total_view = latest.views ?: work.illust.total_view,
+                    total_bookmarks = latest.bookmarks ?: work.illust.total_bookmarks,
+                )
+            )
         }
     }
 

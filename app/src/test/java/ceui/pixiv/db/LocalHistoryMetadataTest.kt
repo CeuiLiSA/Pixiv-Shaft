@@ -62,8 +62,14 @@ class LocalHistoryMetadataTest {
 
     @Test fun offlineArtworkUsesOnlyAnActiveViewersReferencedSnapshot() = runBlocking {
         var uid = 11L
-        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
-            { uid }, emptyFlow(), metadata)
+        val history = BrowseHistory(
+            Lazy { db },
+            { null },
+            Lazy { error("Unexpected cloud sync") },
+            { uid },
+            emptyFlow(),
+            metadata
+        )
         val owner = history.viewer.value
         store.putSnapshot(key, publicJson.replace("Work", "Download only"), "downloads")
         assertTrue(metadata.record(db, row(22, firstJson.replace("Work", "Other account")), null))
@@ -83,11 +89,20 @@ class LocalHistoryMetadataTest {
     }
 
     @Test fun offlineArtworkFallsBackToTheSameAccountsInlineSnapshot() = runBlocking {
-        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
-            { 11L }, emptyFlow(), metadata)
+        val history = BrowseHistory(
+            Lazy { db },
+            { null },
+            Lazy { error("Unexpected cloud sync") },
+            { 11L },
+            emptyFlow(),
+            metadata
+        )
         val owner = history.viewer.value
-        val inline = row(11, firstJson.replace("\"is_bookmarked\"", "\"is_muted\":true,\"is_bookmarked\"")
-            .replace("Work", "Inline")).copy(viewedAt = 10)
+        val inline = row(
+            11,
+            firstJson.replace("\"is_bookmarked\"", "\"is_muted\":true,\"is_bookmarked\"")
+                .replace("Work", "Inline")
+        ).copy(viewedAt = 10)
         val manga = row(11, firstJson.replace("Work", "Shared")).copy(targetType = "manga")
         assertTrue(local.record(row(22, firstJson.replace("Work", "Other account")), null))
         assertTrue(local.record(inline, null))
@@ -109,13 +124,21 @@ class LocalHistoryMetadataTest {
 
     @Test fun offlineArtworkFallsBackToVisibleInlineCloudDetails() {
         assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
-        assertTrue(cloud.applyWindow(
-            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
-            true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
-        ))
-        assertEquals(1, cloud.applyDetails(
-            11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
-        ))
+        assertTrue(
+            cloud.applyWindow(
+                11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
+                true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
+            )
+        )
+        assertEquals(
+            1,
+            cloud.applyDetails(
+                11,
+                "cloud-generation",
+                2,
+                listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
+            )
+        )
 
         assertNull(metadata.artworkSnapshot(local, 11, 42, false))
         assertNull(metadata.artworkSnapshot(local, 22, 42, true))
@@ -133,14 +156,16 @@ class LocalHistoryMetadataTest {
         assertEquals(listOf(42L), metadata.restore(local.recentViewedArt(0, 10, 0)).map(HistoryRecord::targetId))
         assertEquals(listOf(42L), local.devicePage(0, listOf("illust"), null, null, null, null, 10).map(HistoryRecord::targetId))
 
-        db.downloadDao().insertHistories(listOf(42L, 43L).map { id ->
-            IllustHistoryEntity().apply {
-                illustID = id
-                illustJson = """{"id":$id,"title":"Legacy"}"""
-                time = 100L
-                type = 0
+        db.downloadDao().insertHistories(
+            listOf(42L, 43L).map { id ->
+                IllustHistoryEntity().apply {
+                    illustID = id
+                    illustJson = """{"id":$id,"title":"Legacy"}"""
+                    time = 100L
+                    type = 0
+                }
             }
-        })
+        )
         val rows = metadata.restore(local.devicePage(0, listOf("illust"), null, null, null, null, 10))
         assertEquals(listOf(43L, 42L), rows.map(HistoryRecord::targetId))
         assertJson(firstJson, rows.last().payload)
@@ -221,11 +246,13 @@ class LocalHistoryMetadataTest {
             val op = operation(11, json).copy(operationId = "op-$id", targetId = id)
             local.record(row(11, json).copy(targetId = id), op)
             val ready = cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready
-            assertTrue(cloud.finishOperation(
-                11, op.operationId, ready.operation.orderId, ready.generation, id, "base-$id", accepted = true,
-                workMetaPayload = if (id == 42L) "" else json,
-                workMetaRevision = if (id == 42L) "missing" else null,
-            ))
+            assertTrue(
+                cloud.finishOperation(
+                    11, op.operationId, ready.operation.orderId, ready.generation, id, "base-$id", accepted = true,
+                    workMetaPayload = if (id == 42L) "" else json,
+                    workMetaRevision = if (id == 42L) "missing" else null,
+                )
+            )
         }
 
         val missing = requireNotNull(cloud.nextWorkMeta(11))
@@ -243,7 +270,9 @@ class LocalHistoryMetadataTest {
         val ready = cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready
         val app = RuntimeEnvironment.getApplication()
         SQLiteDatabase.openDatabase(
-            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
         ).use { values ->
             values.execSQL("UPDATE work_metadata SET dictionary_id = 999")
             assertThrows(HistorySnapshotReadException::class.java) {
@@ -257,8 +286,14 @@ class LocalHistoryMetadataTest {
     }
 
     @Test fun standaloneExportRejectsMissingReferencesButKeepsRealSummaries() {
-        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
-            { 11L }, emptyFlow(), metadata)
+        val history = BrowseHistory(
+            Lazy { db },
+            { null },
+            Lazy { error("Unexpected cloud sync") },
+            { 11L },
+            emptyFlow(),
+            metadata
+        )
         val file = File.createTempFile("history", ".json", RuntimeEnvironment.getApplication().cacheDir)
         try {
             local.record(row(11, "").copy(metadataRevision = "missing"), null)
@@ -274,7 +309,8 @@ class LocalHistoryMetadataTest {
     private fun missingSnapshotStage(operationId: String): String? =
         db.openHelper.readableDatabase.query(
             "SELECT stage FROM browse_history_dead_letter WHERE viewer_uid = 11 AND operation_id = ? " +
-                "AND error = 'missing_local_history_snapshot'", arrayOf(operationId),
+                "AND error = 'missing_local_history_snapshot'",
+            arrayOf(operationId),
         ).use { if (it.moveToFirst()) it.getString(0) else null }
 
     @Test fun acknowledgedVisitPassesItsPinToPendingWorkMetadataAndKeepsLegacyRowsReadable() {
@@ -288,8 +324,12 @@ class LocalHistoryMetadataTest {
         assertJson(firstJson, checkNotNull(metadata.operationPayload(pending)))
         db.runInTransaction {
             assertEquals(revision, metadata.storeWorkMeta(pending, publicJson))
-            assertTrue(cloud.finishOperation(11, pending.operationId, pending.orderId,
-                ready.generation, 2, "next", accepted = true, workMetaPayload = "", workMetaRevision = revision))
+            assertTrue(
+                cloud.finishOperation(
+                    11, pending.operationId, pending.orderId,
+                    ready.generation, 2, "next", accepted = true, workMetaPayload = "", workMetaRevision = revision
+                )
+            )
         }
 
         local.clear(11)
@@ -311,17 +351,26 @@ class LocalHistoryMetadataTest {
 
     @Test fun cloudDetailsKeepAccountStateAndDoNotRefetchLocalSharedValues() {
         assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
-        assertTrue(cloud.applyWindow(
-            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
-            true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
-        ))
+        assertTrue(
+            cloud.applyWindow(
+                11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
+                true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
+            )
+        )
         val targets = listOf(HistoryTarget("illust", 42))
         assertEquals(targets, cloud.missingSnapshots(11, targets))
         assertTrue(metadata.record(db, row(11, firstJson), null))
         assertTrue(cloud.missingSnapshots(11, targets).isEmpty())
-        assertEquals(1, metadata.applyCloudDetails(
-            db, 11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
-        ))
+        assertEquals(
+            1,
+            metadata.applyCloudDetails(
+                db,
+                11,
+                "cloud-generation",
+                2,
+                listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
+            )
+        )
         val revision = requireNotNull(local.cloudMetadataRevision(11, "illust", 42))
         assertEquals(revision, local.metadataRevision(11, "illust", 42))
         assertJson(firstJson, metadata.restore(page(11)).single().payload)
@@ -413,10 +462,12 @@ class LocalHistoryMetadataTest {
         db.downloadDao().insertDownload(download("42.png", publicJson, 1))
         assertTrue(local.record(row(11, firstJson).copy(title = null), null))
         assertTrue(cloud.applyChanges(22, "gen", null, "cursor", 2, "base", true, emptyList()))
-        assertTrue(cloud.applyWindow(
-            22, "gen", "illust", listOf("illust"), null, null, null, 2,
-            true, listOf(HistoryCloudSummary("illust", 42, 5, rowVersion = 2)), 1,
-        ))
+        assertTrue(
+            cloud.applyWindow(
+                22, "gen", "illust", listOf("illust"), null, null, null, 2,
+                true, listOf(HistoryCloudSummary("illust", 42, 5, rowVersion = 2)), 1,
+            )
+        )
         assertEquals(1, cloud.applyDetails(22, "gen", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson))))
 
         fun checkSearch(uid: Long) {
@@ -443,7 +494,9 @@ class LocalHistoryMetadataTest {
         assertNull(store.read(key))
 
         SQLiteDatabase.openDatabase(
-            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
         ).use { values ->
             values.execSQL(
                 """CREATE TRIGGER fail_history_pin BEFORE INSERT ON work_metadata_consumer
@@ -476,9 +529,15 @@ class LocalHistoryMetadataTest {
         val fresh = slim.replace("\"total_view\":10,\"total_bookmarks\":7,", "\"total_view\":8,")
         assertTrue(metadata.record(db, row(11, fresh).copy(viewedAt = 1_000), null, fetchedAt = 500))
         val freshRevision = requireNotNull(local.metadataRevision(11, "illust", 42))
-        assertEquals(1, downloads.shareSnapshot(DownloadMetadata.HistorySnapshot(
-            WorkMetadataStore.Reference(key, freshRevision), 1_000,
-        )))
+        assertEquals(
+            1,
+            downloads.shareSnapshot(
+                DownloadMetadata.HistorySnapshot(
+                    WorkMetadataStore.Reference(key, freshRevision),
+                    1_000,
+                )
+            )
+        )
         assertEquals(8, downloads.engagementFor(setOf(42L))[42]?.views)
         assertEquals(7, downloads.engagementFor(setOf(42L))[42]?.bookmarks)
     }
@@ -489,17 +548,33 @@ class LocalHistoryMetadataTest {
         val full = """{"id":42,"title":"Work","total_view":30,"caption":"Detail"}"""
         assertTrue(downloads.insert(download("42.png", slim, 5)))
         assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
-        assertTrue(cloud.applyWindow(
-            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2, true,
-            listOf(HistoryCloudSummary("illust", 42, 20, title = "Work", rowVersion = 2)), 1,
-        ))
-        assertEquals(0, metadata.applyCloudDetails(
-            db, 11, "stale-generation", 2, listOf(HistoryCloudDetail("illust", 42, 200, 2, full.replace("30", "300"))),
-        ))
+        assertTrue(
+            cloud.applyWindow(
+                11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2, true,
+                listOf(HistoryCloudSummary("illust", 42, 20, title = "Work", rowVersion = 2)), 1,
+            )
+        )
+        assertEquals(
+            0,
+            metadata.applyCloudDetails(
+                db,
+                11,
+                "stale-generation",
+                2,
+                listOf(HistoryCloudDetail("illust", 42, 200, 2, full.replace("30", "300"))),
+            )
+        )
         assertEquals(10, downloads.engagementFor(setOf(42L))[42]?.views)
-        assertEquals(1, metadata.applyCloudDetails(
-            db, 11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 20, 2, full)),
-        ))
+        assertEquals(
+            1,
+            metadata.applyCloudDetails(
+                db,
+                11,
+                "cloud-generation",
+                2,
+                listOf(HistoryCloudDetail("illust", 42, 20, 2, full)),
+            )
+        )
         val candidate = local.cloudSharingPage(0, 32, Params.NOVEL_KEY).single()
         val snapshot = requireNotNull(metadata.prepareSharingRow(db, candidate, cloud = true))
         assertEquals(1, downloads.shareSnapshot(snapshot))
@@ -526,8 +601,16 @@ class LocalHistoryMetadataTest {
         assertEquals(full, reopened.read(key, revision))
 
         assertTrue(reopened.retainSharedSnapshot(ref, "downloads", emptyList()))
-        assertEquals(1, db.downloadDao().repointDownloadMetadata(42, Params.NOVEL_KEY, false, revision,
-            mapOf(DownloadMetadata.ShareSource(WorkMetadataStore.CURRENT, null, 5) to "Work")))
+        assertEquals(
+            1,
+            db.downloadDao().repointDownloadMetadata(
+                42,
+                Params.NOVEL_KEY,
+                false,
+                revision,
+                mapOf(DownloadMetadata.ShareSource(WorkMetadataStore.CURRENT, null, 5) to "Work")
+            )
+        )
         val afterCommit = DownloadMetadata(WorkMetadataStore(app), db.downloadDao())
         afterCommit.reconcilePins()
         afterCommit.reclaimRetiredDownloads()

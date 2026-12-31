@@ -117,10 +117,14 @@ class BookmarkLibraryFeedSource(
         val metadata = mirrorMetadata?.takeIf { rows.any { row -> row.metadataRevision != null } }
         val illusts = if (metadata != null && contentType == MirrorContentType.ILLUST) {
             withContext(Dispatchers.IO) { metadata.readIllusts(rows) }
-        } else null
+        } else {
+            null
+        }
         val novels = if (metadata != null && contentType == MirrorContentType.NOVEL) {
             withContext(Dispatchers.IO) { metadata.readNovels(rows) }
-        } else null
+        } else {
+            null
+        }
         val items: List<FeedItem> = withContext(Dispatchers.Default) {
             val positiveTerms = when (val parsed = BooleanQueryParser.parse(filter.keyword)) {
                 is BooleanQueryResult.Parsed -> parsed.positiveTerms
@@ -162,12 +166,19 @@ class BookmarkLibraryFeedSource(
         }
         // 不足一页 = 到底了。注意判据是**查回来的行数**而不是映射后的条目数：
         // 中间夹着几条反序列化失败的坏行时，用条目数会提前判定到底，把后面的收藏全吞掉。
-        val nextCursor = if (rows.size < PAGE_SIZE) null else BookmarkLibraryCursor(
-            offset + rows.size, rows.last().bookmarkSeq.takeIf { stableOrder },
-        ).toString()
+        val nextCursor = if (rows.size < PAGE_SIZE) {
+            null
+        } else {
+            BookmarkLibraryCursor(
+                offset + rows.size,
+                rows.last().bookmarkSeq.takeIf { stableOrder },
+            ).toString()
+        }
         // 锚点取原始 SQL 行，不能取被全局屏蔽规则过滤后的卡片。
         viewModel.recordLoadedPage(
-            filter, offset + rows.size, rows.lastOrNull()?.bookmarkSeq,
+            filter,
+            offset + rows.size,
+            rows.lastOrNull()?.bookmarkSeq,
             firstBookmarkSeq = rows.firstOrNull()?.bookmarkSeq,
             firstPage = cursor == null,
             queriedStats = knownStats,

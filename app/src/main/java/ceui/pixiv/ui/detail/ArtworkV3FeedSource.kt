@@ -95,7 +95,8 @@ class ArtworkV3FeedSource(
         }
         Timber.tag(ARTWORK_LAZY_TAG).d(
             "resolveFullIllust: 池里%s,回 v1/illust/detail 拉完整版(唯一进页 API) illustId=%d",
-            if (existing == null) "无此作品" else "只有精简版", illustId,
+            if (existing == null) "无此作品" else "只有精简版",
+            illustId,
         )
         // 传输层异常留一份:它决定错误态是「网络不可用 + 去网络测试」还是「无权限查看的作品」。
         val viewer = browseHistory.viewer.value
@@ -253,7 +254,9 @@ internal suspend fun fetchArtworkCommunity(
     objectType: String,
 ): WorkCommunityResponse = withContext(Dispatchers.IO) {
     Timber.tag(ARTWORK_LAZY_TAG).d(
-        "API 发出: 作品社区聚合(画单+广场) illustId=%d type=%s", illustId, objectType,
+        "API 发出: 作品社区聚合(画单+广场) illustId=%d type=%s",
+        illustId,
+        objectType,
     )
     ArtlistRepository.workCommunity(
         SessionManager.loggedInUid,

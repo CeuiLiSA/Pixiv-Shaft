@@ -54,19 +54,23 @@ interface DiscoveryDao {
     @Query("SELECT * FROM discovery_table WHERE illustId > :after AND metadataRevision IS NULL ORDER BY illustId LIMIT :limit")
     fun inlineAfter(after: Long, limit: Int): List<DiscoveryEntity>
 
-    @Query("""
+    @Query(
+        """
         UPDATE discovery_table SET illustJson = :summary, metadataRevision = :revision
         WHERE illustId = :id AND collectedTime = :collectedTime AND illustJson = :original AND metadataRevision IS NULL
-    """)
+    """
+    )
     fun detach(id: Long, collectedTime: Long, original: String, summary: String, revision: String): Int
 
     @Query("SELECT illustId, metadataRevision FROM discovery_table WHERE illustId IN (:ids) AND metadataRevision IS NOT NULL")
     fun metadataRefs(ids: List<Long>): List<DiscoveryMetadataRef>
 
-    @Query("""
+    @Query(
+        """
         SELECT illustId, metadataRevision FROM discovery_table
         WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)
-    """)
+    """
+    )
     fun rowsToEvict(keep: Int): List<DiscoveryEvictionRow>
 }
 

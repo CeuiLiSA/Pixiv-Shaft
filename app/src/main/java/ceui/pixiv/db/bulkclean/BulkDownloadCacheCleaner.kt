@@ -233,7 +233,8 @@ object BulkDownloadCacheCleaner {
                 // 避免 checkpoint 之前把实际占用截成旧主库文件的大小。
                 cancellationSignal?.throwIfCanceled()
                 val pageCount = raw.query(
-                    SimpleSQLiteQuery("PRAGMA page_count"), querySignal
+                    SimpleSQLiteQuery("PRAGMA page_count"),
+                    querySignal
                 ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
                 val databaseBytes = pageCount * raw.pageSize
                 if (databaseBytes > 0L && estimatedDatabaseBytes > databaseBytes) {
@@ -279,9 +280,7 @@ object BulkDownloadCacheCleaner {
     fun estimateAssociatedBytes(
         context: Context,
         cancellationSignal: CancellationSignal? = null,
-    ): Long {
-        return estimateStorageStats(context, cancellationSignal).totalBytes
-    }
+    ): Long = estimateStorageStats(context, cancellationSignal).totalBytes
 
     /**
      * 在保留所有下载记录的前提下执行深度瘦身：

@@ -21,17 +21,17 @@ import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.model.DownloadRecordSlim
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class DiscoveryMetadataDeviceTest {
@@ -52,7 +52,10 @@ class DiscoveryMetadataDeviceTest {
                 target.openOrCreateDatabase(getDatabasePath(name).absolutePath, mode, factory)
 
             override fun openOrCreateDatabase(
-                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?,
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?,
             ) = target.openOrCreateDatabase(getDatabasePath(name).absolutePath, mode, factory, errorHandler)
         }
         val db = Room.databaseBuilder(target, AppDatabase::class.java, File(scratch, "room-test.db").absolutePath)
@@ -96,14 +99,18 @@ class DiscoveryMetadataDeviceTest {
                 val begin = CountDownLatch(1)
                 val downloadStarted = CountDownLatch(1)
                 val durations = ConcurrentLinkedQueue<Double>()
-                val publish = if (concurrent) executor.submit {
-                    ready.countDown()
-                    assertTrue(begin.await(10, TimeUnit.SECONDS))
-                    assertTrue(downloadStarted.await(10, TimeUnit.SECONDS))
-                    (3000L until 3720L).chunked(24).forEach { ids ->
-                        metadata.publish(ids.map { candidate(it, score = 10000f + it) }, keep = 2000)
+                val publish = if (concurrent) {
+                    executor.submit {
+                        ready.countDown()
+                        assertTrue(begin.await(10, TimeUnit.SECONDS))
+                        assertTrue(downloadStarted.await(10, TimeUnit.SECONDS))
+                        (3000L until 3720L).chunked(24).forEach { ids ->
+                            metadata.publish(ids.map { candidate(it, score = 10000f + it) }, keep = 2000)
+                        }
                     }
-                } else null
+                } else {
+                    null
+                }
                 val completions = (0 until workerCount).map { worker ->
                     executor.submit {
                         ready.countDown()
@@ -133,8 +140,11 @@ class DiscoveryMetadataDeviceTest {
 
             val baseline = measureDownloads(4000L, concurrent = false)
             val concurrent = measureDownloads(5000L, concurrent = true)
-            Log.i(TAG, "Download writes=${concurrent.size}, baseline p95=${p95(baseline)}ms, " +
-                "concurrent p95=${p95(concurrent)}ms, discovery writes=720")
+            Log.i(
+                TAG,
+                "Download writes=${concurrent.size}, baseline p95=${p95(baseline)}ms, " +
+                    "concurrent p95=${p95(concurrent)}ms, discovery writes=720"
+            )
             for (id in 5000L until (5000L + perWorker)) {
                 val revisions = (0 until workerCount).map { worker ->
                     val row = db.downloadDao().getDownloadByFileName(fileName(id, worker))

@@ -73,23 +73,29 @@ interface BookmarkMirrorDao {
     @Query("SELECT targetId, bookmarkSeq FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND targetId IN (:targetIds)")
     fun existingSeqs(shelfKey: String, targetIds: List<Long>): List<MirrorIdSeq>
 
-    @Query("""
+    @Query(
+        """
         SELECT targetId, metadataRevision FROM bookmark_mirror_table
         WHERE shelfKey = :shelfKey AND targetId IN (:ids) AND metadataRevision IS NOT NULL
-    """)
+    """
+    )
     fun metadataRefs(shelfKey: String, ids: List<Long>): List<MirrorMetadataRef>
 
-    @Query("""
+    @Query(
+        """
         SELECT rowid AS rowId, * FROM bookmark_mirror_table
         WHERE rowid > :after AND contentType IN (0, 1) AND metadataRevision IS NULL
         ORDER BY rowid LIMIT :limit
-    """)
+    """
+    )
     fun inlineMetadataPage(after: Long, limit: Int): List<InlineMirrorRow>
 
-    @Query("""
+    @Query(
+        """
         UPDATE bookmark_mirror_table SET payloadJson = :summary, metadataRevision = :revision, previewUrl = :previewUrl
         WHERE shelfKey = :shelfKey AND targetId = :id AND metadataRevision IS NULL AND payloadJson = :expected
-    """)
+    """
+    )
     fun detachMetadata(shelfKey: String, id: Long, expected: String, summary: String, revision: String, previewUrl: String): Int
 
     /** 全量重扫收尾：删掉本轮没再出现过的行 = 已经在别处取消了收藏。 */
@@ -272,9 +278,11 @@ interface BookmarkMirrorDao {
     fun findRow(shelfKey: String, targetId: Long): BookmarkMirrorEntity?
 
     /** 两架均完成首次同步才返回关注 ID；就绪判断与 ID 读取使用同一份 SQL 快照。 */
-    @Query("SELECT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey) " +
-        "AND (SELECT COUNT(*) FROM bookmark_mirror_state_table " +
-        "WHERE shelfKey IN (:publicKey, :privateKey) AND firstCompletedAt > 0) = 2")
+    @Query(
+        "SELECT targetId FROM bookmark_mirror_table WHERE shelfKey IN (:publicKey, :privateKey) " +
+            "AND (SELECT COUNT(*) FROM bookmark_mirror_state_table " +
+            "WHERE shelfKey IN (:publicKey, :privateKey) AND firstCompletedAt > 0) = 2"
+    )
     fun followedUserIds(publicKey: String, privateKey: String): List<Long>
 
     /** 当前账号本地关注镜像中的全部已关注画师 ID（公开/悄悄合并，用于正例标记兜底，走 shelfKey 主键前缀索引）。 */
@@ -313,7 +321,8 @@ interface BookmarkMirrorDao {
     fun countUnfiledFollowingArtists(shelfKeys: List<String>, ownerUid: Long): Int
 
     /** 收藏标签的频次与封面。只有尚未回填缩略图列的旧行才带 JSON。 */
-    @Query("""
+    @Query(
+        """
         WITH tags AS (
             SELECT tagName, MIN(displayName) AS displayName, MAX(translatedName) AS translatedName,
                    COUNT(*) AS hitCount
@@ -328,16 +337,19 @@ interface BookmarkMirrorDao {
             ORDER BY b.bookmarkSeq DESC LIMIT 1
         )
         ORDER BY tags.hitCount DESC, tags.displayName ASC
-    """)
+    """
+    )
     fun findMirroredTagSummaries(shelfKey: String, limit: Int): List<MirroredTagSummaryRow>
 
-    @Query("""
+    @Query(
+        """
         SELECT m.previewUrl, CASE WHEN m.previewUrl IS NULL THEN m.payloadJson END AS legacyPayloadJson
         FROM bookmark_mirror_table m
         JOIN bookmark_mirror_tag_table t ON t.shelfKey = m.shelfKey AND t.targetId = m.targetId
         WHERE t.shelfKey = :shelfKey AND t.tagName = :tagNameLower
         ORDER BY m.bookmarkSeq DESC LIMIT 1
-    """)
+    """
+    )
     fun findLatestPreviewForTag(shelfKey: String, tagNameLower: String): MirrorTagPreview?
 
     /** 这批作品里哪些在该账号的镜像中（公开/悄悄两架都算），走 targetId 索引。 */

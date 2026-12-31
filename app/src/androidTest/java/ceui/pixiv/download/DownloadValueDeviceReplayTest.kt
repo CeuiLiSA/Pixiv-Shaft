@@ -32,13 +32,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DownloadValueDeviceReplayTest {
     private data class PageTiming(
-        val totalUs: Long, val mainSqlUs: Long, val valueSqlUs: Long, val zstdUs: Long,
-        val valueQueries: Long, val utf8Us: Long,
+        val totalUs: Long,
+        val mainSqlUs: Long,
+        val valueSqlUs: Long,
+        val zstdUs: Long,
+        val valueQueries: Long,
+        val utf8Us: Long,
     )
 
     private data class Result(
-        val mode: String, val reads: Int, val medianUs: Long, val p95Us: Long,
-        val walBytes: Long, val frameCount: Long, val writeMs: Long, val stages: JSONObject,
+        val mode: String,
+        val reads: Int,
+        val medianUs: Long,
+        val p95Us: Long,
+        val walBytes: Long,
+        val frameCount: Long,
+        val writeMs: Long,
+        val stages: JSONObject,
     )
 
     @Test fun replay() {
@@ -100,9 +110,12 @@ class DownloadValueDeviceReplayTest {
                         .put("p95Us", result.p95Us).put("mainWalBytes", result.walBytes)
                         .put("mainWalFrames", result.frameCount).put("writeMs", result.writeMs)
                         .put("stages", result.stages)
-                    instrumentation.sendStatus(2, Bundle().apply {
-                        putString("downloadValueReplayResult", line.toString())
-                    })
+                    instrumentation.sendStatus(
+                        2,
+                        Bundle().apply {
+                            putString("downloadValueReplayResult", line.toString())
+                        }
+                    )
                     Log.i(TAG, line.toString())
                 }
             }
@@ -115,7 +128,10 @@ class DownloadValueDeviceReplayTest {
     }
 
     private fun one(
-        app: Context, seeds: List<DownloadEntity>, tasks: List<DownloadEntity>, mode: String,
+        app: Context,
+        seeds: List<DownloadEntity>,
+        tasks: List<DownloadEntity>,
+        mode: String,
     ): Result {
         val mainName = "metadata-replay-main.db"
         val prefix = "metadata-replay-values-"
@@ -127,7 +143,10 @@ class DownloadValueDeviceReplayTest {
             override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =
                 app.openOrCreateDatabase(prefix + name, mode, factory)
             override fun openOrCreateDatabase(
-                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?,
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?,
             ) = app.openOrCreateDatabase(prefix + name, mode, factory, errorHandler)
         }
         val db = Room.databaseBuilder(app, AppDatabase::class.java, mainName)
@@ -251,18 +270,30 @@ class DownloadValueDeviceReplayTest {
             val tail = ordered.drop(p95Index)
             val stages = JSONObject()
             for ((name, value) in listOf<Pair<String, (PageTiming) -> Long>>(
-                "mainSqlUs" to { it.mainSqlUs }, "valueSqlUs" to { it.valueSqlUs },
-                "zstdUs" to { it.zstdUs }, "utf8Us" to { it.utf8Us }, "valueQueries" to { it.valueQueries },
+                "mainSqlUs" to { it.mainSqlUs },
+                "valueSqlUs" to { it.valueSqlUs },
+                "zstdUs" to { it.zstdUs },
+                "utf8Us" to { it.utf8Us },
+                "valueQueries" to { it.valueQueries },
             )) {
                 val samples = times.map(value).sorted()
-                stages.put(name, JSONObject()
-                    .put("p50", samples[times.size / 2])
-                    .put("p95", samples[p95Index])
-                    .put("slowestPagesMean", tail.map(value).average()))
+                stages.put(
+                    name,
+                    JSONObject()
+                        .put("p50", samples[times.size / 2])
+                        .put("p95", samples[p95Index])
+                        .put("slowestPagesMean", tail.map(value).average())
+                )
             }
             return Result(
-                mode, times.size, ordered[times.size / 2].totalUs, ordered[p95Index].totalUs,
-                mainWalBytes, frames, writeNanos / 1_000_000, stages,
+                mode,
+                times.size,
+                ordered[times.size / 2].totalUs,
+                ordered[p95Index].totalUs,
+                mainWalBytes,
+                frames,
+                writeNanos / 1_000_000,
+                stages,
             )
         } finally {
             if (!timedOut) {
@@ -282,5 +313,7 @@ class DownloadValueDeviceReplayTest {
         illustGson = json
     }
 
-    private companion object { const val TAG = "DownloadValueReplay" }
+    private companion object {
+        const val TAG = "DownloadValueReplay"
+    }
 }

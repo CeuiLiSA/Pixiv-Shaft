@@ -38,7 +38,11 @@ class ConstellationTasteRepositoryTest {
         val uid = MutableStateFlow(11L)
         val manager = ProfileManager(app, { uid.value }, uid)
         val repository = ConstellationTasteRepository(
-            app, Lazy { db }, manager, LocalHistoryMetadata(WorkMetadataStore(app)), { error("Unexpected network") },
+            app,
+            Lazy { db },
+            manager,
+            LocalHistoryMetadata(WorkMetadataStore(app)),
+            { error("Unexpected network") },
         )
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -51,8 +55,16 @@ class ConstellationTasteRepositoryTest {
                     // A response may arrive after cancellation has already been requested.
                     withContext(NonCancellable) { release.await() }
                 }
-                UserProfile(mapOf("landscape$owner" to 2f), emptyMap(), emptySet(), emptySet(),
-                    emptySet(), emptyList(), listOf(owner), 0.05f)
+                UserProfile(
+                    mapOf("landscape$owner" to 2f),
+                    emptyMap(),
+                    emptySet(),
+                    emptySet(),
+                    emptySet(),
+                    emptyList(),
+                    listOf(owner),
+                    0.05f
+                )
             }
         }
         try {
@@ -86,11 +98,18 @@ class ConstellationTasteRepositoryTest {
         try {
             val metadata = LocalHistoryMetadata(WorkMetadataStore(app))
             val repository = ConstellationTasteRepository(
-                app, Lazy { db }, ProfileManager(app), metadata, { error("Unexpected network request") },
+                app,
+                Lazy { db },
+                ProfileManager(app),
+                metadata,
+                { error("Unexpected network request") },
             )
             val now = System.currentTimeMillis()
             fun row(id: Long) = HistoryRecord(
-                viewerUid = 11, targetType = "illust", targetId = id, viewedAt = now - id,
+                viewerUid = 11,
+                targetType = "illust",
+                targetId = id,
+                viewedAt = now - id,
                 title = "Landscape",
                 payload = """{"id":$id,"title":"Landscape","tags":[{"name":"ocean"},{"name":"sunset"}]}""",
             )

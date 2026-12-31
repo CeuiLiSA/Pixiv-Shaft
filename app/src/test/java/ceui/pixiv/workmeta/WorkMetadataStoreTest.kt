@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit.SECONDS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,8 +84,13 @@ class WorkMetadataStoreTest {
     @Test fun engagementBatchKeepsIndependentOrderAndTheExistingTieRule() {
         val json = """{"id":42,"title":"Work"}"""
         fun sample(views: Int?, bookmarks: Int?, time: Long, fetchedAt: Long = 0) =
-            WorkMetadataStore.SnapshotInput(key, json, "history:row:11:illust", time,
-                EngagementObservation(WorkEngagement(views, bookmarks), time, fetchedAt))
+            WorkMetadataStore.SnapshotInput(
+                key,
+                json,
+                "history:row:11:illust",
+                time,
+                EngagementObservation(WorkEngagement(views, bookmarks), time, fetchedAt)
+            )
 
         store.putSnapshots(listOf(sample(null, 3, 20), sample(5, 7, 20)))
         assertEquals(WorkEngagement(5, 7), store.readEngagement(setOf(key))[key])
@@ -96,9 +101,16 @@ class WorkMetadataStoreTest {
         val snapshot = store.putSnapshots(listOf(sample(5, null, 21, fetchedAt = 10), sample(null, 0, 31))).first()
         assertEquals(WorkEngagement(5, 0), store.readEngagement(setOf(key))[key])
 
-        assertTrue(store.retainSharedSnapshot(WorkMetadataStore.Reference(key, snapshot.revision), "downloads",
-            listOf(EngagementObservation(WorkEngagement(99, null), 100),
-                EngagementObservation(WorkEngagement(null, 2), 32))))
+        assertTrue(
+            store.retainSharedSnapshot(
+                WorkMetadataStore.Reference(key, snapshot.revision),
+                "downloads",
+                listOf(
+                    EngagementObservation(WorkEngagement(99, null), 100),
+                    EngagementObservation(WorkEngagement(null, 2), 32)
+                )
+            )
+        )
         assertEquals(WorkEngagement(5, 2), store.readEngagement(setOf(key))[key])
     }
 
@@ -324,16 +336,18 @@ class WorkMetadataStoreTest {
         val releaseRead = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
         try {
-            val reader = pool.submit(Callable {
-                var checks = 0
-                store.readAll(setOf(reference), null) {
-                    // Let the writer replace the value after the read, before cache publication.
-                    if (++checks == 3) {
-                        cursorReady.countDown()
-                        check(releaseRead.await(12, SECONDS))
+            val reader = pool.submit(
+                Callable {
+                    var checks = 0
+                    store.readAll(setOf(reference), null) {
+                        // Let the writer replace the value after the read, before cache publication.
+                        if (++checks == 3) {
+                            cursorReady.countDown()
+                            check(releaseRead.await(12, SECONDS))
+                        }
                     }
                 }
-            })
+            )
             assertTrue(cursorReady.await(12, SECONDS))
             pool.submit { store.putCurrent(key, "after", 1, 2, "downloads") }.get(10, SECONDS)
             releaseRead.countDown()
@@ -365,11 +379,13 @@ class WorkMetadataStoreTest {
         val executor = Executors.newFixedThreadPool(12)
         try {
             val futures = (0 until count).map { index ->
-                executor.submit(Callable {
-                    ready.countDown()
-                    check(start.await(10, SECONDS))
-                    action(index)
-                })
+                executor.submit(
+                    Callable {
+                        ready.countDown()
+                        check(start.await(10, SECONDS))
+                        action(index)
+                    }
+                )
             }
             assertTrue(ready.await(10, SECONDS))
             start.countDown()

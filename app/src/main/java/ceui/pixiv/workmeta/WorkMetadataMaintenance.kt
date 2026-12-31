@@ -95,17 +95,23 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             mirror.reconcilePins { task.ensureActive() }
             if (sharingProgress(applicationContext).getBoolean(MIRROR_COMPLETE, false) &&
                 !adoptMirror(mirror) { task.ensureActive() }
-            ) return@withContext Result.retry()
+            ) {
+                return@withContext Result.retry()
+            }
             val discovery = dependencies.discoveryMetadata()
             discovery.reconcilePins { task.ensureActive() }
             val watchLater = dependencies.watchLater()
             watchLater.reconcilePins { task.ensureActive() }
             if (sharingProgress(applicationContext).getBoolean(WATCH_LATER_COMPLETE, false) &&
                 !adoptWatchLater(watchLater) { task.ensureActive() }
-            ) return@withContext Result.retry()
+            ) {
+                return@withContext Result.retry()
+            }
             if (sharingProgress(applicationContext).getBoolean(SHARING_COMPLETE, false) &&
                 !shareHistory(dependencies, initial = false) { task.ensureActive() }
-            ) return@withContext Result.retry()
+            ) {
+                return@withContext Result.retry()
+            }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -129,8 +135,11 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
                 if (after == FINISHED_PAGE) continue
                 while (true) {
                     checkActive()
-                    val page = if (cloud) dao.cloudSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
-                    else dao.localSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
+                    val page = if (cloud) {
+                        dao.cloudSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
+                    } else {
+                        dao.localSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
+                    }
                     if (page.isEmpty()) {
                         progress.edit().putLong(cursorKey, FINISHED_PAGE).apply()
                         break

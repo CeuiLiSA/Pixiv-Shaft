@@ -15,6 +15,7 @@ import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
+import java.io.FileNotFoundException
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -35,7 +36,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import java.io.FileNotFoundException
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -88,8 +88,10 @@ class DownloadMetadataTest {
             assertEquals(keyword, listOf("illust:$expectedId"), cards.map { it.cardKey })
             assertEquals(keyword, 1, dao.countDoneCards(Params.NOVEL_KEY, keyword))
         }
-        for (keyword in listOf("cover", "34567", "Lake", "manga", "2026-12-31", "817263", "Artist",
-            "painter", "404040", "Seasons", "湖", "Lagoon", "Watercolor", "1536")) {
+        for (keyword in listOf(
+            "cover", "34567", "Lake", "manga", "2026-12-31", "817263", "Artist",
+            "painter", "404040", "Seasons", "湖", "Lagoon", "Watercolor", "1536"
+        )) {
             assertMatch(keyword, 234567)
         }
         assertEquals(0, dao.countDoneCards(Params.NOVEL_KEY, "unique-image-path"))
@@ -288,8 +290,19 @@ class DownloadMetadataTest {
         val timing = WorkMetadataStore.ReadTiming()
         val values = metadata.readPage(rows, timing)
         assertEquals(rows.associate { it.fileName to metadata.read(it) }, values)
-        assertEquals(listOf(art, art, snapshotJson, novel, stub, snapshotJson, art,
-            DownloadImporter.minimalIllustGson(61)), leading.map { values[it.fileName] })
+        assertEquals(
+            listOf(
+                art,
+                art,
+                snapshotJson,
+                novel,
+                stub,
+                snapshotJson,
+                art,
+                DownloadImporter.minimalIllustGson(61)
+            ),
+            leading.map { values[it.fileName] }
+        )
         assertEquals(2, timing.queries)
     }
 
@@ -450,8 +463,12 @@ class DownloadMetadataTest {
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 94)
         val json = """{"id":94,"title":"Original","total_view":10}"""
         assertTrue(metadata.insert(record("94_p0.png", key.id, json).apply { metadataFetchedAt = 10 }))
-        store.putSnapshot(key, json, setOf("other"),
-            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 20, fetchedAt = 20))
+        store.putSnapshot(
+            key,
+            json,
+            setOf("other"),
+            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 20, fetchedAt = 20)
+        )
         val next = record("94_p1.png", key.id, json).apply { metadataFetchedAt = 30 }
         assertThrows(SecurityException::class.java) {
             metadata.publish(next) { throw SecurityException("publication rejected") }
@@ -484,10 +501,12 @@ class DownloadMetadataTest {
         val expected = rows.map { it.illustGson }
         try {
             val results = rows.map { row ->
-                pool.submit(Callable {
-                    check(start.await(10, SECONDS))
-                    metadata.publish(row) {}
-                })
+                pool.submit(
+                    Callable {
+                        check(start.await(10, SECONDS))
+                        metadata.publish(row) {}
+                    }
+                )
             }
             start.countDown()
             assertTrue(results.all { it.get(15, SECONDS) })
@@ -508,7 +527,10 @@ class DownloadMetadataTest {
         val revised = """{"id":89,"title":"Revised","total_view":30,"total_bookmarks":9,"meta_single_page":{"original_image_url":"new.png"}}"""
         assertTrue(metadata.insert(record("89_p0.png", key.id, original)))
         val old = dao.getDownloadByFileName("89_p0.png")
-        val page = record("89_p1.png", key.id, revised).apply { this.page = 1; downloadTime = 90 }
+        val page = record("89_p1.png", key.id, revised).apply {
+            this.page = 1
+            downloadTime = 90
+        }
         var failedRevision = ""
         assertThrows(SecurityException::class.java) {
             metadata.publish(page, "attempt") {
@@ -548,15 +570,17 @@ class DownloadMetadataTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         try {
-            val publishing = pool.submit(Callable {
-                assertThrows(SecurityException::class.java) {
-                    metadata.publish(record("90_p1.png", key.id, failed).apply { downloadTime = 93 }) {
-                        entered.countDown()
-                        check(release.await(10, SECONDS))
-                        throw SecurityException("publication rejected")
+            val publishing = pool.submit(
+                Callable {
+                    assertThrows(SecurityException::class.java) {
+                        metadata.publish(record("90_p1.png", key.id, failed).apply { downloadTime = 93 }) {
+                            entered.countDown()
+                            check(release.await(10, SECONDS))
+                            throw SecurityException("publication rejected")
+                        }
                     }
                 }
-            })
+            )
             assertTrue(entered.await(10, SECONDS))
             assertEquals(original, store.read(key))
             assertTrue(metadata.insert(record("90_p2.png", key.id, committed).apply { downloadTime = 92 }))
@@ -578,12 +602,14 @@ class DownloadMetadataTest {
         val pool = Executors.newFixedThreadPool(count)
         try {
             val downloads = (1L..count).map { id ->
-                pool.submit(Callable {
-                    metadata.publish(record("$id.png", id, """{"id":$id,"title":"Work $id"}""")) {
-                        entered.countDown()
-                        check(release.await(15, SECONDS))
+                pool.submit(
+                    Callable {
+                        metadata.publish(record("$id.png", id, """{"id":$id,"title":"Work $id"}""")) {
+                            entered.countDown()
+                            check(release.await(15, SECONDS))
+                        }
                     }
-                })
+                )
             }
             assertTrue(entered.await(15, SECONDS))
             assertEquals(count, store.pendingDownloads(null, count).size)
@@ -607,27 +633,64 @@ class DownloadMetadataTest {
         val path = published.toString()
         val expected = """{"id":81,"title":"Recoverable"}"""
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 81)
-        dao.insertDownloading(DownloadingEntity().apply {
-            fileName = "81.png"
-            uuid = "finished-task"
-        })
-        dao.insertDownloading(DownloadingEntity().apply {
-            fileName = "old.png"
-            uuid = "new-task"
-        })
-        store.putDownload(WorkMetadataStore.PendingDownload(key, "first", "81.png", path, 0, 81, "Recoverable", "finished-task"),
-            expected, 1, "downloads")
-        store.putDownload(WorkMetadataStore.PendingDownload(key, "old", "old.png", path, 1, 82, "Recoverable", "old-task"),
-            expected, 1, "downloads")
-        store.putDownload(WorkMetadataStore.PendingDownload(key, "moved", "before-rename.png", path, 2, 84, "Recoverable"),
-            expected, 1, "downloads")
-        store.putDownload(WorkMetadataStore.PendingDownload(
-            key, "missing", "missing.png", missing.toString(), 3, 85, "Recoverable",
-        ), expected, 1, "downloads")
+        dao.insertDownloading(
+            DownloadingEntity().apply {
+                fileName = "81.png"
+                uuid = "finished-task"
+            }
+        )
+        dao.insertDownloading(
+            DownloadingEntity().apply {
+                fileName = "old.png"
+                uuid = "new-task"
+            }
+        )
+        store.putDownload(
+            WorkMetadataStore.PendingDownload(key, "first", "81.png", path, 0, 81, "Recoverable", "finished-task"),
+            expected,
+            1,
+            "downloads"
+        )
+        store.putDownload(
+            WorkMetadataStore.PendingDownload(key, "old", "old.png", path, 1, 82, "Recoverable", "old-task"),
+            expected,
+            1,
+            "downloads"
+        )
+        store.putDownload(
+            WorkMetadataStore.PendingDownload(key, "moved", "before-rename.png", path, 2, 84, "Recoverable"),
+            expected,
+            1,
+            "downloads"
+        )
+        store.putDownload(
+            WorkMetadataStore.PendingDownload(
+                key,
+                "missing",
+                "missing.png",
+                missing.toString(),
+                3,
+                85,
+                "Recoverable",
+            ),
+            expected,
+            1,
+            "downloads"
+        )
 
         val newer = """{"id":81,"title":"Newer local record"}"""
-        dao.insertDownload(record("old.png", 81, newer).apply { page = 1; downloadTime = 83 })
-        dao.insertDownload(record("after-rename.png", 81, newer).apply { page = 2; downloadTime = 84 })
+        dao.insertDownload(
+            record("old.png", 81, newer).apply {
+                page = 1
+                downloadTime = 83
+            }
+        )
+        dao.insertDownload(
+            record("after-rename.png", 81, newer).apply {
+                page = 2
+                downloadTime = 84
+            }
+        )
         metadata.reconcilePins()
         assertEquals(0, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000).deleted)
 
@@ -651,21 +714,32 @@ class DownloadMetadataTest {
         val json = """{"id":87,"title":"Multipage","total_view":10}"""
         val earlier = """{"id":87,"title":"Earlier","total_view":10}"""
         assertTrue(metadata.insert(record("87_p0.png", key.id, earlier).apply { metadataFetchedAt = 50 }))
-        store.putSnapshot(key, json, setOf("other"),
-            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 100, fetchedAt = 75))
+        store.putSnapshot(
+            key,
+            json,
+            setOf("other"),
+            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 100, fetchedAt = 75)
+        )
 
         val room = db.openHelper.writableDatabase
-        room.execSQL("""
+        room.execSQL(
+            """
             CREATE TRIGGER fail_page_projection BEFORE INSERT ON illust_download_table
             BEGIN SELECT RAISE(ABORT, 'interrupt page projection'); END
-        """.trimIndent())
+            """.trimIndent()
+        )
         for ((index, fetchedAt) in listOf(60L, 90L).withIndex()) {
             val page = index + 1
             val name = "87_p$page.png"
             val task = "task-$page"
             val uri = Uri.parse("content://download-test/$name")
             shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { "published page".byteInputStream() }
-            dao.insertDownloading(DownloadingEntity().apply { fileName = name; uuid = task })
+            dao.insertDownloading(
+                DownloadingEntity().apply {
+                    fileName = name
+                    uuid = task
+                }
+            )
             val row = record(name, key.id, String(json.toCharArray())).apply {
                 filePath = uri.toString()
                 this.page = page
@@ -711,7 +785,14 @@ class DownloadMetadataTest {
         val slim = """{"id":84,"title":"Shared"}"""
         val history = store.putSnapshot(key, full, "history:row:11:illust")
         val receipt = WorkMetadataStore.PendingDownload(
-            key, "history-receipt", "84.png", published.toString(), 0, 84, "Shared", revision = history.revision,
+            key,
+            "history-receipt",
+            "84.png",
+            published.toString(),
+            0,
+            84,
+            "Shared",
+            revision = history.revision,
         )
         assertEquals(receipt, store.putDownload(receipt, slim, 1, "downloads"))
 

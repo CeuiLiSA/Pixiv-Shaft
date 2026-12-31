@@ -46,30 +46,36 @@ class AppDatabaseMigrationTest {
                     "aspectRatio, orientation, totalBookmarks, totalView, textLength, createDateMs, aiType, xRestrict, " +
                     "sanityLevel, isVisible, isMuted, seriesId, tagCount, searchText, syncedAt, generation) " +
                     "VALUES ('0:0:12', 42, 12, 0, 0, -3, ?, 'Legacy', 7, 'Author', 'manga', 2, 10, 20, " +
-                    "0.5, 2, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'legacy', 3, 1)", arrayOf(payload),
+                    "0.5, 2, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'legacy', 3, 1)",
+                arrayOf(payload),
             )
             old.execSQL(
                 "INSERT INTO discovery_table (illustId, illustJson, score, source, collectedTime, shown, authorId) " +
-                    "VALUES (42, ?, 2.5, 'legacy', 3, 1, 7)", arrayOf(payload),
+                    "VALUES (42, ?, 2.5, 'legacy', 3, 1, 7)",
+                arrayOf(payload),
             )
             old.execSQL(
                 "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
-                    "VALUES (12, 'illust', 42, 3, ?)", arrayOf(payload),
+                    "VALUES (12, 'illust', 42, 3, ?)",
+                arrayOf(payload),
             )
             old.execSQL(
                 "INSERT INTO browse_history_operation " +
                     "(operation_id, viewer_uid, captured_generation, created_at, op, target_type, target_id, viewed_at, payload) " +
-                    "VALUES ('legacy-op', 12, 'session', 3, 'upsert', 'illust', 42, 3, ?)", arrayOf(payload),
+                    "VALUES ('legacy-op', 12, 'session', 3, 'upsert', 'illust', 42, 3, ?)",
+                arrayOf(payload),
             )
             old.execSQL(
                 "INSERT INTO browse_history_work_meta_queue " +
                     "(viewer_uid, target_type, target_id, operation_id, order_id, created_at, viewed_at, payload, needs_submit) " +
-                    "VALUES (12, 'illust', 42, 'legacy-op', 1, 3, 3, ?, 1)", arrayOf(payload),
+                    "VALUES (12, 'illust', 42, 'legacy-op', 1, 3, 3, ?, 1)",
+                arrayOf(payload),
             )
             old.execSQL(
                 "INSERT INTO browse_history_cloud_member " +
                     "(viewer_uid, target_type, target_id, viewed_at, payload, row_version, observed_through) " +
-                    "VALUES (12, 'illust', 42, 3, ?, 1, 1)", arrayOf(payload),
+                    "VALUES (12, 'illust', 42, 3, ?, 1, 1)",
+                arrayOf(payload),
             )
         }
         helper.runMigrationsAndValidate(name, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { updated ->
@@ -113,7 +119,10 @@ class AppDatabaseMigrationTest {
                 assertNull(cursor.getString(6))
             }
             for (table in listOf(
-                "browse_history", "browse_history_operation", "browse_history_work_meta_queue", "browse_history_cloud_member",
+                "browse_history",
+                "browse_history_operation",
+                "browse_history_work_meta_queue",
+                "browse_history_cloud_member",
             )) {
                 updated.query("SELECT payload, metadata_revision FROM $table WHERE viewer_uid = 12").use { cursor ->
                     assertTrue(cursor.moveToFirst())

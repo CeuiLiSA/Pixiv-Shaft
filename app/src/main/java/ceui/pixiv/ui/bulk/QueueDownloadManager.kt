@@ -430,7 +430,7 @@ class QueueDownloadManager internal constructor(
         // 检查是否有需要恢复的批量下载 —— 不无脑继续，让用户决定
         val pending = runCatching { dao.countByStatus(QueueStatus.PENDING) }.getOrDefault(0)
         if (pending > 0) {
-            paused = true   // 默认暂停；等用户在第一个 Activity 弹窗里决定
+            paused = true // 默认暂停；等用户在第一个 Activity 弹窗里决定
             _pausedFlow.value = true
             (appContext as? Application)?.let { app ->
                 promptResumeOnFirstActivity(app, pending) { resumeByUser() }
@@ -534,7 +534,7 @@ class QueueDownloadManager internal constructor(
         Timber.tag(TAG).i("[QUEUE-CONSUMER] main loop start")
         while (true) {
             if (paused) {
-                tickle.receive()  // 阻塞直到 resume() 触发 tickle
+                tickle.receive() // 阻塞直到 resume() 触发 tickle
                 continue
             }
             // 网络闸门只守「自动启动」。用户在下载管理里点过继续（[userForced]）属于
@@ -656,7 +656,7 @@ class QueueDownloadManager internal constructor(
             } else if (now - inf.lastChangeAt > STALL_TIMEOUT_MS) {
                 Timber.tag(TAG).w(
                     "[QUEUE-CONSUMER] stall detected illust=${inf.illustId} " +
-                            "remaining=${pages.size} totalPages=${inf.totalPages} → finalize as failed"
+                        "remaining=${pages.size} totalPages=${inf.totalPages} → finalize as failed"
                 )
                 toFinalize += inf to FinalizeKind.STALLED
                 iter.remove()
@@ -696,7 +696,7 @@ class QueueDownloadManager internal constructor(
             val remainingForThis = byIllust[inf.illustId] ?: emptyList()
             when (kind) {
                 FinalizeKind.SUCCESS -> {
-                    retryStates.remove(inf.queueRowId)  // 进度看门狗状态随行终结
+                    retryStates.remove(inf.queueRowId) // 进度看门狗状态随行终结
                     val updated = runCatching {
                         dao.markSuccess(
                             inf.queueRowId,
@@ -749,7 +749,8 @@ class QueueDownloadManager internal constructor(
                                 .onFailure { Timber.tag(TAG).e(it, "[QUEUE-CONSUMER] resetRetry failed id=${inf.queueRowId}") }
                             runCatching {
                                 dao.updateStatus(
-                                    inf.queueRowId, QueueStatus.PENDING,
+                                    inf.queueRowId,
+                                    QueueStatus.PENDING,
                                     err = if (kind == FinalizeKind.STALLED) "stalled" else null
                                 )
                             }.onFailure {
@@ -770,7 +771,7 @@ class QueueDownloadManager internal constructor(
                         queueListInvalidations.tryEmit(Unit)
                         Timber.tag(TAG).i(
                             "[QUEUE-CONSUMER] illust=${inf.illustId} retry kind=$kind " +
-                                    "progress=$madeProgress attempts=${st.attempts} score=$score"
+                                "progress=$madeProgress attempts=${st.attempts} score=$score"
                         )
                     } else {
                         retryStates.remove(inf.queueRowId)
@@ -782,7 +783,8 @@ class QueueDownloadManager internal constructor(
                         }
                         val updated = runCatching {
                             dao.updateStatus(
-                                inf.queueRowId, QueueStatus.FAILED,
+                                inf.queueRowId,
+                                QueueStatus.FAILED,
                                 err = if (kind == FinalizeKind.STALLED) "stalled" else "all pages failed",
                                 finishedAt = System.currentTimeMillis(),
                             )
@@ -829,8 +831,10 @@ class QueueDownloadManager internal constructor(
 
             val snapshot = snapshotManagerContent()
             val illustActive = snapshot.count {
-                !it.isPaused && (it.state == DownloadItem.DownloadState.INIT
-                        || it.state == DownloadItem.DownloadState.DOWNLOADING)
+                !it.isPaused && (
+                    it.state == DownloadItem.DownloadState.INIT ||
+                        it.state == DownloadItem.DownloadState.DOWNLOADING
+                    )
             }
             // ugoira 跟 illust 共享 maxConc 槽位 —— 用户视角"最大并行数"包含所有
             // 正在跑的活儿（illust page + ugoira），不区分类型。否则 maxConc=3 时
@@ -850,14 +854,17 @@ class QueueDownloadManager internal constructor(
                 val ok = runCatching {
                     val di = DownloadItem(infNeedingPage.bean, i)
                     di.url = IllustDownload.getUrl(
-                        infNeedingPage.bean, i, IllustDownload.defaultImageResolution()
+                        infNeedingPage.bean,
+                        i,
+                        IllustDownload.defaultImageResolution()
                     )
                     di.showUrl = IllustDownload.getShowUrl(infNeedingPage.bean, i)
-                    di.isSilent = true  // 批量 page 不逐条弹 Toast，跑空时统一弹汇总（issue #950）
+                    di.isSilent = true // 批量 page 不逐条弹 Toast，跑空时统一弹汇总（issue #950）
                     Manager.get().addTask(di)
                 }.onFailure {
                     Timber.tag(TAG).w(
-                        it, "[QUEUE-CONSUMER] addTask failed illust=${infNeedingPage.illustId} page=$i"
+                        it,
+                        "[QUEUE-CONSUMER] addTask failed illust=${infNeedingPage.illustId} page=$i"
                     )
                 }.isSuccess
                 if (ok) didAdd = true
@@ -875,9 +882,12 @@ class QueueDownloadManager internal constructor(
                 }
             }
             val row = runCatching {
-                if (excludeIds.isEmpty()) dao.nextByStatus(QueueStatus.PENDING)
-                else dao.nextByStatusExcluding(QueueStatus.PENDING, excludeIds)
-            }.getOrNull() ?: return didAdd  // 没有更多 PENDING 可拉
+                if (excludeIds.isEmpty()) {
+                    dao.nextByStatus(QueueStatus.PENDING)
+                } else {
+                    dao.nextByStatusExcluding(QueueStatus.PENDING, excludeIds)
+                }
+            }.getOrNull() ?: return didAdd // 没有更多 PENDING 可拉
 
             // pullRowToInFlight 返回 false 时该行已就地 SUCCESS / FAILED / PENDING 处理；
             // 下一轮 while 自然继续尝试。retry path 进 inflight 后 footprint 会被
@@ -910,7 +920,9 @@ class QueueDownloadManager internal constructor(
             } else {
                 runCatching {
                     dao.updateStatus(
-                        row.id, QueueStatus.FAILED, err = e.message,
+                        row.id,
+                        QueueStatus.FAILED,
+                        err = e.message,
                         finishedAt = System.currentTimeMillis()
                     )
                 }
@@ -971,9 +983,10 @@ class QueueDownloadManager internal constructor(
                 // 冷启动 stranded DOWNLOADING 的句柄已随进程消失，不会被这条 continue 误伤。
                 if (Manager.get().isRunningHandle(p.uuid)) continue
                 val s = p.state
-                if (s == DownloadItem.DownloadState.FAILED
-                    || s == DownloadItem.DownloadState.DOWNLOADING
-                    || s == DownloadItem.DownloadState.PAUSED) {
+                if (s == DownloadItem.DownloadState.FAILED ||
+                    s == DownloadItem.DownloadState.DOWNLOADING ||
+                    s == DownloadItem.DownloadState.PAUSED
+                ) {
                     p.setState(DownloadItem.DownloadState.INIT)
                 }
                 if (p.isPaused) p.setPaused(false)
@@ -1003,8 +1016,8 @@ class QueueDownloadManager internal constructor(
         )
         Timber.tag(TAG).i(
             "[QUEUE-CONSUMER] TAKE id=${row.id} illustId=${row.illustId} " +
-                    "pageCount=$pageCount existing=${existing.size} " +
-                    "pending=${pendingPages.size} retry=${row.retryCount}"
+                "pageCount=$pageCount existing=${existing.size} " +
+                "pending=${pendingPages.size} retry=${row.retryCount}"
         )
         // 只在"本行一页都还没处理过"时导出简介 —— 这是真正首次拉入。任何一页已由本行
         // 落盘、或 content 里已有残留 P，都说明这条作品之前处理过，再导一次在 Rename
@@ -1164,7 +1177,9 @@ class QueueDownloadManager internal constructor(
                 } else {
                     val updated = runCatching {
                         dao.updateStatus(
-                            row.id, QueueStatus.FAILED, err = e.message,
+                            row.id,
+                            QueueStatus.FAILED,
+                            err = e.message,
                             finishedAt = System.currentTimeMillis()
                         )
                     }.getOrDefault(0)
@@ -1186,36 +1201,43 @@ class QueueDownloadManager internal constructor(
         private const val TAG = "QueueDownloadManager"
 
         // —— 调度参数 ——
+
         /**
          * 「连续无进展」的最大重试次数（对应 download_queue.retryCount）。有断点续传后，
          * 只要一次尝试推进了字节前沿就会 [DownloadQueueDao.resetRetry] 清零，所以这个上限
          * 只在**完全下不动**（404 / 一直 0 字节）时才生效 —— 快速失败一条真下不了的。
          */
         private const val MAX_RETRY = 3
+
         /**
          * 绝对重试硬顶：防止病态场景（服务器每次只吐几字节又断，进度看门狗永远判"有进展"）
          * 把一条 illust 无限重试下去。正常抖动线路远到不了这个数就续完了。
          */
         private const val ABSOLUTE_MAX_RETRY = 50
+
         /**
          * 进度评分单位：完成一个 page 记 1 个单位（1TB，远超任何单文件字节数），page 内
          * 已下字节直接累加。这样「某页下完被移出 content」也稳稳算作前进（page 项占主导），
          * 单页 illust 的续传前沿推进也能被识别。见 [progressScore]。
          */
         private const val PAGE_SCORE_UNIT = 1_000_000_000_000L
+
         /** 孤儿 stage 文件（.part / .part.meta）的最大存活期，冷启动扫一次回收，见 [StageStore.sweepOrphans]。 */
         private const val STAGE_MAX_AGE_MS = 48L * 60 * 60 * 1000
+
         /** 主循环兜底 polling：即使 ticker 没动，也每隔一段时间复查一次 */
         private const val POLL_INTERVAL_MS = 800L
+
         /** 自动闸门关闭（且用户未手动放行）时挂起的 sleep 周期 */
         private const val NETWORK_GATE_SLEEP_MS = 30_000L
+
         /** 一条 inflight illust 持续无任何 P 状态变化的"停滞"上限；超过则强制按失败收口 */
         private const val STALL_TIMEOUT_MS = 90_000L
+
         /** resolveIllust 失败 / addTask 异常等"软错误"后的退避 */
         private const val SOFT_ERROR_BACKOFF_MS = 1500L
+
         /** 泵死提示的防抖窗口：短时间内反复死（用户连点继续）只弹一次。 */
         private const val DIED_NOTICE_DEBOUNCE_MS = 2_000L
-
     }
 }
-

@@ -58,8 +58,12 @@ class ProfileManager internal constructor(
         historyMetadata: LocalHistoryMetadata,
         sessionManager: SessionManager,
     ) : this(
-        app, { readyPublisher }, downloadMetadata, historyMetadata::restore,
-        { sessionManager.loggedInUid }, sessionManager.loggedInAccount.historyAccountUids(),
+        app,
+        { readyPublisher },
+        downloadMetadata,
+        historyMetadata::restore,
+        { sessionManager.loggedInUid },
+        sessionManager.loggedInAccount.historyAccountUids(),
     )
 
     internal constructor(
@@ -67,8 +71,11 @@ class ProfileManager internal constructor(
         currentUid: () -> Long = { SessionManager.loggedInUid },
         accountUids: Flow<Long> = emptyFlow(),
     ) : this(
-        app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, null,
-        currentUid = currentUid, accountUids = accountUids,
+        app,
+        { app.appEventBusOrNull()?.discoveryProfileReadyPublisher },
+        null,
+        currentUid = currentUid,
+        accountUids = accountUids,
     )
 
     private val app: Context = app.applicationContext
@@ -217,7 +224,9 @@ class ProfileManager internal constructor(
 
         val blockedUserIds = try {
             db.generalDao().getAllIdsByRecordType(RecordType.BLOCK_USER)
-        } catch (e: Exception) { emptyList() }
+        } catch (e: Exception) {
+            emptyList()
+        }
 
         // ====== 1.5 远程补充：收藏列表 + 关注列表 ======
         val remoteBookmarks = mutableListOf<Illust>()
@@ -269,8 +278,11 @@ class ProfileManager internal constructor(
                 val illust = gson.fromJson(entity.illustJson, Illust::class.java) ?: continue
                 if (illust.id <= 0) continue
                 val existing = likedIllusts[illust.id]
-                if (existing != null) likedIllusts[illust.id] = existing.copy(weight = existing.weight + 3f)
-                else likedIllusts[illust.id] = LikedRecord(illust, 3f, entity.dateTime)
+                if (existing != null) {
+                    likedIllusts[illust.id] = existing.copy(weight = existing.weight + 3f)
+                } else {
+                    likedIllusts[illust.id] = LikedRecord(illust, 3f, entity.dateTime)
+                }
                 bookmarkParsed++
             } catch (e: Exception) { }
         }
@@ -280,8 +292,11 @@ class ProfileManager internal constructor(
         for (illust in remoteBookmarks) {
             if (illust.id <= 0) continue
             val existing = likedIllusts[illust.id]
-            if (existing != null) likedIllusts[illust.id] = existing.copy(weight = existing.weight + 3f)
-            else likedIllusts[illust.id] = LikedRecord(illust, 3f, System.currentTimeMillis())
+            if (existing != null) {
+                likedIllusts[illust.id] = existing.copy(weight = existing.weight + 3f)
+            } else {
+                likedIllusts[illust.id] = LikedRecord(illust, 3f, System.currentTimeMillis())
+            }
             remoteBookmarkParsed++
         }
         Timber.d("$TAG buildProfile parsed remote bookmarks=$remoteBookmarkParsed (liked total=${likedIllusts.size})")
@@ -328,8 +343,11 @@ class ProfileManager internal constructor(
             val viewedFreq = viewedTagCount[tag] ?: 1
             val lift = (likedFreq / totalLiked) / (viewedFreq / totalViewed)
             // 至少喜欢过 2 次的标签才作为正向信号，减少低频噪声
-            if (likedFreq >= 2 && lift > 1.5f) tagScores[tag] = lift
-            else if (lift < 0.3f && viewedFreq >= 3) avoidedTags.add(tag)
+            if (likedFreq >= 2 && lift > 1.5f) {
+                tagScores[tag] = lift
+            } else if (lift < 0.3f && viewedFreq >= 3) {
+                avoidedTags.add(tag)
+            }
         }
         for ((tag, viewedFreq) in viewedTagCount) {
             if (tag !in likedTagCount && viewedFreq >= 5) avoidedTags.add(tag)
@@ -411,10 +429,14 @@ class ProfileManager internal constructor(
 
         // ====== 9. 组装 ======
         val profile = UserProfile(
-            tagScores = tagScores, authorScores = authorScores,
-            mutedTags = mutedTagNames, mutedAuthors = mutedAuthorIds,
-            avoidedTags = avoidedTags, seedIllusts = seedIllusts,
-            seedAuthors = seedAuthors, avgBookmarkRate = avgBookmarkRate
+            tagScores = tagScores,
+            authorScores = authorScores,
+            mutedTags = mutedTagNames,
+            mutedAuthors = mutedAuthorIds,
+            avoidedTags = avoidedTags,
+            seedIllusts = seedIllusts,
+            seedAuthors = seedAuthors,
+            avgBookmarkRate = avgBookmarkRate
         )
 
         val elapsed = System.currentTimeMillis() - startTime
@@ -438,8 +460,11 @@ class ProfileManager internal constructor(
     private fun recencyDecay(timestamp: Long, now: Long): Float {
         if (timestamp <= 0) return 0.5f
         val daysAgo = (now - timestamp) / 86_400_000.0
-        return if (daysAgo <= 30) 1.0f
-        else exp(-0.03 * (daysAgo - 30)).toFloat().coerceAtLeast(0.05f)
+        return if (daysAgo <= 30) {
+            1.0f
+        } else {
+            exp(-0.03 * (daysAgo - 30)).toFloat().coerceAtLeast(0.05f)
+        }
     }
 
     private inline fun <T> paginate(max: Int, query: (limit: Int, offset: Int) -> List<T>): List<T> {

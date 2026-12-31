@@ -525,7 +525,6 @@ class PixivActionQueue private constructor(
         bookmarkMirror.onUserFollowed(user, MirrorRestrict.ofApiValue(payload.restrict))
     }
 
-
     /**
      * 把一次已被服务端确认的收藏 / 取消收藏同步进收藏镜像表。
      *
@@ -631,7 +630,7 @@ class PixivActionQueue private constructor(
                 }
                 val currentFollowed = ObjectPool.currentUserFollowed(payload.userId)
                 // 与收藏那支同样的守卫：当前关注态已经不是我们乐观写进去的那个值时就别动它
-                //（提示照弹 —— 用户仍然需要知道这次关注没成）。
+                // （提示照弹 —— 用户仍然需要知道这次关注没成）。
                 if (currentFollowed == null || currentFollowed == payload.follow) {
                     // 这次操作作废，本地记的可见性一并退回「不知道」——原来是公开还是私密
                     // 从没随请求带出去过，留空让下次 user/follow/detail 重新填，好过猜一个。
@@ -657,7 +656,8 @@ class PixivActionQueue private constructor(
     private fun unparsable(action: PendingAction) {
         Timber.tag(TAG).e(
             "unparsable payload, skipping feedback: type=%s id=%d",
-            action.type, action.id,
+            action.type,
+            action.id,
         )
     }
 

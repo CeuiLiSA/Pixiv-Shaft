@@ -206,8 +206,12 @@ class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed)
                 item?.let(result::add)
                 Timber.d(
                     "%s   %s id=%d score=%.2f source='%s' '%s' by '%s'",
-                    TAG, if (item == null) "filtered" else "display",
-                    entity.illustId, entity.score, entity.source, bean.title,
+                    TAG,
+                    if (item == null) "filtered" else "display",
+                    entity.illustId,
+                    entity.score,
+                    entity.source,
+                    bean.title,
                     bean.user?.name ?: "?",
                 )
             }

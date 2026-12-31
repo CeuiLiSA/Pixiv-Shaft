@@ -488,8 +488,12 @@ class DiscoverArtlistSectionTest {
         var fullUpdates = 0
         var quickUpdates = 0
         section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() { fullUpdates++ }
-            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) { quickUpdates++ }
+            override fun onChanged() {
+                fullUpdates++
+            }
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                quickUpdates++
+            }
         })
         val saved = item.copy(saved = true, saveCount = item.saveCount + 1)
         section.render(initial.copy(featured = listOf(saved)))
@@ -717,7 +721,9 @@ class DiscoverArtlistSectionTest {
         var rangePayloadUpdates = 0
         var lastPayloadRangeCount = 0
         section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() { fullUpdates++ }
+            override fun onChanged() {
+                fullUpdates++
+            }
             override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
                 if (payload != null) {
                     rangePayloadUpdates++

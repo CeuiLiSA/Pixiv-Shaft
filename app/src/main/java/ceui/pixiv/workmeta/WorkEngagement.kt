@@ -10,8 +10,11 @@ internal data class WorkEngagement(val views: Int?, val bookmarks: Int?)
 internal data class EngagementObservation(val counts: WorkEngagement, val recordedAt: Long, val fetchedAt: Long = 0) {
     // A verified fetch outranks a timestamp from a download or visit made with a possibly cached value.
     val order: Long
-        get() = if (fetchedAt > 0) FETCH_ORDER + fetchedAt.coerceAtMost(FETCH_ORDER - 1)
-        else recordedAt.coerceIn(1L, FETCH_ORDER - 1)
+        get() = if (fetchedAt > 0) {
+            FETCH_ORDER + fetchedAt.coerceAtMost(FETCH_ORDER - 1)
+        } else {
+            recordedAt.coerceIn(1L, FETCH_ORDER - 1)
+        }
 
     companion object {
         private const val FETCH_ORDER = 1L shl 62

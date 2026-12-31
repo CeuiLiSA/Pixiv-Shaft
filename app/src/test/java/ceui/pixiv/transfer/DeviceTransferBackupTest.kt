@@ -47,7 +47,11 @@ class DeviceTransferBackupTest {
     private lateinit var app: Application
     private lateinit var db: AppDatabase
     private val watched = GeneralEntity(
-        8, """{"id":8,"title":"Watched","caption":"Full snapshot"}""", EntityType.ILLUST, RecordType.WATCH_LATER, 90,
+        8,
+        """{"id":8,"title":"Watched","caption":"Full snapshot"}""",
+        EntityType.ILLUST,
+        RecordType.WATCH_LATER,
+        90,
     )
 
     @Before

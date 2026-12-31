@@ -59,10 +59,14 @@ internal fun collectProfileDownloads(
                     continue
                 }
                 val counts = engagement[saved.id]
-                val illust = if (counts == null) saved else saved.copy(
-                    total_view = counts.views ?: saved.total_view,
-                    total_bookmarks = counts.bookmarks ?: saved.total_bookmarks,
-                )
+                val illust = if (counts == null) {
+                    saved
+                } else {
+                    saved.copy(
+                        total_view = counts.views ?: saved.total_view,
+                        total_bookmarks = counts.bookmarks ?: saved.total_bookmarks,
+                    )
+                }
                 works[illust.id] = LikedRecord(illust, 5f, entity.downloadTime)
             } catch (error: Exception) {
                 Timber.w(error, "Could not parse a downloaded work for recommendations")

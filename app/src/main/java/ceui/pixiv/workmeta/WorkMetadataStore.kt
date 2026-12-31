@@ -23,14 +23,15 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToLong
+import timber.log.Timber
 
 data class WorkMetadataKey(val kind: Kind, val id: Long) {
     enum class Kind(val storageName: String) {
-        ILLUST("illust"), NOVEL("novel"),
+        ILLUST("illust"),
+        NOVEL("novel"),
     }
 
     init {
@@ -47,8 +48,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private val writer = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
         Thread(task, "work-metadata-writer").apply { isDaemon = true }
     }
+
     // Reserve before encoding, so a backlog does not pile up additional UTF-8 buffers.
     private val pendingPayloadBytes = Semaphore(MAX_PENDING_PAYLOAD_BYTES, true)
+
     @Volatile private var openedDatabase: SQLiteDatabase? = null
 
     // Cache only committed state. All data mutations and cache invalidations run on writer.
@@ -69,9 +72,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val decompressor by lazy { ZstdDictDecompress(bytes) }
     }
 
-    private val dictionaries = mapOf(1 to Dictionary {
-        context.assets.open("work_metadata/dictionary-1.zdict").use { it.readBytes() }
-    })
+    private val dictionaries = mapOf(
+        1 to Dictionary {
+            context.assets.open("work_metadata/dictionary-1.zdict").use { it.readBytes() }
+        }
+    )
 
     private fun dictionary(id: Int): Dictionary =
         checkNotNull(dictionaries[id]) { "Unknown work metadata dictionary: $id" }
@@ -114,8 +119,13 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private fun readUncached(reference: Reference, timing: ReadTiming?): String? =
         measureQuery(timing) {
             readDatabase().query(
-                TABLE, arrayOf("codec", "dictionary_id", "raw_size", "payload"),
-                KEY_WHERE, reference.key.args(reference.revision), null, null, null,
+                TABLE,
+                arrayOf("codec", "dictionary_id", "raw_size", "payload"),
+                KEY_WHERE,
+                reference.key.args(reference.revision),
+                null,
+                null,
+                null,
             ).use { cursor ->
                 if (!cursor.moveToFirst()) return@use null
                 PayloadDecoder().use { it.decode(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2), cursor.getBlob(3), timing) }
@@ -197,7 +207,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     }
 
     private fun readBatch(
-        batch: List<Reference>, timing: ReadTiming?, out: MutableMap<Reference, String>, checkActive: () -> Unit,
+        batch: List<Reference>,
+        timing: ReadTiming?,
+        out: MutableMap<Reference, String>,
+        checkActive: () -> Unit,
     ) {
         // A snapshot has its own revision, so each lookup binds the full primary key.
         val rows = batch.indices.joinToString(",") { "($it,?,?,?)" }
@@ -294,7 +307,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
      * Identical bytes are only compressed and written once per revision.
      */
     internal fun putCurrent(
-        key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumer: String,
+        key: WorkMetadataKey,
+        json: String,
+        completeness: Int,
+        observedAt: Long,
+        consumer: String,
         engagement: EngagementObservation? = null,
     ) {
         put(key, json, completeness, observedAt, setOf(consumer), snapshot = false, engagement = engagement)
@@ -307,7 +324,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         putSnapshot(key, json, setOf(consumer))
 
     internal fun putSnapshot(
-        key: WorkMetadataKey, json: String, consumers: Set<String>, observedAt: Long = 0,
+        key: WorkMetadataKey,
+        json: String,
+        consumers: Set<String>,
+        observedAt: Long = 0,
         engagement: EngagementObservation? = null,
     ): Snapshot = put(key, json, 0, observedAt, consumers, snapshot = true, engagement = engagement)
 
@@ -368,25 +388,32 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 args,
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    put(cursor.workKey(), WorkEngagement(
-                        if (cursor.isNull(2)) null else cursor.getInt(2),
-                        if (cursor.isNull(3)) null else cursor.getInt(3),
-                    ))
+                    put(
+                        cursor.workKey(),
+                        WorkEngagement(
+                            if (cursor.isNull(2)) null else cursor.getInt(2),
+                            if (cursor.isNull(3)) null else cursor.getInt(3),
+                        )
+                    )
                 }
             }
         }
     }
 
     internal fun retainSharedSnapshot(
-        reference: Reference, consumer: String, observations: List<EngagementObservation>,
+        reference: Reference,
+        consumer: String,
+        observations: List<EngagementObservation>,
     ): Boolean = onWriter {
         val db = writeDatabase()
         if (reference !in readVersions(db, setOf(reference))) return@onWriter false
         val pin = Pin(reference, consumer)
         db.writeTransaction {
             writePins(db, listOf(pin))
-            if (observations.isNotEmpty()) WorkEngagementWriter(db).use { writer ->
-                observations.forEach { writer.write(reference.key, it, it) }
+            if (observations.isNotEmpty()) {
+                WorkEngagementWriter(db).use { writer ->
+                    observations.forEach { writer.write(reference.key, it, it) }
+                }
             }
         }
         knownPins.put(pin, KnownPin())
@@ -425,7 +452,6 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             arrayOf(consumer),
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0 }
     }
-
 
     fun removeConsumer(consumer: String, key: WorkMetadataKey? = null) = onWriter {
         if (!databaseFile.isFile) return@onWriter
@@ -474,7 +500,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             """.trimIndent() to arrayOf(consumer, kind, id, revision, consumer, kind, id, consumer, kind, consumer, end)
         }
         return readDatabase().rawQuery(
-            "$sql ORDER BY consumer, kind, work_id, revision LIMIT ?", args + limit.toString(),
+            "$sql ORDER BY consumer, kind, work_id, revision LIMIT ?",
+            args + limit.toString(),
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(Pin(cursor.reference(), cursor.getString(3)))
@@ -505,8 +532,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     private fun invalidateSharedCandidates(pins: Iterable<Pin>) {
         for (pin in pins) {
-            if (isSharedCandidateOwner(pin.consumer)) synchronized(sharedCandidates) {
-                sharedCandidates.remove(pin.reference.key)
+            if (isSharedCandidateOwner(pin.consumer)) {
+                synchronized(sharedCandidates) {
+                    sharedCandidates.remove(pin.reference.key)
+                }
             }
         }
     }
@@ -544,20 +573,42 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     }
 
     internal fun putDownload(
-        download: PendingDownload, json: String, completeness: Int, consumer: String,
+        download: PendingDownload,
+        json: String,
+        completeness: Int,
+        consumer: String,
         engagement: EngagementObservation? = null,
     ): PendingDownload {
-        val stored = put(download.key, json, completeness, download.downloadTime, setOf(consumer),
-            snapshot = false, download = download, engagement = engagement)
+        val stored = put(
+            download.key,
+            json,
+            completeness,
+            download.downloadTime,
+            setOf(consumer),
+            snapshot = false,
+            download = download,
+            engagement = engagement
+        )
         return download.copy(revision = stored.revision)
     }
 
     internal fun putDownload(
-        download: PendingDownload, payload: PreparedPayload, completeness: Int, consumer: String,
+        download: PendingDownload,
+        payload: PreparedPayload,
+        completeness: Int,
+        consumer: String,
         engagement: EngagementObservation? = null,
     ): PendingDownload {
-        val stored = put(download.key, payload.reservedBytes, completeness, download.downloadTime, setOf(consumer),
-            snapshot = false, download = download, engagement = engagement) { payload }
+        val stored = put(
+            download.key,
+            payload.reservedBytes,
+            completeness,
+            download.downloadTime,
+            setOf(consumer),
+            snapshot = false,
+            download = download,
+            engagement = engagement
+        ) { payload }
         return download.copy(revision = stored.revision)
     }
 
@@ -578,8 +629,12 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(PendingDownload(cursor.workKey(), cursor.getString(2), cursor.getString(3), cursor.getString(4),
-                        cursor.getInt(5), cursor.getLong(6), cursor.getString(7), cursor.getString(8), cursor.getString(9)))
+                    add(
+                        PendingDownload(
+                            cursor.workKey(), cursor.getString(2), cursor.getString(3), cursor.getString(4),
+                            cursor.getInt(5), cursor.getLong(6), cursor.getString(7), cursor.getString(8), cursor.getString(9)
+                        )
+                    )
                 }
             }
         }
@@ -609,8 +664,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         if (!databaseFile.isFile) return@onWriter
         val db = writeDatabase()
         when {
-            illustId != null -> db.delete(DOWNLOAD_JOURNAL, "kind = ? AND work_id = ?",
-                arrayOf(WorkMetadataKey.Kind.ILLUST.storageName, illustId.toString()))
+            illustId != null -> db.delete(
+                DOWNLOAD_JOURNAL,
+                "kind = ? AND work_id = ?",
+                arrayOf(WorkMetadataKey.Kind.ILLUST.storageName, illustId.toString())
+            )
             fileName != null -> db.delete(DOWNLOAD_JOURNAL, "file_name = ?", arrayOf(fileName))
             else -> db.delete(DOWNLOAD_JOURNAL, null, null)
         }
@@ -717,8 +775,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private data class Version(val digest: String, val completeness: Int, val observedAt: Long) {
         fun supersedes(stored: Version): Boolean =
             completeness > stored.completeness ||
-                (completeness == stored.completeness &&
-                    (observedAt > stored.observedAt || (observedAt == stored.observedAt && digest != stored.digest)))
+                (
+                    completeness == stored.completeness &&
+                        (observedAt > stored.observedAt || (observedAt == stored.observedAt && digest != stored.digest))
+                    )
     }
 
     /** Immutable input for requests that carry identical UTF-8 bytes. */
@@ -736,7 +796,12 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     }
 
     private fun put(
-        key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumers: Set<String>, snapshot: Boolean,
+        key: WorkMetadataKey,
+        json: String,
+        completeness: Int,
+        observedAt: Long,
+        consumers: Set<String>,
+        snapshot: Boolean,
         download: PendingDownload? = null,
         engagement: EngagementObservation? = null,
     ): Snapshot {
@@ -748,16 +813,28 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     }
 
     private inline fun put(
-        key: WorkMetadataKey, reservedBytes: Int, completeness: Int, observedAt: Long, consumers: Set<String>,
-        snapshot: Boolean, download: PendingDownload?, engagement: EngagementObservation?,
+        key: WorkMetadataKey,
+        reservedBytes: Int,
+        completeness: Int,
+        observedAt: Long,
+        consumers: Set<String>,
+        snapshot: Boolean,
+        download: PendingDownload?,
+        engagement: EngagementObservation?,
         prepare: () -> PreparedPayload,
     ): Snapshot {
         pendingPayloadBytes.acquireUninterruptibly(reservedBytes)
         try {
             val payload = prepare()
             val reference = Reference(key, if (snapshot) payload.digest else CURRENT)
-            val request = PutRequest(reference, Version(payload.digest, completeness, observedAt), payload.bytes,
-                consumers, download, engagement)
+            val request = PutRequest(
+                reference,
+                Version(payload.digest, completeness, observedAt),
+                payload.bytes,
+                consumers,
+                download,
+                engagement
+            )
             writer.execute(request)
             return request.result.awaitCommit()
         } finally {
@@ -796,8 +873,15 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                     val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
                     val reference = Reference(input.key, digest)
                     val preferred = input.preferred?.takeIf { it.key == input.key && it.revision != CURRENT }
-                    PutRequest(reference, Version(digest, 0, input.observedAt), bytes, setOf(input.consumer),
-                        null, input.engagement, preferred)
+                    PutRequest(
+                        reference,
+                        Version(digest, 0, input.observedAt),
+                        bytes,
+                        setOf(input.consumer),
+                        null,
+                        input.engagement,
+                        preferred
+                    )
                 }
                 addAll(onWriter { writeBatch(batch) })
             } finally {
@@ -837,8 +921,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             try {
                 val snapshots = writeBatch(batch)
                 batch.forEachIndexed { index, request ->
-                    if (request.journalConflict) request.result.completeExceptionally(PendingDownloadConflict())
-                    else request.result.complete(snapshots[index])
+                    if (request.journalConflict) {
+                        request.result.completeExceptionally(PendingDownloadConflict())
+                    } else {
+                        request.result.complete(snapshots[index])
+                    }
                 }
             } catch (error: Throwable) {
                 batch.forEach { it.result.completeExceptionally(error) }
@@ -882,8 +969,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 }
             }
             val reference = shared ?: request.reference
-            if (shared == null && (previous == null ||
-                    (reference.revision == CURRENT && request.version.supersedes(previous)))) {
+            if (shared == null && (
+                    previous == null ||
+                        (reference.revision == CURRENT && request.version.supersedes(previous))
+                    )
+            ) {
                 writes[reference] = request
             }
             for (consumer in request.consumers) {
@@ -894,7 +984,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
 
         // Probe cold pins only if it can save opening a write transaction for the whole batch.
-        val pinsToInsert = if (writes.isNotEmpty() || uncachedPins.isEmpty()) uncachedPins else {
+        val pinsToInsert = if (writes.isNotEmpty() || uncachedPins.isEmpty()) {
+            uncachedPins
+        } else {
             db.compileStatement("SELECT EXISTS(SELECT 1 FROM work_metadata_consumer WHERE $KEY_WHERE AND consumer = ?)").use { select ->
                 uncachedPins.filter { pin ->
                     select.bind(pin)
@@ -905,9 +997,13 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
         // A newer observation of identical bytes still rules out late edits. Keep the warm value.
         val (refreshes, changes) = writes.values.partition { committed[it.reference]?.digest == it.version.digest }
-        val payloads = if (changes.isEmpty()) emptyMap() else ZstdCompressCtx().use { encoder ->
-            encoder.setChecksum(true).loadDict(dictionary(WRITE_DICTIONARY).compressor)
-            changes.associateWith { encoder.compress(it.bytes) }
+        val payloads = if (changes.isEmpty()) {
+            emptyMap()
+        } else {
+            ZstdCompressCtx().use { encoder ->
+                encoder.setChecksum(true).loadDict(dictionary(WRITE_DICTIONARY).compressor)
+                changes.associateWith { encoder.compress(it.bytes) }
+            }
         }
 
         val downloads = batch.mapIndexedNotNull { index, request ->
@@ -924,17 +1020,19 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 if (pinsToInsert.isNotEmpty()) writePins(db, pinsToInsert)
                 if (acknowledgements.isNotEmpty()) deletePublishedDownloads(db, acknowledgements)
                 if (downloads.isNotEmpty()) writeDownloadJournal(db, downloads)
-                if (observations.isNotEmpty()) WorkEngagementWriter(db).use { writer ->
-                    for ((key, requests) in observations) {
-                        val samples = requests.mapNotNull(PutRequest::engagement)
-                        val views = samples.filter { it.counts.views != null }.maxByOrNull(EngagementObservation::order)
-                        val bookmarks = samples.filter { it.counts.bookmarks != null }.maxByOrNull(EngagementObservation::order)
-                        if (views == null && bookmarks == null) continue
-                        // The view sample was applied first and won ties when it also carried bookmarks.
-                        val selectedBookmarks = views?.takeIf {
-                            it.counts.bookmarks != null && it.order == bookmarks?.order
-                        } ?: bookmarks
-                        writer.write(key, views, selectedBookmarks)
+                if (observations.isNotEmpty()) {
+                    WorkEngagementWriter(db).use { writer ->
+                        for ((key, requests) in observations) {
+                            val samples = requests.mapNotNull(PutRequest::engagement)
+                            val views = samples.filter { it.counts.views != null }.maxByOrNull(EngagementObservation::order)
+                            val bookmarks = samples.filter { it.counts.bookmarks != null }.maxByOrNull(EngagementObservation::order)
+                            if (views == null && bookmarks == null) continue
+                            // The view sample was applied first and won ties when it also carried bookmarks.
+                            val selectedBookmarks = views?.takeIf {
+                                it.counts.bookmarks != null && it.order == bookmarks?.order
+                            } ?: bookmarks
+                            writer.write(key, views, selectedBookmarks)
+                        }
                     }
                 }
             }

@@ -256,7 +256,9 @@ class ConstellationTasteRepository @Inject constructor(
             // 标签精选也会回退到当前登录账号的画像，不能混入上个账号仍在加载的星图。
             if (uid == SessionManager.loggedInUid) {
                 CorpusTopicSupport.resolvePersonalTopicSource(appContext)?.takeIf { uid == SessionManager.loggedInUid }
-            } else null
+            } else {
+                null
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {

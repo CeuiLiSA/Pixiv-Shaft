@@ -15,9 +15,14 @@ import java.io.IOException
 /** Portable records in addition to the regular Shaft backup. */
 internal object TransferRecords {
     private val recordTypes = setOf(
-        RecordType.VIEW_ILLUST_HISTORY, RecordType.VIEW_NOVEL_HISTORY, RecordType.VIEW_USER_HISTORY,
-        RecordType.BLOCK_ILLUST, RecordType.BLOCK_NOVEL, RecordType.BLOCK_USER,
-        RecordType.WATCH_LATER, RecordType.WATCH_LATER_NOVEL,
+        RecordType.VIEW_ILLUST_HISTORY,
+        RecordType.VIEW_NOVEL_HISTORY,
+        RecordType.VIEW_USER_HISTORY,
+        RecordType.BLOCK_ILLUST,
+        RecordType.BLOCK_NOVEL,
+        RecordType.BLOCK_USER,
+        RecordType.WATCH_LATER,
+        RecordType.WATCH_LATER_NOVEL,
     )
 
     @JvmStatic
@@ -33,7 +38,9 @@ internal object TransferRecords {
                 val page = dao.getByRecordType(type, offset, BackupUtils.HISTORY_BATCH_SIZE)
                 val portable = if (WatchLaterRepository.handles(type)) {
                     watchLater.materialize(page, requireSnapshot = true)
-                } else page
+                } else {
+                    page
+                }
                 portable.forEach { Shaft.sGson.toJson(it, GeneralEntity::class.java, writer) }
                 if (page.size < BackupUtils.HISTORY_BATCH_SIZE) break
                 offset += page.size

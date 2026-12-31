@@ -93,16 +93,30 @@ class DiscoveryMetadataTest {
     }
 
     @Test fun reusesPublicSnapshotAndHydratesLatestVerifiedCountsForScoring() {
-        val original = art(42).copy(caption = "Full caption", is_bookmarked = true,
-            user = User(id = 7, name = "Author", is_followed = true), total_view = 2000, total_bookmarks = 35)
-        assertTrue(LocalHistoryMetadata(store).record(db,
-            HistoryRecord(12, "illust", 42, 5, original.title.orEmpty(), gson.toJson(original)), null))
+        val original = art(42).copy(
+            caption = "Full caption",
+            is_bookmarked = true,
+            user = User(id = 7, name = "Author", is_followed = true),
+            total_view = 2000,
+            total_bookmarks = 35
+        )
+        assertTrue(
+            LocalHistoryMetadata(store).record(
+                db,
+                HistoryRecord(12, "illust", 42, 5, original.title.orEmpty(), gson.toJson(original)),
+                null
+            )
+        )
         val revision = db.localHistoryDao().metadataRevision(12, "illust", 42)
 
         val observation = EngagementObservation(WorkEngagement(5000, 89), recordedAt = 6, fetchedAt = 6)
-        assertTrue(store.retainSharedSnapshot(
-            WorkMetadataStore.Reference(key(42), requireNotNull(revision)), "watch_later:illust", listOf(observation),
-        ))
+        assertTrue(
+            store.retainSharedSnapshot(
+                WorkMetadataStore.Reference(key(42), requireNotNull(revision)),
+                "watch_later:illust",
+                listOf(observation),
+            )
+        )
         val collected = original.copy(caption = null, is_bookmarked = false, total_view = 7, total_bookmarks = 2)
         metadata.publish(listOf(row(collected, time = 500)), keep = 2000)
         val attached = dao.rows(listOf(42)).single()
@@ -162,11 +176,14 @@ class DiscoveryMetadataTest {
 
     @Test fun trimKeepsTheSameTopScoresAtATieAndDeletesInlineRowsAcrossBatches() {
         dao.insertAll((1L..110L).map { row(art(it), score = 0f) })
-        metadata.publish(listOf(
-            row(art(1001), score = 9f).copy(shown = true),
-            row(art(1002), score = 9f),
-            row(art(1003), score = 9f),
-        ), keep = 2000)
+        metadata.publish(
+            listOf(
+                row(art(1001), score = 9f).copy(shown = true),
+                row(art(1002), score = 9f),
+                row(art(1003), score = 9f),
+            ),
+            keep = 2000
+        )
         val expected = db.openHelper.readableDatabase.query(
             "SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT 2",
         ).use { cursor ->
@@ -196,8 +213,13 @@ class DiscoveryMetadataTest {
     private fun key(id: Long) = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, id)
 
     private fun art(id: Long) = Illust(
-        id = id, type = "illust", title = "Work $id", caption = "Full caption", visible = true,
-        image_urls = ImageUrls(medium = "https://example.test/$id.jpg"), tags = listOf(Tag(name = "color")),
+        id = id,
+        type = "illust",
+        title = "Work $id",
+        caption = "Full caption",
+        visible = true,
+        image_urls = ImageUrls(medium = "https://example.test/$id.jpg"),
+        tags = listOf(Tag(name = "color")),
         user = User(id = 7, name = "Author"),
     )
 

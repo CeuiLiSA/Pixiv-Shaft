@@ -52,7 +52,13 @@ class DownloadPublicationReplayTest {
     }
 
     private fun enqueue(task: String) {
-        dao.insertDownloading(DownloadingEntity().apply { fileName = name; uuid = task; taskGson = task })
+        dao.insertDownloading(
+            DownloadingEntity().apply {
+                fileName = name
+                uuid = task
+                taskGson = task
+            }
+        )
     }
 
     private fun publishFile(row: DownloadEntity) {
@@ -63,10 +69,12 @@ class DownloadPublicationReplayTest {
 
     private fun leaveFirstPublicationUnprojected() {
         val room = db.openHelper.writableDatabase
-        room.execSQL("""
+        room.execSQL(
+            """
             CREATE TRIGGER fail_projection BEFORE INSERT ON illust_download_table
             BEGIN SELECT RAISE(ABORT, 'interrupt projection'); END
-        """.trimIndent())
+            """.trimIndent()
+        )
         enqueue("task-A")
         val first = page("A", 100)
         assertFalse(metadata.publish(first, "task-A") { publishFile(first) })

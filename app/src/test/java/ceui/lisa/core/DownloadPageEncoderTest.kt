@@ -73,19 +73,26 @@ class DownloadPageEncoderTest {
     @Test fun onlyTheArtworkIsReusedAcrossPagesAndEveryTaskByteMatchesGson() {
         val writes = AtomicInteger()
         val delegate = gson.getAdapter(Illust::class.java)
-        Shaft.sGson = gson.newBuilder().registerTypeAdapter(Illust::class.java, object : TypeAdapter<Illust>() {
-            override fun write(out: JsonWriter, value: Illust) {
-                writes.incrementAndGet()
-                delegate.write(out, value)
-            }
+        Shaft.sGson = gson.newBuilder().registerTypeAdapter(
+            Illust::class.java,
+            object : TypeAdapter<Illust>() {
+                override fun write(out: JsonWriter, value: Illust) {
+                    writes.incrementAndGet()
+                    delegate.write(out, value)
+                }
 
-            override fun read(input: JsonReader): Illust = delegate.read(input)
-        }).create()
+                override fun read(input: JsonReader): Illust = delegate.read(input)
+            }
+        ).create()
         val encoder = DownloadPageEncoder()
         val tasks = pages.indices.map { task(art, it) }
         writes.set(0)
         tasks.forEach { assertEquals(gson.toJson(it), encoder.encodeTask(it)) }
-        val changed = tasks.first().apply { isPaused = false; nonius = 90; isSilent = false }
+        val changed = tasks.first().apply {
+            isPaused = false
+            nonius = 90
+            isSilent = false
+        }
         assertEquals(gson.toJson(changed), encoder.encodeTask(changed))
         assertEquals(1, writes.get())
 

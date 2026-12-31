@@ -76,8 +76,13 @@ class BookmarkMirrorMetadataTest {
 
     @Test fun fourConsumersCanHoldOneVersionWhileMirrorKeepsItsOwnObservedFields() {
         val history = LocalHistoryMetadata(store)
-        val old = art.copy(total_view = 30, total_bookmarks = 5,
-            is_bookmarked = false, is_muted = true, user = art.user?.copy(is_followed = true))
+        val old = art.copy(
+            total_view = 30,
+            total_bookmarks = 5,
+            is_bookmarked = false,
+            is_muted = true,
+            user = art.user?.copy(is_followed = true)
+        )
         assertTrue(history.record(db, HistoryRecord(12, "manga", 42, 10, "Title", gson.toJson(old)), null))
         val revision = requireNotNull(db.localHistoryDao().metadataRevision(12, "manga", 42))
         val watchLater = WatchLaterRepository(db, store, downloads)
@@ -146,7 +151,11 @@ class BookmarkMirrorMetadataTest {
         val novel = novelRow()
         dao.writePage(listOf(novel.row.copy(previewUrl = null)), novel.tags)
         val following = BookmarkMirrorMapper.fromUserPreview(
-            shelf.copy(contentType = MirrorContentType.USER), UserPreview(user = User(id = 42)), 0, 1, 20,
+            shelf.copy(contentType = MirrorContentType.USER),
+            UserPreview(user = User(id = 42)),
+            0,
+            1,
+            20,
         )
         metadata.writePage(listOf(following.row), following.tags)
         assertNotNull(metadata.adoptPage(0) {})
@@ -196,7 +205,11 @@ class BookmarkMirrorMetadataTest {
         val otherShelf = shelf.copy(ownerUid = 12)
         val visible = BookmarkMirrorMapper.fromIllust(shelf, art, 1, 1, 20)
         val hidden = BookmarkMirrorMapper.fromIllust(
-            otherShelf, art.copy(visible = false, caption = null, image_urls = null), 1, 1, 20,
+            otherShelf,
+            art.copy(visible = false, caption = null, image_urls = null),
+            1,
+            1,
+            20,
         )
         dao.writePage(listOf(visible.row, hidden.row), visible.tags + hidden.tags)
 
@@ -303,7 +316,11 @@ class BookmarkMirrorMetadataTest {
     }
 
     private fun novelRow() = BookmarkMirrorMapper.fromNovel(
-        novelShelf, Novel(id = 42, title = "Novel", visible = true, caption = "Novel description"), 0, 2, 20,
+        novelShelf,
+        Novel(id = 42, title = "Novel", visible = true, caption = "Novel description"),
+        0,
+        2,
+        20,
     )
 
     private fun afterCooldown() = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000

@@ -300,7 +300,10 @@ class BrowseHistory internal constructor(
     }
 
     private fun recordLocal(
-        row: HistoryRecord, operation: HistoryOperation?, keepExistingOnTie: Boolean = false, fetchedAt: Long = 0,
+        row: HistoryRecord,
+        operation: HistoryOperation?,
+        keepExistingOnTie: Boolean = false,
+        fetchedAt: Long = 0,
     ): Boolean = metadata?.record(db, row, operation, keepExistingOnTie, fetchedAt) ?: dao.record(row, operation, keepExistingOnTie)
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {

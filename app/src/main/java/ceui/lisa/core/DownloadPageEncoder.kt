@@ -56,6 +56,7 @@ class DownloadPageEncoder {
 
     private class Entry(art: Illust) {
         val owner = WeakReference(art)
+
         // User has mutable fields. List elements are immutable but the backing lists can change.
         val snapshot = art.copy(
             user = art.user?.copy(),

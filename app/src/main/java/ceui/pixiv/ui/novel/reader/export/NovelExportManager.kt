@@ -4,12 +4,12 @@ import android.content.Context
 import android.net.Uri
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
-import ceui.pixiv.download.DownloadMetadata
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Params
 import ceui.loxia.Novel
 import ceui.pixiv.api.model.WebNovel
 import ceui.pixiv.cache.SeriesCache
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.download.model.RelativePath
 import ceui.pixiv.ui.novel.reader.model.ContentToken

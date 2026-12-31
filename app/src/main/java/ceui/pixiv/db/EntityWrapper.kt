@@ -28,10 +28,6 @@ class EntityWrapper @JvmOverloads constructor(
     exceptionHandler: CoroutineExceptionHandler = defaultExceptionHandler,
     private val watchLater: dagger.Lazy<WatchLaterRepository>? = null,
 ) {
-    constructor(context: Context, watchLater: dagger.Lazy<WatchLaterRepository>) :
-        this(context, Dispatchers.IO.limitedParallelism(1), defaultExceptionHandler, watchLater)
-
-
     // 单一进程级串行 IO 作用域：
     // - SupervisorJob() 隔离单次任务失败，避免连坐取消后续操作；
     // - Dispatchers.IO.limitedParallelism(1) 保证所有异步落库与重读严格按提交顺序 FIFO 串行，
@@ -52,6 +48,9 @@ class EntityWrapper @JvmOverloads constructor(
     private val _watchLaterNovelIds = AtomicReference<Set<Long>>(emptySet())
     // 置顶作者的 uid，作者主页「更多」菜单要即时判断摆「置顶」还是「取消置顶」，不能等一次 DB 往返。
     private val _pinnedUserIds = AtomicReference<Set<Long>>(emptySet())
+
+    constructor(context: Context, watchLater: dagger.Lazy<WatchLaterRepository>) :
+        this(context, Dispatchers.IO.limitedParallelism(1), defaultExceptionHandler, watchLater)
 
     fun initialize() {
         scope.launch {
@@ -203,16 +202,22 @@ class EntityWrapper @JvmOverloads constructor(
 
     private fun clearWatchLater(context: Context, recordType: Int) {
         val repository = watchLater?.get()
-        if (repository != null) repository.clear(recordType)
-        else AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(recordType)
+        if (repository != null) {
+            repository.clear(recordType)
+        } else {
+            AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(recordType)
+        }
         cacheFor(recordType)?.set(emptySet())
     }
 
     fun addToWatchLater(context: Context, illust: Illust) {
         val json = Shaft.sGson.toJson(illust)
         scope.launch {
-            if (saveWatchLater(context,
-                    GeneralEntity(illust.id, json, EntityType.ILLUST, RecordType.WATCH_LATER), illust.metadataFetchedAt)
+            if (saveWatchLater(
+                    context,
+                    GeneralEntity(illust.id, json, EntityType.ILLUST, RecordType.WATCH_LATER),
+                    illust.metadataFetchedAt
+                )
             ) {
                 notifyWatchLaterChanged(EntityType.ILLUST)
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)

@@ -8,8 +8,8 @@ import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.HistoryCursor
 import ceui.pixiv.db.HistoryRecord
-import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.HistoryTarget
+import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.db.toCursor
 import com.google.gson.Gson
@@ -277,9 +277,13 @@ object BrowseHistoryBackup {
                 100,
             )
             // Only records included in the backup need a readable snapshot.
-            val selected = if (winners == null) page else page.filter { row ->
-                val maxTime = winners[row.target] ?: return@filter false
-                row.viewedAt >= maxTime
+            val selected = if (winners == null) {
+                page
+            } else {
+                page.filter { row ->
+                    val maxTime = winners[row.target] ?: return@filter false
+                    row.viewedAt >= maxTime
+                }
             }
             metadata.restoreForBackup(selected).forEach(onRow)
             cursor = page.lastOrNull()?.toCursor()

@@ -103,7 +103,9 @@ class WatchLaterRepositoryTest {
 
         val app = RuntimeEnvironment.getApplication()
         SQLiteDatabase.openDatabase(
-            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
         ).use { values ->
             values.execSQL("UPDATE work_metadata SET dictionary_id = 999 WHERE revision = ?", arrayOf(revision))
             assertEquals(thin, watchLater.list(RecordType.WATCH_LATER).single().json)
@@ -120,8 +122,15 @@ class WatchLaterRepositoryTest {
             "page_count":2,"x_restrict":0,"is_bookmarked":true,"image_urls":{"medium":"https://i/m.jpg"},
             "user":{"id":7,"name":"Author","profile_image_urls":{"medium":"https://i/a.jpg"},"is_followed":true}}"""
         dao.insert(illust(body))
-        watchLater.save(GeneralEntity(42, """{"id":42,"title":"Novel"}""",
-            EntityType.NOVEL, RecordType.WATCH_LATER_NOVEL, 11))
+        watchLater.save(
+            GeneralEntity(
+                42,
+                """{"id":42,"title":"Novel"}""",
+                EntityType.NOVEL,
+                RecordType.WATCH_LATER_NOVEL,
+                11
+            )
+        )
         val sync = adapter()
         val before = sync.readAllLocal().associateBy { it.entityKey }
         watchLater.adoptPage(RecordType.WATCH_LATER, 0) {}
@@ -136,8 +145,17 @@ class WatchLaterRepositoryTest {
         assertFalse(restored.has("is_bookmarked"))
         assertFalse(restored["user"].asJsonObject.has("is_followed"))
 
-        sync.applyRemote(listOf(SyncRecord(SyncCollections.WATCH_LATER, "illust:42", deleted = false,
-            updatedAt = 30, payloadJson = """{"kind":"illust","workId":42,"title":"Work","addedAt":30}""")))
+        sync.applyRemote(
+            listOf(
+                SyncRecord(
+                    SyncCollections.WATCH_LATER,
+                    "illust:42",
+                    deleted = false,
+                    updatedAt = 30,
+                    payloadJson = """{"kind":"illust","workId":42,"title":"Work","addedAt":30}"""
+                )
+            )
+        )
         assertEquals(revision, current().metadataRevision)
         assertEquals(30L, current().updatedTime)
         sync.reconcileReset(emptyList(), setOf("novel:42"))
@@ -151,8 +169,17 @@ class WatchLaterRepositoryTest {
         val revision = db.localHistoryDao().metadataRevision(11, "illust", 42)
         assertNotNull(revision)
         val sync = adapter()
-        sync.applyRemote(listOf(SyncRecord(SyncCollections.WATCH_LATER, "illust:42", deleted = false,
-            updatedAt = 8, payloadJson = """{"kind":"illust","workId":42,"title":"Work","addedAt":8}""")))
+        sync.applyRemote(
+            listOf(
+                SyncRecord(
+                    SyncCollections.WATCH_LATER,
+                    "illust:42",
+                    deleted = false,
+                    updatedAt = 8,
+                    payloadJson = """{"kind":"illust","workId":42,"title":"Work","addedAt":8}"""
+                )
+            )
+        )
         assertEquals(revision, current().metadataRevision)
         assertEquals(full, watchLater.list(RecordType.WATCH_LATER).single().json)
         assertEquals(8L, current().updatedTime)
@@ -161,8 +188,10 @@ class WatchLaterRepositoryTest {
 
     @Test fun summariesAndDownloadsNeverBorrowExplicitlyRestrictedHistory() {
         val restrictions = listOf(
-            """"visible":false""", """"restrict":1""",
-            """"restriction_attributes":["private"]""", """"is_mypixiv_only":true""",
+            """"visible":false""",
+            """"restrict":1""",
+            """"restriction_attributes":["private"]""",
+            """"is_mypixiv_only":true""",
         )
         val refs = restrictions.map { flag ->
             val raw = """{"id":42,"title":"Work","caption":"Private",$flag}"""

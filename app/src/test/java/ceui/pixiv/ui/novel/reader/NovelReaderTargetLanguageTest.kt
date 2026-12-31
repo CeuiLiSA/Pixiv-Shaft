@@ -12,6 +12,7 @@ import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.novel.reader.model.TranslationRole
 import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.MemoryMMKV
 import ceui.pixiv.ui.translate.appTranslateTargetLang
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -29,11 +30,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
-import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35], application = Application::class,
-    shadows = [MemoryMMKV::class], instrumentedPackages = ["com.tencent.mmkv"])
+@Config(
+    sdk = [24, 35],
+    application = Application::class,
+    shadows = [MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"]
+)
 class NovelReaderTargetLanguageTest {
 
     @Before
@@ -61,9 +65,11 @@ class NovelReaderTargetLanguageTest {
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 4, "こんにちは")))
         fun enqueue(text: String) {
-            server.enqueue(MockResponse().setBody(
-                """{"choices":[{"message":{"content":${JSONObject.quote("[\"$text\"]")}}}]}""",
-            ))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"choices":[{"message":{"content":${JSONObject.quote("[\"$text\"]")}}}]}""",
+                )
+            )
         }
         fun awaitDone() {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)

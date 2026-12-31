@@ -115,12 +115,14 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     @Inject lateinit var settingsProvider: SettingsProvider
 
     @Inject lateinit var objectPool: ObjectPool
+
     @Inject lateinit var browseHistory: BrowseHistory
 
     private val currentSettings: Settings?
         get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
 
     private fun currentPool(): ObjectPool = if (::objectPool.isInitialized) objectPool else ObjectPool
+
     /** 自动快照计时凭证。跨视图重建存活（与 Fragment 实例同寿），快照模式不用。 */
     private val autoSnapshot = ArtworkAutoSnapshotTracker()
 
@@ -142,10 +144,12 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private fun requestRifeModelDownload() {
-        rifeModelDownload.launch(Intent(requireContext(), TemplateActivity::class.java).apply {
-            putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RIFE_MODEL_DOWNLOAD.key)
-            putExtra("rife_model_name", RifeModel.RIFE_V4_6.name)
-        })
+        rifeModelDownload.launch(
+            Intent(requireContext(), TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.RIFE_MODEL_DOWNLOAD.key)
+                putExtra("rife_model_name", RifeModel.RIFE_V4_6.name)
+            }
+        )
     }
 
     internal val snapshotId: String?
@@ -214,14 +218,14 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     internal var aiHelper: IllustAiHelper? = null
 
     // chrome
-    private var _chromeBind: FragmentArtworkV3Binding? = null
+    private var chromeBindOrNull: FragmentArtworkV3Binding? = null
     private val chromeBind
-        get() = checkNotNull(_chromeBind) { "view 尚未创建或已销毁" }
+        get() = checkNotNull(chromeBindOrNull) { "view 尚未创建或已销毁" }
 
     // 悬浮下载/收藏胶囊的共享逻辑(与二级大图页共用),随视图创建/销毁
-    private var _fabBarController: V3FabBarController? = null
+    private var fabBarControllerOrNull: V3FabBarController? = null
     private val fabBarController
-        get() = checkNotNull(_fabBarController) { "view 尚未创建或已销毁" }
+        get() = checkNotNull(fabBarControllerOrNull) { "view 尚未创建或已销毁" }
 
     // 以下三块随视图创建 / 销毁，见各自类注释
     private var composerHost: ArtworkCommentComposerHost? = null
@@ -282,7 +286,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     internal fun setTranslatingState(translating: Boolean) {
         if (isTranslating == translating) return
         isTranslating = translating
-        if (_chromeBind == null) return
+        if (chromeBindOrNull == null) return
         val fa = feedAdapter ?: return
         fa.currentList.forEachIndexed { pos, item ->
             if (item is ArtworkHeroItem || item is ArtworkDescItem) {
@@ -348,27 +352,25 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     // ── 列表装配 ────────────────────────────────────────────────────────────
 
-    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
-        return listOf(
-            artworkPageRenderer(),
-            artworkPinnedFirstPageRenderer(),
-            artworkUgoiraRenderer(),
-            archiveNoticeRenderer(),
-            heroRenderer(),
-            seriesRenderer(),
-            descRenderer(),
-            statsRenderer(),
-            tagsRenderer(),
-            artistRenderer(),
-            detailPanelRenderer(),
-            commentsRenderer(),
-            authorWorksRenderer(),
-            artlistsSectionRenderer(),
-            plazaDiscussionsRenderer(),
-            relatedHeaderRenderer(),
-            staggerIllustRenderer(),
-        )
-    }
+    override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> = listOf(
+        artworkPageRenderer(),
+        artworkPinnedFirstPageRenderer(),
+        artworkUgoiraRenderer(),
+        archiveNoticeRenderer(),
+        heroRenderer(),
+        seriesRenderer(),
+        descRenderer(),
+        statsRenderer(),
+        tagsRenderer(),
+        artistRenderer(),
+        detailPanelRenderer(),
+        commentsRenderer(),
+        authorWorksRenderer(),
+        artlistsSectionRenderer(),
+        plazaDiscussionsRenderer(),
+        relatedHeaderRenderer(),
+        staggerIllustRenderer(),
+    )
 
     /** 首屏是作品大图，插画卡在相关作品区、远在首屏之外：不预建。 */
     override val firstScreenPrewarmItemClass: Class<out FeedItem>?
@@ -431,15 +433,15 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     override fun onListCommitted(state: FeedUiState) {
         super.onListCommitted(state)
         // 出错后重试等重新加载，数据源仍按建 VM 时的排版出图；和当前排版不一致时对齐一次
-        if (_chromeBind != null) reconcilePageItems()
+        if (chromeBindOrNull != null) reconcilePageItems()
         // 自动展开保留了旋屏前的全 P 列表。视口若已在简介/评论区，不会绑定任何图片，
         // 不能等 artworkPageRenderer 才接回「收起」入口；提交后即可按列表初始化展开态。
-        if (_chromeBind != null && pageAdapter == null &&
+        if (chromeBindOrNull != null && pageAdapter == null &&
             CollapsibleIllustAdapter.shouldCollapse(currentPageCount()) && listHasAllPages()
         ) {
             ensurePageAdapter()
         }
-        if (_chromeBind != null) {
+        if (chromeBindOrNull != null) {
             applyReadingAnchor(state)
             syncTopScrollEdgeAlpha()
         }
@@ -447,9 +449,9 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        _chromeBind = FragmentArtworkV3Binding.bind(view)
+        chromeBindOrNull = FragmentArtworkV3Binding.bind(view)
         if (!isSnapshotMode) view.observeSnapshotFrames(viewLifecycleOwner.lifecycle, ::syncAutoSnapshotViewport)
-        _fabBarController = V3FabBarController(chromeBind.fabBar)
+        fabBarControllerOrNull = V3FabBarController(chromeBind.fabBar)
         // 快照模式没有舞台、也不增删页条目，列表形状不随排版变，交给 RecyclerView 自己恢复
         pendingReadingAnchor = savedInstanceState?.takeUnless { isSnapshotMode }?.let {
             BundleCompat.getParcelable(it, KEY_READING_ANCHOR, ArtworkReadingAnchor::class.java)
@@ -599,7 +601,11 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         feedBinding.feedListView.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (dy > 8) hideFabBar() else if (dy < -8) showFabBar()
+                    if (dy > 8) {
+                        hideFabBar()
+                    } else if (dy < -8) {
+                        showFabBar()
+                    }
                     refreshPageProgressPill()
                 }
 
@@ -679,7 +685,6 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             .setOnClickListener { retryController.retryAllFailed() }
     }
 
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         autoSnapshot.restore(savedInstanceState)
@@ -695,7 +700,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     /** 当前视图上「用户正在看哪」，规则见 [ArtworkReadingAnchor]；没有视图或快照模式为 null。 */
     private fun captureReadingAnchor(): ArtworkReadingAnchor? {
-        if (isSnapshotMode || _chromeBind == null) return null
+        if (isSnapshotMode || chromeBindOrNull == null) return null
         val listView = feedBinding.feedListView
         val top = topVisibleItem(listView)
         val stage = tabletStage
@@ -850,12 +855,12 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         sectionLoader = null
         // helper 持有本次 rootView；Fragment 留在返回栈时必须随 View 生命周期断开引用。
         aiHelper = null
-        _fabBarController = null
+        fabBarControllerOrNull = null
         // 收起胶囊的淡出动画挂在 Choreographer 上,view 从窗口摘下来它照样 tick 到底,
         // 结束时那个 withEndAction 会去碰 chromeBind —— 此刻已是 null,checkNotNull 直接抛。
         // (220ms 的窗口:3P+ 作品点「收起」的当下旋屏 / 返回就能撞上。)
-        _chromeBind?.collapsePill?.animate()?.cancel()
-        _chromeBind = null
+        chromeBindOrNull?.collapsePill?.animate()?.cancel()
+        chromeBindOrNull = null
         super.onDestroyView()
     }
 
@@ -893,7 +898,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         adapter.setLocalPagesChangedListener {
             // IllustAdapter 在 feeds 版只是 bind delegate，并未直接挂到 RecyclerView；它自己的
             // notifyDataSetChanged 无效。下载记录扫描命中后 bump tick，让外层 FeedAdapter 重绑。
-            if (_chromeBind != null) {
+            if (chromeBindOrNull != null) {
                 feedViewModel.updateItems<ArtworkPageItem> {
                     it.withRebindTick(it.rebindTick + 1)
                 }
@@ -1006,23 +1011,21 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         illust: Illust,
         forceOriginal: Boolean,
         onComicReaderClick: (() -> Unit)?,
-    ): NonCollapsibleIllustAdapter {
-        return NonCollapsibleIllustAdapter(
-            requireActivity(),
-            this,
-            illust,
-            pageMaxHeight(),
-            forceOriginal,
-            onComicReaderClick = onComicReaderClick,
-        ).apply {
-            onUpscalePillClick = { pos, state ->
-                (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
-                    .openUpscaleComparison(state)
-            }
-            onRembgPillClick = { pos, state ->
-                (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
-                    .openRembgHighlight(state)
-            }
+    ): NonCollapsibleIllustAdapter = NonCollapsibleIllustAdapter(
+        requireActivity(),
+        this,
+        illust,
+        pageMaxHeight(),
+        forceOriginal,
+        onComicReaderClick = onComicReaderClick,
+    ).apply {
+        onUpscalePillClick = { pos, state ->
+            (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
+                .openUpscaleComparison(state)
+        }
+        onRembgPillClick = { pos, state ->
+            (aiHelper ?: IllustAiHelper(this@ArtworkV3Fragment, chromeBind.root))
+                .openRembgHighlight(state)
         }
     }
 
@@ -1033,8 +1036,9 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     private fun applyForceOriginal() {
         // 全局已经是原图模式时，当前 adapter 本来就按 original 加载。不要为了一个等价状态
         // 释放 / 重建 adapter、重扫本地下载并重绑全部已展开页面，避免无意义的闪动和 IO。
-        if (currentSettings?.isShowOriginalPreviewImage == true || artworkViewModel.forceOriginalPreview)
+        if (currentSettings?.isShowOriginalPreviewImage == true || artworkViewModel.forceOriginalPreview) {
             return
+        }
         // 先置位再动 adapter：若首帧大图还没懒建（pageAdapter == null），
         // 后续 ensurePageAdapter() 也会带着这个开关创建，点击不丢。
         artworkViewModel.forceOriginalPreview = true
@@ -1092,7 +1096,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
                 .withEndAction {
                     // onDestroyView 已 cancel 过一遍(cancel 不派发 end action),这里是第二道:
                     // 动画结束回调不保证跑在 view 还活着的时候,syncTopEndPill 会 checkNotNull(chromeBind)。
-                    if (_chromeBind == null) return@withEndAction
+                    if (chromeBindOrNull == null) return@withEndAction
                     pill.visibility = View.GONE
                     pill.alpha = 1f
                     syncTopEndPill()
@@ -1127,12 +1131,10 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * 快照模式下 [illustId] 恒为 0L(快照只认 snapshotId),所以任何直接 `ObjectPool.get<Illust>(illustId)`
      * 的地方在快照里都是静默拿到 null —— 凡是两种模式 都要用的读取都得走这里。
      */
-    private fun currentIllust(): Illust? {
-        return if (isSnapshotMode) {
-            snapshotId?.let { SnapshotRuntimeCache.get(it) }?.illust
-        } else {
-            currentPool().current<Illust>(illustId)
-        }
+    private fun currentIllust(): Illust? = if (isSnapshotMode) {
+        snapshotId?.let { SnapshotRuntimeCache.get(it) }?.illust
+    } else {
+        currentPool().current<Illust>(illustId)
     }
 
     /** 池 / 快照两条来源统一取当前作品的总页数;取不到给 0。 */
@@ -1172,7 +1174,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * 拿不到列表 / 布局管理器时按 true 处理，退回「一律回顶」的旧行为。
      */
     private fun isViewingPages(): Boolean {
-        if (_chromeBind == null) return true
+        if (chromeBindOrNull == null) return true
         val items = feedAdapter?.currentList ?: return true
         val listView = feedBinding.feedListView
         val lm = listView.layoutManager ?: return true
@@ -1249,7 +1251,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      */
     private fun refreshPageProgressPill() {
         // 平板舞台自带页码读数；列表里没有图片条目，不必每帧滚动都遍历子 view
-        if (_chromeBind == null || tabletStage != null) return
+        if (chromeBindOrNull == null || tabletStage != null) return
         val pill = chromeBind.pageProgressPill
         val total = currentPageCount()
         // 单图 / 动图没有「第几页」可言
@@ -1315,7 +1317,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             if (text != null && pill.text?.toString() != text) pill.text = text
             if (pill.isVisible != visible) pill.isVisible = visible
             // 胶囊本体与那 10dp 间隔都跟着这两段走，必须在这两步之后再算。
-            if (_chromeBind != null) syncTopEndPill()
+            if (chromeBindOrNull != null) syncTopEndPill()
         }
         // 还没上屏就没有排版在跑，当场写；也免得把 runnable 丢进 RunQueue 一直挂着。
         if (!pill.isAttachedToWindow) {
@@ -1432,7 +1434,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      */
     private fun publishViewportRect() {
         val page = viewerSyncedPage
-        if (page < 0 || _chromeBind == null || tabletStage != null) return
+        if (page < 0 || chromeBindOrNull == null || tabletStage != null) return
         val fa = feedAdapter ?: return
         val listView = feedBinding.feedListView
         val lm = listView.layoutManager ?: return
@@ -1460,7 +1462,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
 
     /** 那一页已经在列表里就滚过去并返回 true;还被折着(找不到条目)返回 false。 */
     private fun scrollToPageItem(index: Int): Boolean {
-        if (_chromeBind == null) return false
+        if (chromeBindOrNull == null) return false
         val fa = feedAdapter ?: return false
         val pos = fa.currentList.indexOfFirst { it is ArtworkPageItem && it.pageIndex == index }
         if (pos < 0) return false
@@ -1475,12 +1477,12 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      */
     private fun drainPendingPageJump() {
         val index = pendingPageJump ?: return
-        if (_chromeBind == null) {
+        if (chromeBindOrNull == null) {
             pendingPageJump = null
             return
         }
         feedBinding.feedListView.post {
-            if (pendingPageJump != index || _chromeBind == null) return@post
+            if (pendingPageJump != index || chromeBindOrNull == null) return@post
             if (scrollToPageItem(index)) pendingPageJump = null
         }
     }
@@ -1502,7 +1504,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         if (feedAdapter?.currentList?.any { it is ArtworkPageItem && it.pageIndex > 0 } != false) return
         pendingCollapseResetScroll = false
         // 在飞的 submitList 可能在 onDestroyView 之后才派发,那时候 feedBinding 已经不在了。
-        if (_chromeBind == null) return
+        if (chromeBindOrNull == null) return
         val listView = feedBinding.feedListView
         // 收起回顶时位置 0 往往还在屏上、且已滑出顶部:SGLM 会把
         // paddingTop - getDecoratedStart(item0)(正数)当锚点偏移,经 cacheReferenceLineAndClear 写进
@@ -1513,7 +1515,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         if (manager is StaggeredGridLayoutManager) {
             val firstVisible = manager.findViewByPosition(0)
             // 竖向 SGLM 里 getDecoratedStart(item0) 等于 getDecoratedTop(item0) - topMargin
-            //（getDecoratedStart 是 OrientationHelper 的方法，LayoutManager 上没有）。
+            // （getDecoratedStart 是 OrientationHelper 的方法，LayoutManager 上没有）。
             val firstStart = firstVisible?.let {
                 manager.getDecoratedTop(it) -
                     ((it.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0)
@@ -1768,7 +1770,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * 是异步的,在飞的一次 submitList 可能在 onDestroyView 之后才派发到旧 adapter 的 observer。
      */
     private fun scheduleCommentsRealign() {
-        if (!commentsJumpRealign || _chromeBind == null) return
+        if (!commentsJumpRealign || chromeBindOrNull == null) return
         feedBinding.feedListView.post { alignCommentsIfPending() }
     }
 
@@ -1777,7 +1779,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
      * 已在基线上且列表还能继续下滚(下方内容已够,end-gap 修正不会再动它)才算收敛完毕。
      */
     private fun alignCommentsIfPending() {
-        if (!commentsJumpRealign || _chromeBind == null) return
+        if (!commentsJumpRealign || chromeBindOrNull == null) return
         val fa = feedAdapter ?: return
         val pos = fa.currentList.indexOfFirst { it is ArtworkCommentsItem }
         if (pos < 0) return
@@ -2047,16 +2049,17 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         // 右上角胶囊行(页码浮标 + 「收起」)钉在顶栏(toolbar + 可选重试横幅)之下(见 #881)
         val pillGap = 8.ppppx
         chromeBind.topOverlayColumn.addOnLayoutChangeListener {
-            _,
-            _,
-            _,
-            _,
-            bottom,
-            _,
-            _,
-            _,
-            oldBottom ->
-            if (bottom == oldBottom || _chromeBind == null) return@addOnLayoutChangeListener
+                _,
+                _,
+                _,
+                _,
+                bottom,
+                _,
+                _,
+                _,
+                oldBottom
+            ->
+            if (bottom == oldBottom || chromeBindOrNull == null) return@addOnLayoutChangeListener
             syncTopScrollEdgeAnchor()
             val row = chromeBind.topEndPillRow
             val lp = row.layoutParams as FrameLayout.LayoutParams
@@ -2084,7 +2087,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private fun syncTopScrollEdgeQuality() {
-        if (_chromeBind == null) return
+        if (chromeBindOrNull == null) return
         val quality = WitLiquidGlassQuality.fromOrdinal(currentSettings?.liquidGlassQuality ?: 0)
         val host = (chromeBind.tabletInfoColumn as? WitLiquidGlassLayout)
             ?: (chromeBind.root as? WitLiquidGlassLayout)
@@ -2094,7 +2097,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private fun syncTopScrollEdgeAnchor(statusBarTopPx: Int = lastStatusBarTopPx) {
-        if (_chromeBind == null) return
+        if (chromeBindOrNull == null) return
         if (statusBarTopPx > 0) {
             lastStatusBarTopPx = statusBarTopPx
         }
@@ -2121,7 +2124,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     }
 
     private fun syncTopScrollEdgeAlpha() {
-        if (_chromeBind == null) return
+        if (chromeBindOrNull == null) return
         val edge = chromeBind.topScrollEdge
         if (!edge.isVisible) return
         val fadeRangePx = 40.ppppx.coerceAtLeast(1)
@@ -2265,11 +2268,17 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         if (pillHidden || !isArtworkPageInViewport(pageIndex)) {
             val total = currentPageCount()
             val msg = if (isUpscale) {
-                if (total > 1) getString(R.string.string_ai_upscale_page_done, pageIndex + 1)
-                else getString(R.string.string_ai_upscale_done)
+                if (total > 1) {
+                    getString(R.string.string_ai_upscale_page_done, pageIndex + 1)
+                } else {
+                    getString(R.string.string_ai_upscale_done)
+                }
             } else {
-                if (total > 1) getString(R.string.string_ai_rembg_page_done, pageIndex + 1)
-                else getString(R.string.string_ai_rembg_done)
+                if (total > 1) {
+                    getString(R.string.string_ai_rembg_page_done, pageIndex + 1)
+                } else {
+                    getString(R.string.string_ai_rembg_done)
+                }
             }
             Common.showToast(msg)
         }
@@ -2330,22 +2339,18 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         private const val KEY_READING_ANCHOR = "artwork_reading_anchor"
 
         @JvmStatic
-        fun newInstance(illustId: Long): ArtworkV3Fragment {
-            return ArtworkV3Fragment().apply {
-                arguments = Bundle().apply { putLong("illust_id", illustId) }
-            }
+        fun newInstance(illustId: Long): ArtworkV3Fragment = ArtworkV3Fragment().apply {
+            arguments = Bundle().apply { putLong("illust_id", illustId) }
         }
 
         @JvmStatic
         @JvmOverloads
-        fun newInstanceSnapshot(snapshotId: String, isAuto: Boolean = false): ArtworkV3Fragment {
-            return ArtworkV3Fragment().apply {
-                arguments =
-                    Bundle().apply {
-                        putString(SnapshotManagerFragment.ARG_SNAPSHOT_ID, snapshotId)
-                        putBoolean(SnapshotManagerFragment.ARG_SNAPSHOT_IS_AUTO, isAuto)
-                    }
-            }
+        fun newInstanceSnapshot(snapshotId: String, isAuto: Boolean = false): ArtworkV3Fragment = ArtworkV3Fragment().apply {
+            arguments =
+                Bundle().apply {
+                    putString(SnapshotManagerFragment.ARG_SNAPSHOT_ID, snapshotId)
+                    putBoolean(SnapshotManagerFragment.ARG_SNAPSHOT_IS_AUTO, isAuto)
+                }
         }
     }
 }

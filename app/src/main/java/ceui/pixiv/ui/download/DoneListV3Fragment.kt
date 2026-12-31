@@ -136,7 +136,9 @@ class DoneListV3Fragment : Fragment() {
     }
 
     override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
     ): View = inflater.inflate(R.layout.fragment_download_list_v3, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -251,8 +253,11 @@ class DoneListV3Fragment : Fragment() {
 
     /** Page by work. One lookahead row tells us whether to append without recounting on each scroll. */
     private suspend fun readDonePage(
-        query: String?, limit: Int, offset: Int,
-        previous: List<DownloadGroup> = emptyList(), changedWork: Long? = null,
+        query: String?,
+        limit: Int,
+        offset: Int,
+        previous: List<DownloadGroup> = emptyList(),
+        changedWork: Long? = null,
     ): DonePage? = withContext(Dispatchers.IO) {
         val task = coroutineContext
         try {
@@ -537,7 +542,6 @@ class DoneListV3Fragment : Fragment() {
     private fun deleteOne(group: DownloadGroup) {
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
-
                 val groupedIllustId = group.key.takeIf { it.startsWith("illust:") }
                     ?.removePrefix("illust:")?.toLongOrNull()
                 downloadMetadata.delete(group.latest, groupedIllustId)
@@ -663,20 +667,30 @@ internal data class DownloadGroup(
 // Always use the current SQL order and page counts. A completion can move a work to the top,
 // replace a file of the same name, or change a multi-page work's representative.
 internal fun readDoneGroups(
-    cards: List<DoneDownloadCard>, dao: DownloadDao, metadata: DownloadMetadata,
-    previous: List<DownloadGroup> = emptyList(), changedWork: Long? = null, checkActive: () -> Unit = {},
+    cards: List<DoneDownloadCard>,
+    dao: DownloadDao,
+    metadata: DownloadMetadata,
+    previous: List<DownloadGroup> = emptyList(),
+    changedWork: Long? = null,
+    checkActive: () -> Unit = {},
 ): List<DownloadGroup> {
     val cached = if (changedWork == null) emptyMap() else previous.associateBy { it.key }
     val reusable = HashMap<String, DownloadGroup>()
-    val missing = if (cached.isEmpty()) cards else cards.filter { card ->
-        val old = cached[card.cardKey]
-        if (old?.metadata != null && old.latest.illustId != changedWork &&
-            old.latest.fileName == card.fileName && old.latest.downloadTime == card.downloadTime &&
-            old.pageCount == card.pageCount
-        ) {
-            reusable[card.cardKey] = old
-            false
-        } else true
+    val missing = if (cached.isEmpty()) {
+        cards
+    } else {
+        cards.filter { card ->
+            val old = cached[card.cardKey]
+            if (old?.metadata != null && old.latest.illustId != changedWork &&
+                old.latest.fileName == card.fileName && old.latest.downloadTime == card.downloadTime &&
+                old.pageCount == card.pageCount
+            ) {
+                reusable[card.cardKey] = old
+                false
+            } else {
+                true
+            }
+        }
     }
     val entities = missing.chunked(900).flatMap { batch ->
         checkActive()
@@ -808,9 +822,13 @@ private class DoneAdapterV3(
         val author = metadata?.authorName?.takeIf { !group.isNovel || it.isNotBlank() }
         h.author.text = author?.let { "by: $it" }.orEmpty()
         // 小说封面走网络。插画优先加载本地路径，网图作为兜底。
-        val localUri = if (group.isNovel) null else entity.filePath
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val localUri = if (group.isNovel) {
+            null
+        } else {
+            entity.filePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        }
         bindThumb(h.thumb, localUri, metadata?.coverUrl)
 
         h.time.text = entity.downloadTime.takeIf { it > 0 }?.let { timeFmt.format(Date(it)) } ?: ""

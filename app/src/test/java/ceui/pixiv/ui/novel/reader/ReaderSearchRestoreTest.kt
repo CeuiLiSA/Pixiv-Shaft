@@ -148,17 +148,19 @@ class ReaderSearchRestoreTest {
 
     private fun deliverText() {
         loadState().value = NovelReaderV3ViewModel.LoadState.Loaded(
-            null, WebNovel(title = "Search restoration", text = "plain\n\nneedle\n\nneedle"), emptyList(),
+            null,
+            WebNovel(title = "Search restoration", text = "plain\n\nneedle\n\nneedle"),
+            emptyList(),
         )
     }
 
     private fun deliverPages() {
         val pagination = ReflectionHelpers.getField<MutableLiveData<NovelReaderV3ViewModel.PaginationState?>>(model, "_pagination")
         pagination.value = NovelReaderV3ViewModel.PaginationState(
-            listOf(Page(0, emptyList(), 0, 4), Page(1, emptyList(), 5, 21)), 0,
+            listOf(Page(0, emptyList(), 0, 4), Page(1, emptyList(), 5, 21)),
+            0,
             TypeStyle.from(host.get(), ReaderSettings.snapshot(), ReaderSettings.effectiveTheme()),
             PageGeometry(320, 480, 16f, 16f, 16f, 16f),
         )
     }
-
 }

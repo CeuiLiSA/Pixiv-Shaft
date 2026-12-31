@@ -487,8 +487,16 @@ class PixivActionsCleanupTest {
         try {
             accounts.value = AccountResponse(access_token = "test", user = User(id = 2002L))
             val manager = ReflectionHelpers.getField<ProfileManager>(pixivActionQueue, "profileManager")
-            val baseline = UserProfile(emptyMap(), emptyMap(), emptySet(), emptySet(), emptySet(),
-                emptyList(), emptyList(), 0.05f)
+            val baseline = UserProfile(
+                emptyMap(),
+                emptyMap(),
+                emptySet(),
+                emptySet(),
+                emptySet(),
+                emptyList(),
+                emptyList(),
+                0.05f
+            )
             manager.observeAccounts { baseline }
             val workId = 990_011L
             val authorId = 990_012L

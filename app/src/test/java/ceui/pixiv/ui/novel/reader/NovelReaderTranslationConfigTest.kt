@@ -13,6 +13,7 @@ import ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV
 import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.translate.AiTranslator
 import ceui.pixiv.ui.translate.GoogleWebTranslator
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -24,11 +25,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
-import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35], application = Application::class,
-    shadows = [MemoryMMKV::class], instrumentedPackages = ["com.tencent.mmkv"])
+@Config(
+    sdk = [24, 35],
+    application = Application::class,
+    shadows = [MemoryMMKV::class],
+    instrumentedPackages = ["com.tencent.mmkv"]
+)
 class NovelReaderTranslationConfigTest {
     @Test fun `new AI prompt invalidates body translations instead of reporting stale text as done`() {
         val app = RuntimeEnvironment.getApplication()
@@ -48,9 +52,11 @@ class NovelReaderTranslationConfigTest {
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 2, "原文")))
         fun enqueue(text: String) {
-            server.enqueue(MockResponse().setBody(
-                """{"choices":[{"message":{"content":${JSONObject.quote("[\"$text\"]")}}}]}""",
-            ))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"choices":[{"message":{"content":${JSONObject.quote("[\"$text\"]")}}}]}""",
+                )
+            )
         }
         fun awaitDone() {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
@@ -103,9 +109,11 @@ class NovelReaderTranslationConfigTest {
         val observer: (NovelReaderV3ViewModel.TranslationState) -> Unit = { observed += it }
         model.translationState.observeForever(observer)
         try {
-            server.enqueue(MockResponse().setBody(
-                """{"choices":[{"message":{"content":${JSONObject.quote("""["译文"]""")}}}]}""",
-            ))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"choices":[{"message":{"content":${JSONObject.quote("""["译文"]""")}}}]}""",
+                )
+            )
             model.startBodyTranslation()
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
             while (model.translationState.value is NovelReaderV3ViewModel.TranslationState.Running && System.nanoTime() < deadline) {

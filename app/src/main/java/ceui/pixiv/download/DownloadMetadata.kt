@@ -27,6 +27,11 @@ import java.io.FileNotFoundException
 import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.concurrent.read
+import kotlin.concurrent.withLock
+import kotlin.concurrent.write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,12 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlin.concurrent.read
-import kotlin.concurrent.withLock
-import kotlin.concurrent.write
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 @WorkerThread
@@ -96,8 +96,10 @@ class DownloadMetadata @Inject constructor(
             try {
                 finishWrite?.run()
             } catch (error: Throwable) {
-                if (pending != null) runCatching { store.forgetDownloads(listOf(pending)) }
-                    .onFailure { Timber.w(it, "Could not cancel unpublished download metadata") }
+                if (pending != null) {
+                    runCatching { store.forgetDownloads(listOf(pending)) }
+                        .onFailure { Timber.w(it, "Could not cancel unpublished download metadata") }
+                }
                 throw error
             }
             if (pending != null) applyMetadataReference(record, pending)
@@ -110,8 +112,10 @@ class DownloadMetadata @Inject constructor(
                 return@withLock false
             } finally {
                 // Do not hold a Room transaction while waiting for the independent metadata writer.
-                if (observation != null) runCatching { observation.join() }
-                    .onFailure { Timber.w(it, "Could not update published download engagement") }
+                if (observation != null) {
+                    runCatching { observation.join() }
+                        .onFailure { Timber.w(it, "Could not update published download engagement") }
+                }
             }
             if (pending != null) store.acknowledgeDownload(pending)
             true
@@ -119,7 +123,9 @@ class DownloadMetadata @Inject constructor(
     }
 
     private fun prepareDownload(
-        record: DownloadEntity, taskId: String?, awaitingPublication: Boolean,
+        record: DownloadEntity,
+        taskId: String?,
+        awaitingPublication: Boolean,
     ): WorkMetadataStore.PendingDownload? {
         val json = record.illustGson?.takeIf(String::isNotBlank) ?: return null
         return try {
@@ -129,12 +135,15 @@ class DownloadMetadata @Inject constructor(
                 emptyList()
             }
             val prepared = prepareWork(key, json, candidates.isNotEmpty())
-            val shared = if (candidates.isEmpty()) null else {
+            val shared = if (candidates.isEmpty()) {
+                null
+            } else {
                 val fields = prepared.fields ?: snapshotModel.fields(key, json)
                 fields?.let { candidates.firstOrNull { ref -> readSnapshotFields(ref) == fields } }
             }
             val observation = prepared.counts?.let { EngagementObservation(it, record.downloadTime, record.metadataFetchedAt) }
-            val pending = WorkMetadataStore.PendingDownload(key, UUID.randomUUID().toString(), record.fileName,
+            val pending = WorkMetadataStore.PendingDownload(
+                key, UUID.randomUUID().toString(), record.fileName,
                 record.filePath ?: error("Missing destination"), record.page, record.downloadTime, prepared.summary.searchText,
                 taskId = taskId, revision = shared?.revision ?: WorkMetadataStore.CURRENT,
                 publication = if (awaitingPublication) WorkMetadataStore.Publication(observation) else null,
@@ -215,13 +224,15 @@ class DownloadMetadata @Inject constructor(
                     val published = isPublished(context, download.filePath) ?: continue
                     if (published) {
                         download.taskId?.let { taskIds[download.fileName] = it }
-                        records.add(DownloadEntity().apply {
-                            fileName = download.fileName
-                            filePath = download.filePath
-                            page = download.page
-                            downloadTime = download.downloadTime
-                            applyMetadataReference(this, download)
-                        })
+                        records.add(
+                            DownloadEntity().apply {
+                                fileName = download.fileName
+                                filePath = download.filePath
+                                page = download.page
+                                downloadTime = download.downloadTime
+                                applyMetadataReference(this, download)
+                            }
+                        )
                     }
                     settled.add(download)
                 }
@@ -272,7 +283,9 @@ class DownloadMetadata @Inject constructor(
     fun readPage(records: Collection<DownloadEntity>): Map<String, String?> = readPage(records, null)
 
     internal fun readPage(
-        records: Collection<DownloadEntity>, timing: WorkMetadataStore.ReadTiming?, checkActive: () -> Unit = {},
+        records: Collection<DownloadEntity>,
+        timing: WorkMetadataStore.ReadTiming?,
+        checkActive: () -> Unit = {},
     ): Map<String, String?> {
         val sources = records.associate {
             checkActive()
@@ -284,7 +297,8 @@ class DownloadMetadata @Inject constructor(
     }
 
     internal fun readCardPage(
-        records: Collection<DownloadEntity>, checkActive: () -> Unit = {},
+        records: Collection<DownloadEntity>,
+        checkActive: () -> Unit = {},
     ): Map<String, DownloadCardMetadata?> = readPage(records, null, checkActive).mapValues { (_, json) ->
         checkActive()
         json?.let(cardMetadata::read)
@@ -300,7 +314,8 @@ class DownloadMetadata @Inject constructor(
         val key = key(record) ?: return ReadSource(null, legacy)
         if (revision == IMPORTED) {
             return ReadSource(
-                WorkMetadataStore.Reference(key), legacy ?: DownloadImporter.minimalIllustGson(key.id),
+                WorkMetadataStore.Reference(key),
+                legacy ?: DownloadImporter.minimalIllustGson(key.id),
             )
         }
         return ReadSource(WorkMetadataStore.Reference(key, revision), legacy)
@@ -332,41 +347,49 @@ class DownloadMetadata @Inject constructor(
             val row = records[index]
             MigrationSource(row.illustId, Params.NOVEL_KEY in row.fileName, row.metadataRevision, row.illustGson)
         }
-        for (indices in groups.values) publications.write {
-            // Retain the pin through all matching updates, then let other publications proceed.
-            val first = records[indices.first()]
-            val original = first.illustGson?.takeIf(String::isNotBlank) ?: return@write
-            val key = key(first) ?: return@write
-            val searchText: String
-            val snapshot: WorkMetadataStore.Snapshot
-            try {
-                val payload = read(first) ?: original
-                // Unresolved imports must stay eligible for enrichment.
-                if (isImportStub(payload)) return@write
-                searchText = summarize(payload, key.id).searchText
-                snapshot = store.putSnapshot(key, payload, CONSUMER)
-                check(store.readPersisted(WorkMetadataStore.Reference(key, snapshot.revision)) == payload)
-            } catch (error: Exception) {
-                onFailure(error)
-                return@write
-            }
-
-            val bytesPerRow = original.toByteArray(Charsets.UTF_8).size.toLong() -
-                snapshot.revision.length - searchText.toByteArray(Charsets.UTF_8).size
-            var addedBytes = snapshot.addedBytes
-            for (index in indices) {
-                val record = records[index]
+        for (indices in groups.values) {
+            publications.write {
+                // Retain the pin through all matching updates, then let other publications proceed.
+                val first = records[indices.first()]
+                val original = first.illustGson?.takeIf(String::isNotBlank) ?: return@write
+                val key = key(first) ?: return@write
+                val searchText: String
+                val snapshot: WorkMetadataStore.Snapshot
                 try {
-                    val detached = dao.detachDownloadMetadata(
-                        record.fileName, original, record.downloadTime, record.metadataRevision, key.id,
-                        DownloadDao.computeCardKey(record.fileName, key.id), snapshot.revision, searchText,
-                    )
-                    if (detached == 1) {
-                        results[index] = bytesPerRow - addedBytes
-                        addedBytes = 0
-                    }
+                    val payload = read(first) ?: original
+                    // Unresolved imports must stay eligible for enrichment.
+                    if (isImportStub(payload)) return@write
+                    searchText = summarize(payload, key.id).searchText
+                    snapshot = store.putSnapshot(key, payload, CONSUMER)
+                    check(store.readPersisted(WorkMetadataStore.Reference(key, snapshot.revision)) == payload)
                 } catch (error: Exception) {
                     onFailure(error)
+                    return@write
+                }
+
+                val bytesPerRow = original.toByteArray(Charsets.UTF_8).size.toLong() -
+                    snapshot.revision.length - searchText.toByteArray(Charsets.UTF_8).size
+                var addedBytes = snapshot.addedBytes
+                for (index in indices) {
+                    val record = records[index]
+                    try {
+                        val detached = dao.detachDownloadMetadata(
+                            record.fileName,
+                            original,
+                            record.downloadTime,
+                            record.metadataRevision,
+                            key.id,
+                            DownloadDao.computeCardKey(record.fileName, key.id),
+                            snapshot.revision,
+                            searchText,
+                        )
+                        if (detached == 1) {
+                            results[index] = bytesPerRow - addedBytes
+                            addedBytes = 0
+                        }
+                    } catch (error: Exception) {
+                        onFailure(error)
+                    }
                 }
             }
         }
@@ -386,9 +409,11 @@ class DownloadMetadata @Inject constructor(
         dao.hasDownloadWork(key.id, Params.NOVEL_KEY, key.kind == WorkMetadataKey.Kind.NOVEL)
 
     internal fun engagementFor(illustIds: Set<Long>): Map<Long, WorkEngagement> =
-        store.readEngagement(illustIds.filter { it > 0 }.mapTo(linkedSetOf()) {
-            WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, it)
-        }).mapKeys { it.key.id }
+        store.readEngagement(
+            illustIds.filter { it > 0 }.mapTo(linkedSetOf()) {
+                WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, it)
+            }
+        ).mapKeys { it.key.id }
 
     private fun readSnapshotFields(reference: WorkMetadataStore.Reference): DownloadWorkSnapshot.Fields? =
         readValue(reference.key, reference.revision, null)?.let { snapshotModel.fields(reference.key, it) }
@@ -423,7 +448,9 @@ class DownloadMetadata @Inject constructor(
             val shared = if (toRepoint.isEmpty()) {
                 // The download already uses a compatible fixed revision. Keep its pin and hydrate the counts.
                 WorkMetadataStore.Reference(key, requireNotNull(stable.first().first.revision))
-            } else target
+            } else {
+                target
+            }
             val searchBySource = mutableMapOf<ShareSource, String>()
             val observations = buildList {
                 for ((source, raw) in toRepoint) {
@@ -465,7 +492,6 @@ class DownloadMetadata @Inject constructor(
         val pending = store.pendingDownloadReferences(ids)
         store.release(pins.filterNot { it.reference in held || it.reference in pending })
     }
-
 
     fun delete(record: DownloadEntity, groupedIllustId: Long?): Unit = publications.write {
         store.cancelPendingDownloads(record.fileName, groupedIllustId)
@@ -519,7 +545,6 @@ class DownloadMetadata @Inject constructor(
 
     private data class Summary(val searchText: String, val completeness: Int)
 
-
     private fun summarize(json: String, workId: Long): Summary =
         summarize(JsonParser.parseString(json).asJsonObject, workId)
 
@@ -572,8 +597,10 @@ class DownloadMetadata @Inject constructor(
                 for (name in names) source[name]?.takeIf { it.isJsonPrimitive }?.asString?.let(::add)
             }
             if (includeWorkId) fields(work, "id")
-            fields(work, "title", "type", "create_date", "width", "height", "page_count", "text_length",
-                "total_view", "total_bookmarks", "total_comments")
+            fields(
+                work, "title", "type", "create_date", "width", "height", "page_count", "text_length",
+                "total_view", "total_bookmarks", "total_comments"
+            )
             fields(work["user"] as? JsonObject, "name", "account", "id", "user_id", "pixiv_id")
             fields(work["series"] as? JsonObject, "title", "id")
             work["tools"]?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { tool ->

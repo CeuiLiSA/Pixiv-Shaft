@@ -16,12 +16,12 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
-import ceui.lisa.database.DownloadEntity
-import ceui.pixiv.download.DownloadMetadata
 import ceui.lisa.database.DownloadDao
+import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Params
 import ceui.loxia.Novel
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.RecordedPageProbe
 import ceui.pixiv.download.StorageSpaceGuard

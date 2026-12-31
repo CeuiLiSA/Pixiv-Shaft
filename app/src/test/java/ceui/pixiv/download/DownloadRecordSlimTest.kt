@@ -40,7 +40,7 @@ class DownloadRecordSlimTest {
                     square_medium = "https://i.pximg.net/c/360x360_70/img-master/img/2026/10/28/12/34/56/12345678_p${i}_square1200.jpg",
                     medium = "https://i.pximg.net/c/540x540_70/img-master/img/2026/10/28/12/34/56/12345678_p${i}_master1200.jpg",
                     large = "https://i.pximg.net/c/600x1200_90/img-master/img/2026/10/28/12/34/56/12345678_p${i}_master1200.jpg",
-                    original = "${baseDirectory}12345678_p${i}.jpg"
+                    original = "${baseDirectory}12345678_p$i.jpg"
                 )
             )
         }
@@ -98,7 +98,7 @@ class DownloadRecordSlimTest {
         val resolvedUrls = originalUrlsOf(slimIllust)
         assertEquals(28, resolvedUrls.size)
         for (i in 0 until 28) {
-            assertEquals("${baseDirectory}12345678_p${i}.jpg", resolvedUrls[i])
+            assertEquals("${baseDirectory}12345678_p$i.jpg", resolvedUrls[i])
         }
     }
 

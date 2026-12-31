@@ -42,9 +42,14 @@ class BookmarkMirrorMetadata @Inject constructor(
         val first = rows.first()
         if (kind(first.contentType) == null) {
             db.runInTransaction {
-                if (replacing.isNotEmpty()) dao.deleteTargetAndTags(
-                    first.ownerUid, first.contentType, first.targetId, replacing,
-                )
+                if (replacing.isNotEmpty()) {
+                    dao.deleteTargetAndTags(
+                        first.ownerUid,
+                        first.contentType,
+                        first.targetId,
+                        replacing,
+                    )
+                }
                 dao.writePage(rows, tags)
             }
             return
@@ -59,9 +64,14 @@ class BookmarkMirrorMetadata @Inject constructor(
             val staged = stage(drafts, fetched)
             val byId = staged.associateBy { it.second.targetId }
             db.runInTransaction {
-                if (replacing.isNotEmpty()) dao.deleteTargetAndTags(
-                    first.ownerUid, first.contentType, first.targetId, replacing,
-                )
+                if (replacing.isNotEmpty()) {
+                    dao.deleteTargetAndTags(
+                        first.ownerUid,
+                        first.contentType,
+                        first.targetId,
+                        replacing,
+                    )
+                }
                 dao.writePage(rows.map { byId[it.targetId]?.second ?: it }, tags)
             }
             releaseAfterCommit(previous)
@@ -130,15 +140,23 @@ class BookmarkMirrorMetadata @Inject constructor(
             val stored = stage(drafts, fetched = false, allowInlineFallback = false)
             db.runInTransaction<List<Pair<Draft, BookmarkMirrorEntity>>> {
                 stored.filter { (draft, row) ->
-                    dao.detachMetadata(row.shelfKey, row.targetId, draft.row.payloadJson,
-                        row.payloadJson, requireNotNull(row.metadataRevision), row.previewUrl.orEmpty()) != 0
+                    dao.detachMetadata(
+                        row.shelfKey,
+                        row.targetId,
+                        draft.row.payloadJson,
+                        row.payloadJson,
+                        requireNotNull(row.metadataRevision),
+                        row.previewUrl.orEmpty()
+                    ) != 0
                 }
             }.also { committed ->
                 val held = committed.mapTo(hashSetOf()) { (_, row) -> row.shelfKey to row.targetId }
                 val orphaned = stored.filterNot { (_, row) -> row.shelfKey to row.targetId in held }
-                releaseAfterCommit(orphaned.map { (draft, row) ->
-                    WorkMetadataStore.Pin(requireNotNull(reference(row)), consumer(row.shelfKey, draft.shareable))
-                })
+                releaseAfterCommit(
+                    orphaned.map { (draft, row) ->
+                        WorkMetadataStore.Pin(requireNotNull(reference(row)), consumer(row.shelfKey, draft.shareable))
+                    }
+                )
             }
         }
         offerDownloadSharing(adopted, synchronous = true)
@@ -218,20 +236,35 @@ class BookmarkMirrorMetadata @Inject constructor(
             val bodies = store.readAll(candidates.values.flatten().toSet())
             val inputs = drafts.map { draft ->
                 // One backfill page can contain the same work under different accounts.
-                val matching = if (!draft.shareable) null else candidates[draft.key].orEmpty().firstOrNull { ref ->
-                    val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
-                    candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(draft.body, rowFields)
+                val matching = if (!draft.shareable) {
+                    null
+                } else {
+                    candidates[draft.key].orEmpty().firstOrNull { ref ->
+                        val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
+                        candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(draft.body, rowFields)
+                    }
                 }
                 val time = draft.row.syncedAt
                 val engagement = if (draft.shareable) {
                     EngagementObservation.from(draft.body, time, if (fetched) time else 0)
-                } else null
-                WorkMetadataStore.SnapshotInput(draft.key, draft.raw, consumer(draft.row.shelfKey, draft.shareable),
-                    time, engagement, matching)
+                } else {
+                    null
+                }
+                WorkMetadataStore.SnapshotInput(
+                    draft.key,
+                    draft.raw,
+                    consumer(draft.row.shelfKey, draft.shareable),
+                    time,
+                    engagement,
+                    matching
+                )
             }
             store.putSnapshots(inputs).zip(drafts) { snapshot, draft ->
-                draft to draft.row.copy(payloadJson = draft.summary, metadataRevision = snapshot.revision,
-                    previewUrl = draft.preview)
+                draft to draft.row.copy(
+                    payloadJson = draft.summary,
+                    metadataRevision = snapshot.revision,
+                    previewUrl = draft.preview
+                )
             }
         }
         return if (allowInlineFallback) finishPublication(emptyList(), persist) else persist()
@@ -269,8 +302,15 @@ class BookmarkMirrorMetadata @Inject constructor(
         val urls = body["image_urls"] as? JsonObject
         val preview = row.previewUrl ?: (urls?.get("medium") ?: urls?.get("square_medium"))
             ?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-        return Draft(row, WorkMetadataKey(kind, row.targetId), body, raw, summary.toString(), preview,
-            row.isVisible && body.isShareableWorkSnapshot())
+        return Draft(
+            row,
+            WorkMetadataKey(kind, row.targetId),
+            body,
+            raw,
+            summary.toString(),
+            preview,
+            row.isVisible && body.isShareableWorkSnapshot()
+        )
     }
 
     private inline fun finishPublication(work: () -> Unit) = finishPublication(Unit, work)
@@ -292,9 +332,11 @@ class BookmarkMirrorMetadata @Inject constructor(
         const val PAGE_SIZE = 32
         val viewerFields = setOf("is_bookmarked", "is_followed", "is_muted")
         val rowFields = viewerFields + setOf("visible", "total_view", "total_bookmarks")
-        val summaryFields = rowFields + setOf("id", "title", "type", "image_urls", "page_count",
+        val summaryFields = rowFields + setOf(
+            "id", "title", "type", "image_urls", "page_count",
             "width", "height", "create_date", "x_restrict", "restrict", "sanity_level", "restriction_attributes",
-            "illust_ai_type", "novel_ai_type", "text_length")
+            "illust_ai_type", "novel_ai_type", "text_length"
+        )
         val authorFields = viewerFields + setOf("id", "user_id", "name", "profile_image_urls")
 
         fun kind(contentType: Int): WorkMetadataKey.Kind? = when (MirrorContentType.of(contentType)) {

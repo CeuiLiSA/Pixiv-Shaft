@@ -7,6 +7,12 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
 import ceui.pixiv.db.DiscoveryRank
 import ceui.pixiv.session.SessionManager
+import java.util.LinkedList
+import java.util.Random
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,12 +22,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.LinkedList
-import java.util.Random
-import kotlin.math.ln
-import kotlin.math.pow
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * 发现页候选池。进程级一份，由 Hilt 以 @Singleton 构造、经
@@ -71,8 +71,10 @@ class DiscoveryPool @Inject constructor(
                 refreshAccountSeenIds(db)
 
                 initialized = true
-                Timber.d("$TAG initialize done in ${System.currentTimeMillis() - t}ms, " +
-                    "seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}")
+                Timber.d(
+                    "$TAG initialize done in ${System.currentTimeMillis() - t}ms, " +
+                        "seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}"
+                )
             } catch (e: Exception) {
                 Timber.e(e, "$TAG initialize failed")
             }
@@ -106,36 +108,68 @@ class DiscoveryPool @Inject constructor(
                 if (coldStart) {
                     Timber.d("$TAG collect [%s] COLD START mode", source)
                 } else {
-                    Timber.d("$TAG collect [%s] PROFILE mode: tags=%d authors=%d muted=%d/%d avoided=%d",
-                        source, profile!!.tagScores.size, profile.authorScores.size,
-                        profile.mutedTags.size, profile.mutedAuthors.size, profile.avoidedTags.size)
+                    Timber.d(
+                        "$TAG collect [%s] PROFILE mode: tags=%d authors=%d muted=%d/%d avoided=%d",
+                        source,
+                        profile!!.tagScores.size,
+                        profile.authorScores.size,
+                        profile.mutedTags.size,
+                        profile.mutedAuthors.size,
+                        profile.avoidedTags.size
+                    )
                 }
 
                 val dao = db.discoveryDao()
                 refreshAccountSeenIds(db)
                 val gson = Shaft.sGson
                 var accepted = 0
-                var skipInvalid = 0; var skipSeen = 0; var skipPooled = 0
-                var skipBookmarked = 0; var skipMutedAuthor = 0; var skipMutedTag = 0
-                var skipAvoided = 0; var skipLowQuality = 0
+                var skipInvalid = 0
+                var skipSeen = 0
+                var skipPooled = 0
+                var skipBookmarked = 0
+                var skipMutedAuthor = 0
+                var skipMutedTag = 0
+                var skipAvoided = 0
+                var skipLowQuality = 0
                 val entities = mutableListOf<DiscoveryEntity>()
                 val pendingIds = mutableSetOf<Long>()
                 val fetchedAt = mutableMapOf<Long, Long>()
 
                 for (illust in illusts) {
                     val illustId = illust.id
-                    if (illustId <= 0) { skipInvalid++; continue }
-                    if (illustId in legacySeenIds || illustId in accountSeenIds) { skipSeen++; continue }
-                    if (illustId in pooledIds || illustId in pendingIds) { skipPooled++; continue }
-                    if (illust.is_bookmarked == true) { skipBookmarked++; continue }
+                    if (illustId <= 0) {
+                        skipInvalid++
+                        continue
+                    }
+                    if (illustId in legacySeenIds || illustId in accountSeenIds) {
+                        skipSeen++
+                        continue
+                    }
+                    if (illustId in pooledIds || illustId in pendingIds) {
+                        skipPooled++
+                        continue
+                    }
+                    if (illust.is_bookmarked == true) {
+                        skipBookmarked++
+                        continue
+                    }
 
                     val userId = illust.user?.id ?: 0L
 
                     if (profile != null) {
-                        if (userId in profile.mutedAuthors) { skipMutedAuthor++; continue }
+                        if (userId in profile.mutedAuthors) {
+                            skipMutedAuthor++
+                            continue
+                        }
                         val tags = illust.tags?.mapNotNull { it.name } ?: emptyList()
-                        if (tags.any { it in profile.mutedTags }) { skipMutedTag++; continue }
-                        if (tags.count { it in profile.avoidedTags } >= 2) { skipAvoided++; continue }
+                        if (tags.any { it in profile.mutedTags }) {
+                            skipMutedTag++
+                            continue
+                        }
+                        if (tags.count { it in profile.avoidedTags } >= 2) {
+                            skipAvoided++
+                            continue
+                        }
 
                         // 计算亲和度：tag/author 高匹配的内容不受 quality filter 限制
                         val affinity = quickAffinity(illust, profile)
@@ -144,7 +178,8 @@ class DiscoveryPool @Inject constructor(
                         if (affinity < 1.5f) {
                             val qualityThreshold = minOf(profile.avgBookmarkRate * 0.15f, 0.01f)
                             if (views > 100 && (illust.total_bookmarks ?: 0).toFloat() / views < qualityThreshold) {
-                                skipLowQuality++; continue
+                                skipLowQuality++
+                                continue
                             }
                         }
                     }
@@ -153,14 +188,22 @@ class DiscoveryPool @Inject constructor(
                     val detail: String
                     if (profile != null) {
                         val b = scoreDetailed(illust, profile)
-                        score = b.total; detail = b.detail
+                        score = b.total
+                        detail = b.detail
                     } else {
                         score = scoreColdStart(illust)
                         detail = "cold(v=${illust.total_view},b=${illust.total_bookmarks})"
                     }
 
-                    Timber.d("$TAG collect [%s] + id=%d '%s' by '%s' score=%.2f [%s]",
-                        source, illustId, illust.title ?: "?", illust.user?.name ?: "?", score, detail)
+                    Timber.d(
+                        "$TAG collect [%s] + id=%d '%s' by '%s' score=%.2f [%s]",
+                        source,
+                        illustId,
+                        illust.title ?: "?",
+                        illust.user?.name ?: "?",
+                        score,
+                        detail
+                    )
 
                     entities.add(DiscoveryEntity(illustId, gson.toJson(illust), score, source, authorId = userId))
                     pendingIds.add(illustId)
@@ -171,9 +214,11 @@ class DiscoveryPool @Inject constructor(
                 metadata.publish(entities, MAX_POOL_SIZE, fetchedAt)
                 pooledIds.addAll(pendingIds)
 
-                Timber.d("$TAG collect [%s] <<< accepted=%d skip(invalid=%d seen=%d pooled=%d bookmarked=%d mutedAuthor=%d mutedTag=%d avoided=%d lowQ=%d) pool(total=%d unshown=%d)",
+                Timber.d(
+                    "$TAG collect [%s] <<< accepted=%d skip(invalid=%d seen=%d pooled=%d bookmarked=%d mutedAuthor=%d mutedTag=%d avoided=%d lowQ=%d) pool(total=%d unshown=%d)",
                     source, accepted, skipInvalid, skipSeen, skipPooled, skipBookmarked,
-                    skipMutedAuthor, skipMutedTag, skipAvoided, skipLowQuality, dao.count(), dao.countUnshown())
+                    skipMutedAuthor, skipMutedTag, skipAvoided, skipLowQuality, dao.count(), dao.countUnshown()
+                )
             } catch (e: Exception) {
                 Timber.e(e, "$TAG collect [%s] EXCEPTION", source)
             }
@@ -191,8 +236,11 @@ class DiscoveryPool @Inject constructor(
         illust.tags?.forEach { tag ->
             val name = tag.name ?: return@forEach
             profile.tagScores[name]?.let {
-                if (it > 2f) aff += 1f
-                else if (it > 1.5f) aff += 0.5f
+                if (it > 2f) {
+                    aff += 1f
+                } else if (it > 1.5f) {
+                    aff += 0.5f
+                }
             }
         }
         val userId = illust.user?.id ?: 0L
@@ -203,12 +251,14 @@ class DiscoveryPool @Inject constructor(
     private data class ScoreBreakdown(val total: Float, val detail: String)
 
     private fun scoreDetailed(illust: Illust, profile: UserProfile): ScoreBreakdown {
-        var tagScore = 0f; var matched = 0
+        var tagScore = 0f
+        var matched = 0
         val matchedLifts = mutableListOf<Float>()
         illust.tags?.forEach { tag ->
             val name = tag.name ?: return@forEach
             profile.tagScores[name]?.let {
-                tagScore += it; matched++
+                tagScore += it
+                matched++
                 matchedLifts.add(it)
             }
         }
@@ -245,8 +295,7 @@ class DiscoveryPool @Inject constructor(
         }
 
         val total = tagScore + synergyBonus + authorScore + qualityScore + freshScore
-        return ScoreBreakdown(total, "tag=%.1f(%d) syn=%.1f author=%.1f quality=%.1f fresh=%.1f".format(
-            tagScore, matched, synergyBonus, authorScore, qualityScore, freshScore))
+        return ScoreBreakdown(total, "tag=%.1f(%d) syn=%.1f author=%.1f quality=%.1f fresh=%.1f".format(tagScore, matched, synergyBonus, authorScore, qualityScore, freshScore))
     }
 
     private fun scoreColdStart(illust: Illust): Float {
@@ -280,25 +329,27 @@ class DiscoveryPool @Inject constructor(
      * 多样化推荐 feed：从候选池加权随机采样 + 画师去重，
      * 打破纯 score DESC 的信息茧房。
      */
-    internal fun getDiscoveryFeedDiversified(limit: Int = 50): List<DiscoveryWork> {
-        return try {
-            val started = SystemClock.elapsedRealtime()
-            val snapshot = synchronized(recentLock) { recentlyReturnedSet.toSet() }
-            val candidates = db.discoveryDao().unshownRanks(limit * 4).filter { it.illustId !in snapshot }
-            val selected = if (candidates.size <= limit) candidates else weightedDiverseSample(candidates, limit)
-            val ranked = SystemClock.elapsedRealtime()
-            val result = metadata.readSelected(selected.map { it.illustId })
-            result.forEach { addRecentId(it.row.illustId) }
-            Timber.d(
-                "%s diversifiedFeed: candidates=%d selected=%d hydrated=%d rankMs=%d hydrateMs=%d",
-                TAG, candidates.size, selected.size, result.size, ranked - started,
-                SystemClock.elapsedRealtime() - ranked,
-            )
-            result
-        } catch (e: Exception) {
-            Timber.e(e, "$TAG diversifiedFeed failed")
-            emptyList()
-        }
+    internal fun getDiscoveryFeedDiversified(limit: Int = 50): List<DiscoveryWork> = try {
+        val started = SystemClock.elapsedRealtime()
+        val snapshot = synchronized(recentLock) { recentlyReturnedSet.toSet() }
+        val candidates = db.discoveryDao().unshownRanks(limit * 4).filter { it.illustId !in snapshot }
+        val selected = if (candidates.size <= limit) candidates else weightedDiverseSample(candidates, limit)
+        val ranked = SystemClock.elapsedRealtime()
+        val result = metadata.readSelected(selected.map { it.illustId })
+        result.forEach { addRecentId(it.row.illustId) }
+        Timber.d(
+            "%s diversifiedFeed: candidates=%d selected=%d hydrated=%d rankMs=%d hydrateMs=%d",
+            TAG,
+            candidates.size,
+            selected.size,
+            result.size,
+            ranked - started,
+            SystemClock.elapsedRealtime() - ranked,
+        )
+        result
+    } catch (e: Exception) {
+        Timber.e(e, "$TAG diversifiedFeed failed")
+        emptyList()
     }
 
     private fun weightedDiverseSample(candidates: List<DiscoveryRank>, limit: Int): List<DiscoveryRank> {
@@ -319,7 +370,10 @@ class DiscoveryPool @Inject constructor(
             var pickedIdx = remaining.size - 1
             for (i in remaining.indices) {
                 r -= weights[i]
-                if (r <= 0) { pickedIdx = i; break }
+                if (r <= 0) {
+                    pickedIdx = i
+                    break
+                }
             }
             val picked = remaining.removeAt(pickedIdx)
 
@@ -395,15 +449,13 @@ class DiscoveryPool @Inject constructor(
     }
 
     /** 候选池在库总条数（含已展示的）。同步 Room 查询——调用方自己切 IO。 */
-    fun totalCount(): Int {
-        return db.discoveryDao().count()
-    }
+    fun totalCount(): Int = db.discoveryDao().count()
 
-    fun getStats(): String {
-        return try {
-            val dao = db.discoveryDao()
-            "pool(total=${dao.count()}, unshown=${dao.countUnshown()}), " +
-                "mem(pooled=${pooledIds.size}, seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}), init=$initialized"
-        } catch (e: Exception) { "error: ${e.message}" }
+    fun getStats(): String = try {
+        val dao = db.discoveryDao()
+        "pool(total=${dao.count()}, unshown=${dao.countUnshown()}), " +
+            "mem(pooled=${pooledIds.size}, seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}), init=$initialized"
+    } catch (e: Exception) {
+        "error: ${e.message}"
     }
 }

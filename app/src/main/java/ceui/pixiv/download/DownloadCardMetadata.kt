@@ -17,11 +17,14 @@ internal data class DownloadCardMetadata(
 
 internal class DownloadCardMetadataCache {
     private val gson = Gson()
+
     // Exact JSON is the key so current revisions and legacy rows take the same path.
     private val cache = object : LruCache<String, DownloadCardMetadata>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: DownloadCardMetadata): Int =
-            (key.length + (value.title?.length ?: 0) + (value.authorName?.length ?: 0) +
-                (value.coverUrl?.length ?: 0)) * 2 + 256
+            (
+                key.length + (value.title?.length ?: 0) + (value.authorName?.length ?: 0) +
+                    (value.coverUrl?.length ?: 0)
+                ) * 2 + 256
     }
 
     fun read(json: String): DownloadCardMetadata? {

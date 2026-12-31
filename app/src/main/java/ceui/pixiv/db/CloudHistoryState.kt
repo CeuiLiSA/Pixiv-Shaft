@@ -584,13 +584,20 @@ abstract class HistoryCloudDao {
             val existing = member(uid, detail.targetType, detail.targetId) ?: continue
             if (existing.observedThrough > observedThrough || existing.viewedAt != detail.viewedAt ||
                 existing.rowVersion != detail.rowVersion ||
-                (existing.payload == detail.payload && existing.metadataRevision == detail.metadataRevision &&
-                    existing.metadataViewerState == detail.metadataViewerState)
+                (
+                    existing.payload == detail.payload && existing.metadataRevision == detail.metadataRevision &&
+                        existing.metadataViewerState == detail.metadataViewerState
+                    )
             ) {
                 continue
             }
-            putMember(existing.copy(payload = detail.payload, metadataRevision = detail.metadataRevision,
-                metadataViewerState = detail.metadataViewerState))
+            putMember(
+                existing.copy(
+                    payload = detail.payload,
+                    metadataRevision = detail.metadataRevision,
+                    metadataViewerState = detail.metadataViewerState
+                )
+            )
             updated++
         }
         return updated

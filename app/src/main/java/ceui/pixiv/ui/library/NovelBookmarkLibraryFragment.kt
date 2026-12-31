@@ -38,6 +38,7 @@ class NovelBookmarkLibraryFragment :
     BookmarkFilterSheet.Host {
 
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+
     @Inject lateinit var mirrorMetadata: BookmarkMirrorMetadata
 
     @Inject lateinit var pixivActionQueue: PixivActionQueue

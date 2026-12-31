@@ -121,7 +121,8 @@ object ManagerReactive {
     }
 
     private val changes = MutableSharedFlow<DoneChange>(
-        replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        replay = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
     ).apply { tryEmit(DoneChange(0)) }
     internal val doneChanges = changes.asSharedFlow()
     val doneTableInvalidations: Flow<Unit> = doneChanges.map { Unit }
