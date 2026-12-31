@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -154,6 +155,34 @@ class BrowseHistoryBackupV2Test {
             val row10 = page.first { it.targetId == 10L }
             assertEquals(5000L, row10.viewedAt)
             assertEquals("new", row10.title)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `merged mode only requires the winning snapshot in both backup formats`() {
+        val old = workRecord(100L, 10L, 1000L).copy(payload = "", metadataRevision = "missing")
+        val latest = workRecord(200L, 10L, 2000L, "new")
+        db.localHistoryDao().record(old, null)
+        db.localHistoryDao().record(latest, null)
+
+        val file = File.createTempFile("backup-merged", ".json")
+        try {
+            BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_MERGED, file)
+            val root = JsonParser.parseString(file.readText()).asJsonObject
+            val records = root.getAsJsonObject("browseHistoryV2").getAsJsonArray("records")
+            assertEquals(latest.payload, records.single().asJsonObject["payload"].asString)
+            val compat = root.getAsJsonArray("illustHistoryEntityList")
+            assertEquals(latest.payload, compat.single().asJsonObject["illustJson"].asString)
+
+            assertThrows(IllegalStateException::class.java) {
+                BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_ISOLATED, file)
+            }
+            db.localHistoryDao().record(old.copy(viewedAt = 3000L), null)
+            assertThrows(IllegalStateException::class.java) {
+                BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_MERGED, file)
+            }
         } finally {
             file.delete()
         }

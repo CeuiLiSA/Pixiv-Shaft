@@ -108,6 +108,8 @@ class LocalHistoryMetadata private constructor(
         val row = candidate.record
         sharingSnapshot(row)?.let { return it }
         val split = split(row.targetType, row.targetId, row.payload) ?: return null
+        // Older rows without a title rely on their inline payload for title and author searches.
+        val searchTitle = row.title ?: split.title ?: return null
         if (!store.canStoreSnapshot(split.shared)) return null
         return db.runInTransaction<DownloadMetadata.HistorySnapshot?> {
             val dao = db.localHistoryDao()
@@ -116,10 +118,10 @@ class LocalHistoryMetadata private constructor(
                 row.viewedAt, keepInlineOnWriteFailure = false) ?: return@runInTransaction null
             val changed = if (cloud) {
                 dao.detachCloudSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
-                    row.viewedAt, row.payload, revision, split.viewerState)
+                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState)
             } else {
                 dao.detachLocalSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
-                    row.viewedAt, row.payload, revision, split.viewerState)
+                    row.viewedAt, row.payload, searchTitle, revision, split.viewerState)
             }
             if (changed == 0) null
             else DownloadMetadata.HistorySnapshot(WorkMetadataStore.Reference(split.key, revision), row.viewedAt)

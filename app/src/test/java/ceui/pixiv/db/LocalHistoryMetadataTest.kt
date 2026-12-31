@@ -409,6 +409,31 @@ class LocalHistoryMetadataTest {
         assertJson(full, metadata.restore(page(11)).single().payload)
     }
 
+    @Test fun backfillKeepsTitleAndAuthorSearchForLegacyRowsWithoutATitle() {
+        db.downloadDao().insertDownload(download("42.png", publicJson, 1))
+        assertTrue(local.record(row(11, firstJson).copy(title = null), null))
+        assertTrue(cloud.applyChanges(22, "gen", null, "cursor", 2, "base", true, emptyList()))
+        assertTrue(cloud.applyWindow(
+            22, "gen", "illust", listOf("illust"), null, null, null, 2,
+            true, listOf(HistoryCloudSummary("illust", 42, 5, rowVersion = 2)), 1,
+        ))
+        assertEquals(1, cloud.applyDetails(22, "gen", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson))))
+
+        fun checkSearch(uid: Long) {
+            for (query in listOf("Work", "Author")) {
+                assertEquals(42L, local.accountPage(uid, listOf("illust"), query, null, null, null, 10).single().targetId)
+            }
+        }
+        checkSearch(11)
+        checkSearch(22)
+        val localRow = local.localSharingPage(0, 32, Params.NOVEL_KEY).single()
+        val cloudRow = local.cloudSharingPage(0, 32, Params.NOVEL_KEY).single()
+        assertNotNull(metadata.prepareSharingRow(db, localRow, cloud = false))
+        assertNotNull(metadata.prepareSharingRow(db, cloudRow, cloud = true))
+        checkSearch(11)
+        checkSearch(22)
+    }
+
     @Test fun backfillPropagatesSnapshotWriteFailureAndKeepsTheInlineRowForRetry() {
         val app = RuntimeEnvironment.getApplication()
         val original = row(11, firstJson)

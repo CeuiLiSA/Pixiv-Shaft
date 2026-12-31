@@ -386,23 +386,25 @@ abstract class LocalHistoryDao {
     internal abstract fun cloudSharingPage(after: Long, limit: Int, novelKey: String): List<HistorySharingRow>
 
     @Query("""
-        UPDATE browse_history SET payload = '', metadata_revision = :revision, metadata_viewer_state = :viewerState
+        UPDATE browse_history SET title = COALESCE(title, :searchTitle), payload = '',
+            metadata_revision = :revision, metadata_viewer_state = :viewerState
         WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
           AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
     """)
     internal abstract fun detachLocalSharingRow(
         rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
-        oldPayload: String, revision: String, viewerState: String?,
+        oldPayload: String, searchTitle: String, revision: String, viewerState: String?,
     ): Int
 
     @Query("""
-        UPDATE browse_history_cloud_member SET payload = '', metadata_revision = :revision, metadata_viewer_state = :viewerState
+        UPDATE browse_history_cloud_member SET title = COALESCE(title, :searchTitle), payload = '',
+            metadata_revision = :revision, metadata_viewer_state = :viewerState
         WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
           AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
     """)
     internal abstract fun detachCloudSharingRow(
         rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
-        oldPayload: String, revision: String, viewerState: String?,
+        oldPayload: String, searchTitle: String, revision: String, viewerState: String?,
     ): Int
 
     @Query("SELECT metadata_revision FROM browse_history_cloud_member WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")

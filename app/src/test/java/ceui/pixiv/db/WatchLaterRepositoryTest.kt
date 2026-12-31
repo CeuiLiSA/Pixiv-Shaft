@@ -1,6 +1,7 @@
 package ceui.pixiv.db
 
 import android.app.Application
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
@@ -91,6 +92,27 @@ class WatchLaterRepositoryTest {
         assertEquals(10L, current().updatedTime)
         store.reclaimCooled(afterCooldown())
         assertNull(store.read(key, initial))
+    }
+
+    @Test fun adoptionNeverReplacesAnUnreadableSnapshotBasedOnItsCompactSummary() {
+        watchLater.save(illust(full))
+        val original = current()
+        val revision = requireNotNull(original.metadataRevision)
+        assertEquals(thin, original.json)
+        store.putSnapshot(key, full.replace("Detail", "Different detail"), "history:row:11:illust")
+
+        val app = RuntimeEnvironment.getApplication()
+        SQLiteDatabase.openDatabase(
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+        ).use { values ->
+            values.execSQL("UPDATE work_metadata SET dictionary_id = 999 WHERE revision = ?", arrayOf(revision))
+            assertEquals(thin, watchLater.list(RecordType.WATCH_LATER).single().json)
+            watchLater.adoptPage(RecordType.WATCH_LATER, 0) {}
+            assertEquals(original, current())
+            values.execSQL("UPDATE work_metadata SET dictionary_id = 1 WHERE revision = ?", arrayOf(revision))
+        }
+        store.reclaimCooled(afterCooldown())
+        assertEquals(full, watchLater.list(RecordType.WATCH_LATER).single().json)
     }
 
     @Test fun detachingAndRemoteRefreshKeepSyncProjectionAndSameIdNovelIndependent() = runBlocking {

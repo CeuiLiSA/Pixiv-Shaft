@@ -196,7 +196,8 @@ class WatchLaterRepository @Inject constructor(
         val refs = candidates.toMutableSet()
         if (existing != null) refs.add(existing)
         val bodies = store.readAll(refs)
-        val raw = existing?.let(bodies::get) ?: row.json
+        // A compact display fallback cannot prove that another snapshot preserves the original fields.
+        val raw = if (existing == null) row.json else bodies[existing] ?: return row
         val body = JsonParser.parseString(raw).takeIf { it.isJsonObject }?.asJsonObject ?: return row
         if (body["id"]?.asLong != row.id) return row
         stripViewerState(body)

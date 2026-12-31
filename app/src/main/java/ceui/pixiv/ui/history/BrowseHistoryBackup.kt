@@ -251,7 +251,7 @@ object BrowseHistoryBackup {
         }
         when (mode) {
             BackupHistoryMode.CURRENT_ACCOUNT,
-            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, metadata, writeWork)
+            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, metadata, onRow = writeWork)
 
             BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, metadata, writeWork)
             BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
@@ -263,6 +263,7 @@ object BrowseHistoryBackup {
         uid: Long,
         checkActive: Runnable?,
         metadata: LocalHistoryMetadata,
+        winners: Map<HistoryTarget, Long>? = null,
         onRow: (HistoryRecord) -> Unit,
     ) {
         var cursor: HistoryCursor? = null
@@ -275,7 +276,12 @@ object BrowseHistoryBackup {
                 cursor?.id,
                 100,
             )
-            metadata.restoreForBackup(page).forEach(onRow)
+            // Only records included in the backup need a readable snapshot.
+            val selected = if (winners == null) page else page.filter { row ->
+                val maxTime = winners[row.target] ?: return@filter false
+                row.viewedAt >= maxTime
+            }
+            metadata.restoreForBackup(selected).forEach(onRow)
             cursor = page.lastOrNull()?.toCursor()
         } while (cursor != null)
     }
@@ -292,13 +298,9 @@ object BrowseHistoryBackup {
         }
         if (winners.isEmpty()) return
         for (uid in dao.allUids()) {
-            streamLocalUid(dao, uid, checkActive, metadata) { row ->
-                val target = row.target
-                val maxTime = winners[target]
-                if (maxTime != null && row.viewedAt >= maxTime) {
-                    winners.remove(target)
-                    onRow(row)
-                }
+            streamLocalUid(dao, uid, checkActive, metadata, winners) { row ->
+                winners.remove(row.target)
+                onRow(row)
             }
             if (winners.isEmpty()) break
         }
