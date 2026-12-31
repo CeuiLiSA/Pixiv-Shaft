@@ -41,11 +41,11 @@ import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.plaza.ui.PlazaComposeFragment
 import ceui.pixiv.plaza.ui.PlazaFragment
 import ceui.pixiv.plaza.ui.PlazaPostDetailFragment
+import ceui.pixiv.qrlogin.QrLoginDisplayFragment
+import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.services.appServices
 import ceui.pixiv.snapshot.SnapshotBackfillFragment
 import ceui.pixiv.snapshot.SnapshotManagerFragment
-import ceui.pixiv.qrlogin.QrLoginDisplayFragment
-import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.transfer.DeviceTransferFragment
 import ceui.pixiv.ui.account.AccountSwitchV3Fragment
 import ceui.pixiv.ui.account.EmailBackupV3Fragment
@@ -128,12 +128,12 @@ import ceui.pixiv.ui.recommend.WallpaperRankFragment
 import ceui.pixiv.ui.recommend.YearRankFragment
 import ceui.pixiv.ui.settings.AiTranslateSettingsFragment
 import ceui.pixiv.ui.settings.Aria2SettingsFragment
+import ceui.pixiv.ui.settings.CloudSyncSettingsFragment
 import ceui.pixiv.ui.settings.DownloadPathSettingsFragment
 import ceui.pixiv.ui.settings.ManageStorageSettingsFragment
 import ceui.pixiv.ui.settings.NovelHeaderSettingsFragment
 import ceui.pixiv.ui.settings.ThemeColorFeedFragment
 import ceui.pixiv.ui.settings.ViewerDismissTuningFragment
-import ceui.pixiv.ui.settings.CloudSyncSettingsFragment
 import ceui.pixiv.ui.settings.WebDavSettingsFragment
 import ceui.pixiv.ui.synonym.SynonymDictFragment
 import ceui.pixiv.ui.translate.ComicTextDetectorDownloadFragment
@@ -653,6 +653,7 @@ object TemplateRouteFactory {
             // 显式「打开全员公屏」入口：会话列表点 Global 行用。不带 peer_uid 走 CHAT 会回到列表本身。
             TemplateRoute.CHAT_GLOBAL_ROOM -> DemoChatListFragment()
             TemplateRoute.CHAT_FORWARD_DETAIL -> ChatForwardDetailFragment.newInstance(
+                path = intent.getIntArrayExtra(ChatForwardDetailFragment.ARG_PATH) ?: intArrayOf(),
                 recordJson = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_JSON).orEmpty(),
                 ownerUid = intent.getLongExtra(ChatForwardDetailFragment.ARG_RECORD_OWNER_UID, 0L),
                 messageRef = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_MESSAGE_REF),

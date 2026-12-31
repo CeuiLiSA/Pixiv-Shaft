@@ -445,14 +445,26 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         }.also { multiSendBtn = it }
         confirmBar.addView(
             sendBtn,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44f)).apply {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48f)).apply {
                 marginStart = dp(12f)
             },
         )
         root.addView(confirmBar)
-        refreshMultiBar(palette)
-
         globalSendEnabled = gateway.globalSendEnabled.value
+        if (savedInstanceState != null) {
+            multiSelectTargets = savedInstanceState.getBoolean(STATE_MULTI)
+            selectedTargets.clear()
+            parseTargets(savedInstanceState, strGlobalTitle).forEach { selectedTargets[targetKey(it)] = it }
+            currentQuery = savedInstanceState.getString(STATE_QUERY).orEmpty()
+        }
+        if (!globalSendEnabled) selectedTargets.remove(KEY_GLOBAL)
+        multiToggleBtn?.text = if (multiSelectTargets) strSingleToggle else strMultiToggle
+        confirmBar.isVisible = multiSelectTargets
+        refreshMultiBar(palette)
+        if (currentQuery.isNotEmpty()) {
+            searchInput.setText(currentQuery)
+            searchInput.setSelection(searchInput.length())
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 gateway.globalSendEnabled.collect { enabled ->
@@ -767,6 +779,18 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
 
     private fun deliverTargets(targets: List<ForwardTarget>) {
         if (targets.isEmpty() || !isAdded) return
+        // Leave the picker in place until the user confirms sending.
+        setFragmentResult(REQUEST_KEY, targetBundle(targets))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_MULTI, multiSelectTargets)
+        outState.putString(STATE_QUERY, currentQuery)
+        outState.putAll(targetBundle(selectedTargets.values.toList()))
+    }
+
+    private fun targetBundle(targets: List<ForwardTarget>): Bundle {
         val isGlobals = BooleanArray(targets.size) { targets[it] is ForwardTarget.Global }
         val peerUids = LongArray(targets.size) { targets[it].peerUid ?: 0L }
         val titles = ArrayList<String>(targets.size).apply {
@@ -775,16 +799,12 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         val avatars = ArrayList<String>(targets.size).apply {
             targets.forEach { add((it as? ForwardTarget.DirectMessage)?.avatarUrl.orEmpty()) }
         }
-        setFragmentResult(
-            REQUEST_KEY,
-            bundleOf(
-                RESULT_IS_GLOBAL_LIST to isGlobals,
-                RESULT_PEER_UID_LIST to peerUids,
-                RESULT_TITLE_LIST to titles,
-                RESULT_AVATAR_LIST to avatars,
-            ),
+        return bundleOf(
+            RESULT_IS_GLOBAL_LIST to isGlobals,
+            RESULT_PEER_UID_LIST to peerUids,
+            RESULT_TITLE_LIST to titles,
+            RESULT_AVATAR_LIST to avatars,
         )
-        dismiss()
     }
 
     override fun onDestroyView() {
@@ -1307,6 +1327,8 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         const val FRAGMENT_TAG = "ChatForwardTargetSheet"
         const val REQUEST_KEY = "ChatForwardTargetSheet:result"
 
+        private const val STATE_MULTI = "multi"
+        private const val STATE_QUERY = "query"
         private const val KEY_GLOBAL = "global"
         private const val RESULT_IS_GLOBAL_LIST = "isGlobalList"
         private const val RESULT_PEER_UID_LIST = "peerUidList"

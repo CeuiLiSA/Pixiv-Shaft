@@ -3912,4 +3912,17 @@
     <string name="chat_forward_success_multi_targets_toast">已分別轉發給 %1$s 等 %2$d 個聊天</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">插畫 #%1$d</string>
+    <string name="chat_forward_sent">已傳送</string>
+    <string name="chat_forward_source_gone">原訊息或圖片已失效</string>
+    <string name="chat_forward_too_large">記錄過大，請減少選取</string>
+    <string name="chat_forward_unsupported">聊天服務暫不支援轉傳</string>
+    <string name="chat_forward_unconfirmed">尚未確認傳送</string>
+    <string name="chat_forward_pending">已傳送 %1$d 則，待傳送 %2$d 則</string>
+    <string name="chat_forward_retry_pending">僅重試未傳送項目</string>
+    <string name="chat_forward_public_warning">包含公開聊天室，所有人都能看到轉傳內容和留言。</string>
+    <string name="chat_forward_send_public">公開傳送</string>
+    <string name="chat_forward_preview_full">檢視完整內容</string>
+    <string name="chat_forward_preview_hide">收合預覽</string>
+    <string name="chat_forward_load_retry">無法載入聊天記錄，點一下重試</string>
+    <string name="chat_forward_interrupted">轉傳已中斷，請重新選取訊息</string>
 </resources>

@@ -11,7 +11,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
-import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -19,8 +18,8 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -35,11 +34,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
-import ceui.pixiv.witstudio.dialog.WitDialog
-import ceui.pixiv.witstudio.dialog.WitDialogAction
-import ceui.pixiv.witstudio.theme.V3Palette
-import ceui.pixiv.witstudio.theme.v3Font
 import ceui.lisa.R
 import ceui.lisa.activities.UActivity
 import ceui.lisa.databinding.ChatFragmentDemoListBinding
@@ -50,34 +44,42 @@ import ceui.pixiv.chat.api.ChatConversationsRepository
 import ceui.pixiv.chat.api.ChatFrame
 import ceui.pixiv.chat.api.ChatThreadId
 import ceui.pixiv.chat.api.HttpChatHistorySource
+import ceui.pixiv.chat.api.ShaftChatGateway
 import ceui.pixiv.chat.base.PagingFooterAdapter
 import ceui.pixiv.chat.base.launchSuspend
-import ceui.pixiv.panel.BottomPanelCoordinator
-import ceui.pixiv.panel.PanelHost
-import ceui.pixiv.panel.attachBottomPanel
 import ceui.pixiv.chat.base.setupToolbar
+import ceui.pixiv.chat.base.toUserMessage
 import ceui.pixiv.chat.base.viewBinding
 import ceui.pixiv.chat.base.viewModels
 import ceui.pixiv.chat.data.ChatDatabase
+import ceui.pixiv.chat.data.ChatMessageDao
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.RoomChatMessageStore
 import ceui.pixiv.chat.forward.ChatForwardManager
 import ceui.pixiv.chat.forward.ChatForwardRecord
 import ceui.pixiv.chat.forward.ChatForwardRecordCodec
-import ceui.pixiv.chat.forward.ForwardEvent
+import ceui.pixiv.chat.forward.ChatRecordRepository
 import ceui.pixiv.chat.forward.ForwardMode
 import ceui.pixiv.chat.forward.ForwardProgress
 import ceui.pixiv.chat.forward.ForwardTarget
 import ceui.pixiv.chat.vm.ChatListViewModel
-import ceui.pixiv.chat.api.ShaftChatGateway
-import ceui.pixiv.chat.data.ChatMessageDao
+import ceui.pixiv.panel.BottomPanelCoordinator
+import ceui.pixiv.panel.PanelHost
+import ceui.pixiv.panel.attachBottomPanel
+import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.websocket.WebSocketState
+import ceui.pixiv.witstudio.dialog.WitDialog
+import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.v3Font
+import com.bumptech.glide.Glide
+import com.hjq.toast.Toaster
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import ceui.pixiv.session.SessionManager
-import ceui.pixiv.websocket.WebSocketState
-import com.hjq.toast.Toaster
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -105,7 +107,8 @@ import timber.log.Timber
  * — where "loading older…" belongs.
  */
 @AndroidEntryPoint
-class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
+class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), ForwardPreviewHost {
+    @Inject lateinit var recordRepository: ChatRecordRepository
 
     @Inject lateinit var gateway: ShaftChatGateway
 
@@ -382,8 +385,22 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         }
 
         binding.stateLayout.setOnRetryClickListener { viewModel.retry() }
+        val interrupted = childFragmentManager.discardOrphanedForwardDialogs(
+            hasSelection = viewModel.pendingForward != null,
+            hasCheckedMessages = viewModel.multiSelect.value.count > 0,
+        )
+        if (interrupted) Toaster.showShort(getString(R.string.chat_forward_interrupted))
         setupMessageActionResult()
         setupForwardSheetResults()
+        viewLifecycleOwner.lifecycleScope.launch {
+            gateway.accountUids.collect { uid ->
+                if (uid != viewModel.selfUid) {
+                    viewModel.pendingForward = null
+                    viewModel.exitMultiSelect()
+                    activity?.finish()
+                }
+            }
+        }
 
         // Self avatar — available synchronously from the cached profile.
         // Peer avatar — fetched lazily (1v1 only); no-op in the global room.
@@ -416,7 +433,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             launch { observeReplyTarget() }
             launch { observeMultiSelect(chatAdapter) }
             launch { observeForwardProgress() }
-            launch { observeForwardEvents() }
+            launch { observeForwardResults(forwardManager, binding.root) }
         }
     }
 
@@ -552,20 +569,33 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
 
     private fun copyMessage(localKey: String) {
         val msg = viewModel.messages.value.find { it.localKey == localKey } ?: return
-        val record = ChatForwardRecordCodec.decode(msg.text)
-        val text = if (record != null) {
-            ChatForwardRecordCodec.formatRecordTranscript(
-                record = record,
-                imagePlaceholder = getString(R.string.chat_image_message),
-                stickerPlaceholder = getString(R.string.sticker_message),
-                recordPrefix = getString(R.string.chat_forward_record_prefix),
-            )
-        } else {
-            msg.text ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val record = ChatForwardRecordCodec.card(msg)
+            val text = if (record != null) {
+                val full = try {
+                    recordRepository.load(record, viewModel.selfUid)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toaster.showShort(
+                        if (e.recordUnavailable()) getString(R.string.chat_forward_source_gone) else e.toUserMessage(requireContext()),
+                    )
+                    return@launch
+                }
+                ChatForwardRecordCodec.formatRecordTranscript(
+                    full,
+                    getString(R.string.chat_image_message),
+                    getString(R.string.sticker_message),
+                    getString(R.string.chat_forward_record_prefix),
+                )
+            } else {
+                msg.text ?: return@launch
+            }
+            if (SessionManager.loggedInUid != viewModel.selfUid) return@launch
+            val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
+            Toaster.showShort(getString(R.string.chat_copied_toast))
         }
-        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
-        Toaster.showShort(getString(R.string.chat_copied_toast))
     }
 
     // ── Multi-select & Forwarding (WeChat-exact flow + V3 UI) ───────────
@@ -629,6 +659,15 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 ?: return@setFragmentResultListener
             val selected = viewModel.selectedMessagesChronologically()
             if (selected.isEmpty()) return@setFragmentResultListener
+            if (selected.any { !ChatListViewModel.canForward(it) }) {
+                Toaster.showShort(getString(R.string.chat_forward_unsent_blocked))
+                return@setFragmentResultListener
+            }
+            val limit = ChatForwardRecordCodec.MAX_ONE_BY_ONE_FORWARD_COUNT
+            if (mode == ForwardMode.ONE_BY_ONE && selected.size > limit) {
+                Toaster.showShort(getString(R.string.chat_forward_one_by_one_limit_toast, limit))
+                return@setFragmentResultListener
+            }
             viewModel.pendingForward = ChatListViewModel.PendingForwardState(
                 messages = selected,
                 mode = mode,
@@ -665,6 +704,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             viewModel.pendingForward = null
             if (pending.targets.isEmpty()) return@setFragmentResultListener
             val comment = bundle.getString(ChatForwardConfirmDialog.RESULT_COMMENT)
+            (childFragmentManager.findFragmentByTag(ChatForwardTargetSheet.FRAGMENT_TAG) as? ChatForwardTargetSheet)?.dismiss()
             executeForward(pending, pending.targets, comment)
         }
     }
@@ -679,7 +719,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
 
         if (pending.isSingleDirect && messages.size == 1) {
             val single = messages.first()
-            val nested = ChatForwardRecordCodec.decode(single.text)
+            val nested = ChatForwardRecordCodec.card(single)
             if (nested != null) {
                 previewBadge = "${getString(R.string.chat_forward_record_prefix)} ${nested.title}"
                 previewLines = nested.previewLines(
@@ -717,45 +757,59 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         targets: List<ForwardTarget>,
         comment: String?,
     ) {
-        val selfUid = SessionManager.loggedInUid
-        if (selfUid <= 0L) return
+        val selfUid = viewModel.selfUid
+        if (selfUid <= 0L || selfUid != SessionManager.loggedInUid) return
         val selfDisplayName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
         val peerDisplayName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
-        val newestFirst = viewModel.messages.value
+        val newestFirst = pending.messages.asReversed()
 
         if (viewModel.multiSelect.value.active) {
             viewModel.exitMultiSelect()
         }
 
-        if (pending.mode == ForwardMode.COMBINED) {
-            forwardManager.forwardCombined(
-                targets = targets,
-                title = buildCombinedRecordTitle(),
-                messages = pending.messages,
-                newestFirstOrder = newestFirst,
-                comment = comment,
-                selfUid = selfUid,
-                selfDisplayName = selfDisplayName,
-                peerDisplayName = peerDisplayName,
-                isGlobalRoom = isGlobalRoom,
-                imagePlaceholder = getString(R.string.chat_image_message),
-                stickerPlaceholder = getString(R.string.sticker_message),
-                recordPrefix = getString(R.string.chat_forward_record_prefix),
-            )
-        } else {
-            forwardManager.forwardOneByOne(
-                targets = targets,
-                messages = pending.messages,
-                newestFirstOrder = newestFirst,
-                comment = comment,
-                selfUid = selfUid,
-                imageFallbackText = getString(R.string.chat_image_message),
-                stickerFallbackText = getString(R.string.sticker_message),
-                recordPrefix = getString(R.string.chat_forward_record_prefix),
-            )
-        }
+        forwardManager.forward(
+            targets = targets,
+            messages = pending.messages,
+            newestFirst = newestFirst,
+            mode = pending.mode,
+            selfUid = selfUid,
+            comment = comment,
+            title = buildCombinedRecordTitle(),
+            prefix = getString(R.string.chat_forward_record_prefix),
+            names = buildMap {
+                if (!isGlobalRoom) {
+                    if (selfDisplayName != null) put(selfUid, selfDisplayName)
+                    if (peerDisplayName != null) peerUidArg?.let { put(it, peerDisplayName) }
+                }
+            },
+        )
         if (targets.any { it.peerUid != selfUid && it.roomId(selfUid) == viewModel.room }) {
             scrollToBottomOnNextUpdate = true
+        }
+    }
+
+    override fun forwardPreviewAdapter(): RecyclerView.Adapter<*>? {
+        val pending = viewModel.pendingForward ?: return null
+        val record = ChatForwardRecordCodec.buildRecord(
+            title = buildCombinedRecordTitle(),
+            messages = pending.messages,
+            newestFirstOrder = pending.messages.asReversed(),
+            selfUid = viewModel.selfUid,
+            selfDisplayName = SessionManager.loggedInUser?.name,
+            peerDisplayName = baseTitle.takeUnless { it.startsWith("uid=") },
+            isGlobalRoom = isGlobalRoom,
+            imagePlaceholder = getString(R.string.chat_image_message),
+            stickerPlaceholder = getString(R.string.sticker_message),
+        )
+        val preview = if (pending.mode == ForwardMode.COMBINED) {
+            record
+        } else {
+            record.copy(items = record.items.map { it.copy(quote = null) })
+        }
+        return ChatForwardDetailFragment.previewAdapter(requireContext(), preview) { index ->
+            val item = preview.items[index]
+            val nested = item.nestedRecord ?: return@previewAdapter
+            openForwardRecordDetail(pending.messages[index], nested)
         }
     }
 
@@ -795,7 +849,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
     }
 
     private fun singlePreviewSnippet(msg: ChatMessageEntity): String = when {
-        ChatForwardRecordCodec.isForwardRecord(msg.text) -> ChatForwardRecordCodec.displaySummary(msg.text)
+        msg.forwardPreview != null || ChatForwardRecordCodec.isForwardRecord(msg.text) -> ChatForwardRecordCodec.displaySummary(msg.text)
         msg.hasAttachment -> getString(R.string.chat_image_message)
         msg.stickerId != null -> getString(R.string.sticker_message)
         else -> msg.text.orEmpty().replace('\n', ' ').trim()
@@ -1127,45 +1181,6 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         }
     }
 
-    private suspend fun observeForwardEvents() {
-        forwardManager.events.collect { event ->
-            when (event) {
-                is ForwardEvent.Completed -> {
-                    WitHaptics.confirm(binding.root)
-                    val msg = when {
-                        event.failedCount > 0 -> getString(
-                            R.string.chat_forward_partial_toast,
-                            event.sentCount,
-                            event.failedCount,
-                        )
-                        event.targetCount > 1 -> getString(
-                            R.string.chat_forward_success_multi_targets_toast,
-                            event.targetTitle,
-                            event.targetCount,
-                        )
-                        event.sentCount > 1 -> getString(
-                            R.string.chat_forward_success_multi_toast,
-                            event.sentCount,
-                            event.targetTitle,
-                        )
-                        else -> getString(R.string.chat_forward_success_toast, event.targetTitle)
-                    }
-                    Toaster.showShort(msg)
-                }
-                is ForwardEvent.Failed -> {
-                    WitHaptics.reject(binding.root)
-                    val errText = event.serverMessage?.takeIf { it.isNotBlank() }
-                        ?: when (event.reasonCode) {
-                            ChatForwardManager.CODE_DISCONNECTED,
-                            ChatForwardManager.CODE_ACCOUNT_MISMATCH -> getString(R.string.chat_forward_not_connected)
-                            else -> friendlyChatErrorMessage(ChatFrame.Err(event.reasonCode, null, null))
-                        }
-                    Toaster.showShort(errText)
-                }
-            }
-        }
-    }
-
     private fun confirmDeleteMessage(localKey: String) {
         WitDialog.MessageDialogBuilder(requireContext())
             .setTitle("删除消息")
@@ -1406,10 +1421,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
      * back rate_limited resets the cool-down timer rather than stacking.
      */
     private suspend fun observeServerErrors() {
-        gateway.errorFrames.collectLatest { err ->
-            // In-flight forward frames are owned and retried by ChatForwardManager;
-            // suppress duplicate source-room error toasts and Failed markers for them.
-            if (forwardManager.isOwnedClientMsgId(err.clientMsgId)) return@collectLatest
+        forwardManager.composerErrors.collectLatest { err ->
             val photoError = viewModel.rejectPhotoSend(err.clientMsgId)
             // global_send_disabled = 管理员关闭了公共聊天室发言:重试无意义,这条
             // 消息从未被接受,直接移除该乐观行(否则会留一条看着像已发的气泡)。

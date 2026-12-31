@@ -3924,4 +3924,17 @@
     <string name="chat_forward_success_multi_targets_toast">%1$s dahil %2$d sohbete iletildi</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">İllüstrasyon #%1$d</string>
+    <string name="chat_forward_sent">Gönderildi</string>
+    <string name="chat_forward_source_gone">İleti veya fotoğraf kullanılamıyor</string>
+    <string name="chat_forward_too_large">Daha az ileti seçin</string>
+    <string name="chat_forward_unsupported">Sunucu iletmeyi desteklemiyor</string>
+    <string name="chat_forward_unconfirmed">Onaylanmadı</string>
+    <string name="chat_forward_pending">%1$d gönderildi, %2$d bekliyor</string>
+    <string name="chat_forward_retry_pending">Yalnızca bekleyenleri dene</string>
+    <string name="chat_forward_public_warning">Herkese açık sohbette iletileri ve notunuzu herkes görebilir.</string>
+    <string name="chat_forward_send_public">Açık gönder</string>
+    <string name="chat_forward_preview_full">Tüm içeriği gör</string>
+    <string name="chat_forward_preview_hide">Önizlemeyi daralt</string>
+    <string name="chat_forward_load_retry">Sohbet yüklenemedi. Tekrar denemek için dokunun.</string>
+    <string name="chat_forward_interrupted">İletme kesintiye uğradı. Mesajları tekrar seçin.</string>
 </resources>

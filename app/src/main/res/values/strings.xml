@@ -4325,4 +4325,17 @@
     <string name="chat_forward_success_multi_targets_toast">已分别转发给 %1$s 等 %2$d 个聊天</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">插画 #%1$d</string>
+    <string name="chat_forward_sent">已发送</string>
+    <string name="chat_forward_source_gone">原消息或图片已失效</string>
+    <string name="chat_forward_too_large">记录过大，请减少选择</string>
+    <string name="chat_forward_unsupported">聊天服务暂不支持转发</string>
+    <string name="chat_forward_unconfirmed">未确认发送</string>
+    <string name="chat_forward_pending">已发送 %1$d 条，待发送 %2$d 条</string>
+    <string name="chat_forward_retry_pending">仅重试未发送项</string>
+    <string name="chat_forward_public_warning">包含公屏闲聊，所有人都能看到转发内容和留言。</string>
+    <string name="chat_forward_send_public">公开发送</string>
+    <string name="chat_forward_preview_full">查看完整内容</string>
+    <string name="chat_forward_preview_hide">收起预览</string>
+    <string name="chat_forward_load_retry">无法加载聊天记录，点击重试</string>
+    <string name="chat_forward_interrupted">转发已中断，请重新选择消息</string>
 </resources>

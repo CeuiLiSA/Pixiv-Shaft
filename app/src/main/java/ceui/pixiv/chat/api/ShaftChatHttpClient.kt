@@ -18,7 +18,8 @@ object ShaftChatHttpClient {
 
     private fun build(): ShaftChatApi {
         val builder = ShaftSourceAuthorization.attachTo(OkHttpClient.Builder()) { path ->
-            path == "/api/v1/chat/profile" || path == "/api/v1/chat/conversations" ||
+            path.startsWith("/api/v1/chat/records/") || path == "/api/v1/chat/history" ||
+                path == "/api/v1/chat/profile" || path == "/api/v1/chat/conversations" ||
                 (path.startsWith("/api/v1/chat/conversations/") && path.endsWith("/read"))
         }
             .connectTimeout(8, TimeUnit.SECONDS)

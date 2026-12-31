@@ -1,25 +1,28 @@
 package ceui.pixiv.chat.api
 
 import android.app.Application
+import androidx.lifecycle.asFlow
 import ceui.lisa.BuildConfig
+import ceui.pixiv.auth.DebugAppAuthorization
+import ceui.pixiv.auth.ShaftSourceAuthorization
 import ceui.pixiv.chat.core.ChatMessageStream
 import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.chat.data.ChatMessageDao
 import ceui.pixiv.chat.data.ChatMessageEntity
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.websocket.IncomingMessage
 import ceui.pixiv.websocket.WebSocketConfig
+import ceui.pixiv.websocket.WebSocketEvent
 import ceui.pixiv.websocket.WebSocketManager
 import ceui.pixiv.websocket.WebSocketState
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import androidx.lifecycle.asFlow
-import ceui.pixiv.session.SessionManager
-import ceui.pixiv.auth.DebugAppAuthorization
-import ceui.pixiv.auth.ShaftSourceAuthorization
-import ceui.pixiv.shaftapi.ShaftHmac
-import ceui.pixiv.websocket.WebSocketEvent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,9 +39,6 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Application-scoped gateway for the shaft-api-v2 chat WebSocket.
@@ -388,6 +388,12 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
     val incoming: Flow<IncomingMessage> get() = manager.incoming
     val chatStream: ChatMessageStream<ChatMessageEntity> get() = stream
     val msgFrames: Flow<ChatFrame.Msg> get() = stream.msgFrames
+    internal val accountUids: Flow<Long>
+        get() = SessionManager.loggedInAccount.asFlow().map { it?.user?.id ?: 0L }.distinctUntilChanged()
+
+    internal fun sendForward(actor: Long, frame: String): Boolean =
+        actor == SessionManager.loggedInUid && actor == connectedUid.value && manager.send(frame)
+
     val helloFrames: Flow<ChatFrame.Hello> get() = stream.helloFrames
     val errorFrames: Flow<ChatFrame.Err> get() = stream.errorFrames
     val typingFrames: Flow<ChatFrame.Typing> get() = stream.typingFrames

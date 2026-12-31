@@ -3914,4 +3914,17 @@
     <string name="chat_forward_success_multi_targets_toast">%1$s ほか %2$d 件のチャットへ転送しました</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">イラスト #%1$d</string>
+    <string name="chat_forward_sent">送信済み</string>
+    <string name="chat_forward_source_gone">元のメッセージまたは画像は利用できません</string>
+    <string name="chat_forward_too_large">件数を減らしてください</string>
+    <string name="chat_forward_unsupported">このサーバーは転送に未対応です</string>
+    <string name="chat_forward_unconfirmed">送信未確認</string>
+    <string name="chat_forward_pending">送信済み %1$d 件、保留 %2$d 件</string>
+    <string name="chat_forward_retry_pending">保留分のみ再送</string>
+    <string name="chat_forward_public_warning">公開チャットの全員が転送内容とコメントを閲覧できます。</string>
+    <string name="chat_forward_send_public">公開送信</string>
+    <string name="chat_forward_preview_full">内容をすべて表示</string>
+    <string name="chat_forward_preview_hide">プレビューを閉じる</string>
+    <string name="chat_forward_load_retry">履歴を読み込めません。タップして再試行</string>
+    <string name="chat_forward_interrupted">転送が中断されました。メッセージを選び直してください。</string>
 </resources>

@@ -3881,4 +3881,17 @@
     <string name="chat_forward_success_multi_targets_toast">Diteruskan ke %1$s (%2$d obrolan)</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">Ilustrasi #%1$d</string>
+    <string name="chat_forward_sent">Terkirim</string>
+    <string name="chat_forward_source_gone">Pesan atau foto tidak tersedia</string>
+    <string name="chat_forward_too_large">Pilih lebih sedikit pesan</string>
+    <string name="chat_forward_unsupported">Server belum mendukung penerusan</string>
+    <string name="chat_forward_unconfirmed">Belum dikonfirmasi</string>
+    <string name="chat_forward_pending">%1$d terkirim, %2$d tertunda</string>
+    <string name="chat_forward_retry_pending">Coba ulang yang tertunda</string>
+    <string name="chat_forward_public_warning">Semua orang di obrolan publik dapat melihat pesan dan catatan Anda.</string>
+    <string name="chat_forward_send_public">Kirim publik</string>
+    <string name="chat_forward_preview_full">Lihat isi lengkap</string>
+    <string name="chat_forward_preview_hide">Tutup pratinjau</string>
+    <string name="chat_forward_load_retry">Gagal memuat riwayat. Ketuk untuk mencoba lagi.</string>
+    <string name="chat_forward_interrupted">Penerusan terhenti. Pilih kembali pesan yang ingin diteruskan.</string>
 </resources>

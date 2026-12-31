@@ -2,7 +2,6 @@ package ceui.pixiv.chat.forward
 
 import ceui.pixiv.chat.api.ChatThreadId
 import ceui.pixiv.chat.data.ChatMessageEntity
-import ceui.pixiv.chat.data.SendState
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -60,29 +59,6 @@ data class ChatForwardItem(
 ) {
     val hasPhotoAttachment: Boolean
         get() = bundledMediaIndices.isNotEmpty() || attachmentRef != null
-
-    /**
-     * Project this record item back into a synthetic [ChatMessageEntity] so forwarding a single
-     * item straight out of the chat-record detail viewer reuses the exact same [ChatForwardManager]
-     * pipeline (including text, stickers, photo albums, illusts, and nested chat records).
-     */
-    fun toForwardableEntity(recordPrefix: String = "[聊天记录]"): ChatMessageEntity {
-        val wireText = nestedRecord?.let { ChatForwardRecordCodec.encode(it, prefixLabel = recordPrefix) } ?: text
-        val ref = attachmentRef?.messageRef ?: "fwd-item-$uid-$ts"
-        return ChatMessageEntity(
-            localKey = ref,
-            clientMsgId = attachmentRef?.messageRef,
-            uid = attachmentRef?.authorUid ?: uid,
-            room = ChatThreadId.ROOM_GLOBAL,
-            displayName = displayName,
-            text = wireText,
-            illustId = illustId,
-            stickerId = stickerId,
-            hasAttachment = attachmentRef != null,
-            ts = ts,
-            state = SendState.Delivered,
-        )
-    }
 }
 
 data class ChatForwardRecord(
@@ -90,6 +66,7 @@ data class ChatForwardRecord(
     val totalCount: Int,
     val omittedCount: Int = 0,
     val items: List<ChatForwardItem>,
+    val recordId: Long? = null,
 ) {
     /**
      * Build WeChat-style preview lines (`Sender: snippet`) in exact chronological order.
@@ -192,26 +169,9 @@ object ChatForwardOrdering {
     }
 }
 
-/**
- * Compact, backward-compatible codec for WeChat-style combined forward bundles
- * ("合并转发 / 聊天记录") over shaft-api-v2's existing 2048 UTF-16 `text` field.
- *
- * Wire shape:
- * ```
- * [聊天记录] <title>
- * \u2063SHAFT_FWD1:{"v":1,"t":"...","n":N,"s":[[uid,"name"],...],"t0":epochMs,"m":[...]}
- * ```
- *
- * Design invariants:
- *  1. Human-readable first line guarantees server `last_text_preview` (100-char prefix)
- *     and older clients display a clean `[聊天记录] <title>` header.
- *  2. [displaySummary] strips the sentinel + payload even if truncated mid-payload.
- *  3. [encode] strictly enforces `length <= MAX_WIRE_LENGTH` (2048 UTF-16 code units)
- *     while preserving exact chronological order (`oldest -> newest`).
- */
+/** Server snapshots and compact previews share the original V1 record shape.
+ * Only previously sent inline cards use the text marker. */
 object ChatForwardRecordCodec {
-
-    const val MAX_WIRE_LENGTH = 2048
 
     /** WeChat-aligned limits for multi-select, one-by-one forward, and multi-recipient picking. */
     const val MAX_MULTI_SELECT_COUNT = 100
@@ -220,8 +180,8 @@ object ChatForwardRecordCodec {
 
     private const val PROTOCOL_VERSION = 1
     private const val MAX_TITLE_CHARS = 36
-    private const val MAX_NESTED_DEPTH = 2
-    private const val MAX_QUOTE_TEXT_CHARS = 60
+    private const val MAX_NESTED_DEPTH = 12
+    private const val MAX_QUOTE_TEXT_CHARS = 200
 
     /** Invisible separator prevents accidental collision with plain user text. */
     internal const val SENTINEL_PREFIX = "\n\u2063SHAFT_FWD"
@@ -251,6 +211,9 @@ object ChatForwardRecordCodec {
     /** True when [name] is the server's default anonymous fallback (`匿名_<uid>`). */
     fun isDefaultAnonymousName(name: String?, uid: Long): Boolean =
         name != null && uid > 0L && name == "匿名_$uid"
+
+    fun card(message: ChatMessageEntity): ChatForwardRecord? =
+        message.forwardPreview?.let(::fromJson) ?: decode(message.text)
 
     fun isForwardRecord(rawText: String?): Boolean =
         rawText != null && rawText.contains(PAYLOAD_MARKER)
@@ -290,7 +253,7 @@ object ChatForwardRecordCodec {
                 peerDisplayName = peerDisplayName,
                 isGlobalRoom = isGlobalRoom,
             )
-            val nested = decode(msg.text)
+            val nested = card(msg)
             val itemText = when {
                 nested != null -> nested.title
                 msg.hasAttachment -> imagePlaceholder
@@ -352,113 +315,25 @@ object ChatForwardRecordCodec {
         )
     }
 
-    fun encode(
-        record: ChatForwardRecord,
-        prefixLabel: String = "[聊天记录]",
-    ): String {
-        val cleanTitle = record.title.trim().take(MAX_TITLE_CHARS).ifEmpty { "聊天记录" }
-        val header = "$prefixLabel $cleanTitle$PAYLOAD_MARKER"
-        val budget = MAX_WIRE_LENGTH - header.length
-        require(budget > 64) { "Header exceeds wire length budget" }
-
-        // Pass 1: full fidelity (nested records up to depth 2)
-        val fullJson = serializeRecordObject(
-            record = record.copy(title = cleanTitle),
-            maxTextLen = Int.MAX_VALUE,
-            nestedDepthRemaining = MAX_NESTED_DEPTH,
-            includeQuotes = true,
-            includeRedundantAttachmentRef = true,
-        ).toString()
-        if (fullJson.length <= budget) return header + fullJson
-
-        // Pass 2: flatten nested records to summary (keep nested preview lines, drop redundant `a` when `ai` exists)
-        val flatNestedJson = serializeRecordObject(
-            record = record.copy(title = cleanTitle),
-            maxTextLen = Int.MAX_VALUE,
-            nestedDepthRemaining = 1,
-            includeQuotes = true,
-            includeRedundantAttachmentRef = false,
-        ).toString()
-        if (flatNestedJson.length <= budget) return header + flatNestedJson
-
-        // Pass 3: shrink long individual texts proportionally so ALL chronological messages fit
-        for (cap in intArrayOf(240, 140, 80, 48, 28)) {
-            val trimmedJson = serializeRecordObject(
-                record = record.copy(title = cleanTitle),
-                maxTextLen = cap,
-                nestedDepthRemaining = 0,
-                includeQuotes = cap >= 80,
-                includeRedundantAttachmentRef = false,
-            ).toString()
-            if (trimmedJson.length <= budget) return header + trimmedJson
-        }
-
-        // Pass 4: binary-search maximum chronological prefix that fits within budget
-        val allItems = record.items
-        var lo = 1
-        var hi = allItems.size
-        var bestJson: String? = null
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val candidate = record.copy(
-                title = cleanTitle,
-                totalCount = record.totalCount.coerceAtLeast(allItems.size),
-                omittedCount = (record.totalCount.coerceAtLeast(allItems.size) - mid).coerceAtLeast(0),
-                items = allItems.take(mid),
-            )
-            val json = serializeRecordObject(
-                record = candidate,
-                maxTextLen = 40,
-                nestedDepthRemaining = 0,
-                includeQuotes = false,
-                includeRedundantAttachmentRef = false,
-            ).toString()
-            if (json.length <= budget) {
-                bestJson = json
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        val finalJson = bestJson ?: serializeRecordObject(
-            record = record.copy(
-                title = cleanTitle,
-                totalCount = record.totalCount.coerceAtLeast(1),
-                omittedCount = (record.totalCount - 1).coerceAtLeast(0),
-                items = allItems.take(1).map { it.copy(text = it.text.take(24), quote = null, nestedRecord = null) },
-            ),
-            maxTextLen = 24,
-            nestedDepthRemaining = 0,
-            includeQuotes = false,
-            includeRedundantAttachmentRef = false,
-        ).toString()
-        return header + finalJson
-    }
-
     fun decode(rawText: String?): ChatForwardRecord? {
         if (rawText.isNullOrEmpty()) return null
         val idx = rawText.indexOf(PAYLOAD_MARKER)
         if (idx < 0) return null
         val payload = rawText.substring(idx + PAYLOAD_MARKER.length).trim()
         if (payload.isEmpty()) return null
-        return fromJson(payload)
+        return fromJson(payload)?.copy(recordId = null)
     }
 
-    fun toJson(record: ChatForwardRecord): String =
-        serializeRecordObject(
-            record = record,
-            maxTextLen = Int.MAX_VALUE,
-            nestedDepthRemaining = MAX_NESTED_DEPTH + 1,
-            includeQuotes = true,
-            includeRedundantAttachmentRef = true,
-        ).toString()
+    fun toJson(record: ChatForwardRecord): String = serializeRecordObject(record).toString()
+
+    internal fun fromJsonObject(json: JsonObject): ChatForwardRecord? = parseRecordObject(json, depth = 0)
 
     fun fromJson(json: String?): ChatForwardRecord? {
         if (json.isNullOrBlank()) return null
         return try {
             val root = JsonParser.parseString(json)
             if (!root.isJsonObject) return null
-            parseRecordObject(root.asJsonObject, depth = 0)
+            fromJsonObject(root.asJsonObject)
         } catch (_: Exception) {
             null
         }
@@ -480,7 +355,7 @@ object ChatForwardRecordCodec {
         return ordered.joinToString("\n\n") { msg ->
             val sender = resolveSenderName(msg, selfUid, selfDisplayName, peerDisplayName, isGlobalRoom)
             val time = timeFmt.format(Date(msg.ts))
-            val nested = decode(msg.text)
+            val nested = card(msg)
             val body = when {
                 nested != null -> buildString {
                     append("$recordPrefix ${nested.title}")
@@ -554,13 +429,7 @@ object ChatForwardRecordCodec {
         return raw ?: "匿名_${msg.uid}"
     }
 
-    private fun serializeRecordObject(
-        record: ChatForwardRecord,
-        maxTextLen: Int,
-        nestedDepthRemaining: Int,
-        includeQuotes: Boolean,
-        includeRedundantAttachmentRef: Boolean,
-    ): JsonObject {
+    private fun serializeRecordObject(record: ChatForwardRecord): JsonObject {
         val senders = ArrayList<Pair<Long, String>>()
         val senderIndex = HashMap<Pair<Long, String>, Int>()
         fun internSender(uid: Long, name: String): Int {
@@ -581,91 +450,31 @@ object ChatForwardRecordCodec {
             val delta = item.ts - t0
             if (delta != 0L) mObj.addProperty("d", delta)
 
-            val trimmedText = if (item.text.length > maxTextLen) {
-                item.text.take((maxTextLen - 1).coerceAtLeast(1)) + "…"
-            } else {
-                item.text
-            }
-            if (trimmedText.isNotEmpty()) mObj.addProperty("x", trimmedText)
-
+            mObj.addProperty("x", item.text)
             item.stickerId?.let { mObj.addProperty("st", it) }
             item.illustId?.let { mObj.addProperty("il", it) }
             if (item.bundledMediaIndices.isNotEmpty()) {
-                val aiArr = JsonArray()
-                item.bundledMediaIndices.forEach { idx -> aiArr.add(idx) }
-                mObj.add("ai", aiArr)
+                mObj.add("ai", JsonArray().apply { item.bundledMediaIndices.forEach { add(it) } })
             }
-            if (includeRedundantAttachmentRef || item.bundledMediaIndices.isEmpty()) {
-                item.attachmentRef?.let { att ->
-                    val aArr = JsonArray()
-                    aArr.add(att.authorUid)
-                    aArr.add(att.messageRef)
-                    mObj.add("a", aArr)
-                }
-            }
-            if (includeQuotes) {
-                item.quote?.let { q ->
-                    val qArr = JsonArray()
-                    qArr.add(q.displayName.take(24))
-                    if (q.text != null) qArr.add(q.text.take(MAX_QUOTE_TEXT_CHARS))
-                    mObj.add("q", qArr)
-                }
-            }
-            item.nestedRecord?.let { nested ->
-                if (nestedDepthRemaining > 0) {
-                    mObj.add(
-                        "f",
-                        serializeRecordObject(
-                            record = nested,
-                            maxTextLen = minOf(maxTextLen, 80),
-                            nestedDepthRemaining = nestedDepthRemaining - 1,
-                            includeQuotes = false,
-                            includeRedundantAttachmentRef = includeRedundantAttachmentRef,
-                        ),
-                    )
-                } else {
-                    // Compact summary-only nested shell so nested card still renders cleanly
-                    val summary = JsonObject()
-                    summary.addProperty("v", PROTOCOL_VERSION)
-                    summary.addProperty("t", nested.title.take(MAX_TITLE_CHARS))
-                    summary.addProperty("n", nested.totalCount)
-                    val previewItems = nested.items.take(3).map { sub ->
-                        sub.copy(text = sub.text.take(36), quote = null, nestedRecord = null)
+            item.attachmentRef?.let { ref ->
+                mObj.add(
+                    "a",
+                    JsonArray().apply {
+                        add(ref.authorUid)
+                        add(ref.messageRef)
                     }
-                    summary.add(
-                        "s",
-                        JsonArray().apply {
-                            previewItems.forEach { sub ->
-                                add(
-                                    JsonArray().apply {
-                                        add(sub.uid)
-                                        add(sub.displayName.take(24))
-                                    },
-                                )
-                            }
-                        },
-                    )
-                    summary.addProperty("t0", previewItems.firstOrNull()?.ts ?: 0L)
-                    summary.add(
-                        "m",
-                        JsonArray().apply {
-                            previewItems.forEachIndexed { idx, sub ->
-                                add(
-                                    JsonObject().apply {
-                                        addProperty("u", idx)
-                                        val subDelta = sub.ts - (previewItems.firstOrNull()?.ts ?: 0L)
-                                        if (subDelta != 0L) addProperty("d", subDelta)
-                                        addProperty("x", sub.text)
-                                    },
-                                )
-                            }
-                        },
-                    )
-                    val subOmitted = (nested.totalCount - previewItems.size).coerceAtLeast(0)
-                    if (subOmitted > 0) summary.addProperty("om", subOmitted)
-                    mObj.add("f", summary)
-                }
+                )
             }
+            item.quote?.let { quote ->
+                mObj.add(
+                    "q",
+                    JsonArray().apply {
+                        add(quote.displayName)
+                        add(quote.text)
+                    }
+                )
+            }
+            item.nestedRecord?.let { mObj.add("f", serializeRecordObject(it)) }
             msgArray.add(mObj)
         }
 
@@ -679,6 +488,7 @@ object ChatForwardRecordCodec {
 
         return JsonObject().apply {
             addProperty("v", PROTOCOL_VERSION)
+            record.recordId?.let { addProperty("rid", it) }
             addProperty("t", record.title)
             addProperty("n", record.totalCount)
             if (record.omittedCount > 0) addProperty("om", record.omittedCount)
@@ -689,7 +499,7 @@ object ChatForwardRecordCodec {
     }
 
     private fun parseRecordObject(obj: JsonObject, depth: Int): ChatForwardRecord? {
-        if (depth > MAX_NESTED_DEPTH + 2) return null
+        if (depth > MAX_NESTED_DEPTH) return null
         val version = obj.get("v")?.asIntOrNull() ?: return null
         if (version != PROTOCOL_VERSION) return null
         val title = obj.get("t")?.asStringOrNull()?.takeIf { it.isNotBlank() } ?: return null
@@ -770,6 +580,7 @@ object ChatForwardRecordCodec {
         return ChatForwardRecord(
             title = title,
             totalCount = total,
+            recordId = if (depth == 0) obj.get("rid")?.asLongOrNull()?.takeIf { it > 0 } else null,
             omittedCount = omitted,
             items = items,
         )

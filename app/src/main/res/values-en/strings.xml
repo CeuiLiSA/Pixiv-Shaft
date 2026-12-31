@@ -3941,4 +3941,17 @@
     <string name="chat_forward_success_multi_targets_toast">Forwarded to %1$s (%2$d chats)</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">Illust #%1$d</string>
+    <string name="chat_forward_sent">Sent</string>
+    <string name="chat_forward_source_gone">Message or photo unavailable</string>
+    <string name="chat_forward_too_large">Record too large. Select fewer messages.</string>
+    <string name="chat_forward_unsupported">Forwarding is unavailable on this server</string>
+    <string name="chat_forward_unconfirmed">Unconfirmed</string>
+    <string name="chat_forward_pending">%1$d sent, %2$d pending</string>
+    <string name="chat_forward_retry_pending">Retry pending only</string>
+    <string name="chat_forward_public_warning">Everyone in the public chat can see these messages and your note.</string>
+    <string name="chat_forward_send_public">Send publicly</string>
+    <string name="chat_forward_preview_full">View full content</string>
+    <string name="chat_forward_preview_hide">Collapse preview</string>
+    <string name="chat_forward_load_retry">Unable to load chat history. Tap to retry.</string>
+    <string name="chat_forward_interrupted">Forwarding was interrupted. Select the messages again.</string>
 </resources>

@@ -52,10 +52,11 @@ internal object ChatImageViewer {
         if (author <= 0 || viewer <= 0 || messageRef == null) return null
         val initial = Gson().fromJson(intent.getStringExtra(IMAGES), Array<PlazaImage>::class.java)
             ?.toList().orEmpty()
-        val allowedIds = initial.map { it.mediaId }.toSet()
+        if (initial.isEmpty()) return null
         return PlazaImageSource(0, initial, viewer, refresh = {
-            val fresh = images(author, messageRef)
-            if (allowedIds.isEmpty()) fresh else fresh.filter { it.mediaId in allowedIds }.ifEmpty { fresh }
+            // Older cards can bind several unrelated albums to one message.
+            val fresh = images(author, messageRef).associateBy { it.mediaId }
+            initial.mapNotNull { fresh[it.mediaId] }
         })
     }
 }

@@ -10,8 +10,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.provider.Settings
-import android.text.method.LinkMovementMethod
-import android.text.util.Linkify
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
@@ -21,11 +19,9 @@ import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.text.util.LinkifyCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.GlideUrlChild
@@ -37,6 +33,7 @@ import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.ui.common.keyedDiffCallback
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
+import com.bumptech.glide.Glide
 import java.text.BreakIterator
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -387,13 +384,7 @@ class ChatMessageAdapter(
             // A recycled holder may still be mid-flash from a jump-to-quote.
             cancelFlash()
 
-            val forwardRecord = if (msg.stickerId == null &&
-                ChatForwardRecordCodec.isForwardRecord(text)
-            ) {
-                ChatForwardRecordCodec.decode(text)
-            } else {
-                null
-            }
+            val forwardRecord = if (msg.stickerId == null) ChatForwardRecordCodec.card(msg) else null
 
             // Content: cap bubble width at ~70% of the screen (narrow phones →
             // tablets stay balanced), render pure-emoji messages jumbo & bubble-
@@ -447,13 +438,7 @@ class ChatMessageAdapter(
                 metadata.setPadding(0, 0, 0, 0)
             }
             bindQuote(msg, selfUid, palette, quoteAccent, contentMax, d, onQuoteClick, cardSurface)
-            val hasLinks = showPlainText && !jumbo && LinkifyCompat.addLinks(tvContent, Linkify.WEB_URLS)
-            if (hasLinks) {
-                tvContent.movementMethod = LinkMovementMethod.getInstance()
-                tvContent.setLinkTextColor(if (isSent) Color.WHITE else palette.primary)
-            } else {
-                tvContent.movementMethod = null
-            }
+            tvContent.bindChatLinks(itemView, showPlainText && !jumbo, if (isSent) Color.WHITE else palette.primary)
             tvContent.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP, if (jumbo) JUMBO_TEXT_SP else NORMAL_TEXT_SP,
             )

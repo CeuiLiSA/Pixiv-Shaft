@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.app.AppCompatDialogFragment
 import androidx.core.content.ContextCompat
@@ -28,6 +29,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.os.bundleOf
 import androidx.fragment.app.setFragmentResult
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.chat.forward.ForwardTarget
@@ -99,9 +102,10 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
             },
         )
 
-        // Recipient header (single avatar + title, or overlapping avatar stack + summary)
+        // Give the full recipient list its own line so the avatar stack cannot squeeze it out.
+        val stackRecipients = targetCount > 1
         val recipientRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (stackRecipients) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val avatarSize = dp(if (targetCount > 1) 36f else 42f)
@@ -173,26 +177,23 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
         }
         recipientRow.addView(avatarStack)
 
-        val recipientTitle = when {
-            targetCount <= 2 -> targetTitles.joinToString("、")
-            else -> getString(
-                R.string.chat_forward_confirm_multi_recipients,
-                targetTitles.take(2).joinToString("、"),
-                targetCount,
-            )
-        }
+        val recipientTitle = targetTitles.joinToString("、")
         recipientRow.addView(
             TextView(ctx).apply {
                 text = recipientTitle
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (targetCount > 1) 14.5f else 16.5f)
                 typeface = ctx.v3Font(700)
                 setTextColor(text1)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(12f)
+            if (stackRecipients) {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(8f)
+                }
+            } else {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(12f)
+                }
             },
         )
         card.addView(
@@ -201,6 +202,18 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
                 topMargin = dp(12f)
             },
         )
+
+        if (isGlobals.any { it }) {
+            card.addView(
+                TextView(ctx).apply {
+                    setText(R.string.chat_forward_public_warning)
+                    setTextColor(ContextCompat.getColor(ctx, R.color.v3_danger))
+                    typeface = ctx.v3Font(600)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(12f), 0, 0)
+                },
+            )
+        }
 
         // Hairline
         card.addView(
@@ -283,8 +296,18 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
         )
         card.addView(previewBox)
 
+        val toggle = TextView(ctx).apply {
+            setText(R.string.chat_forward_preview_full)
+            setTextColor(palette.textAccent)
+            typeface = ctx.v3Font(600)
+            minHeight = dp(48f)
+            gravity = Gravity.CENTER
+        }
+        card.addView(toggle)
+
         // Optional leave-a-message EditText (WeChat signature feature)
         val input = EditText(ctx).apply {
+            setText(savedInstanceState?.getString(RESULT_COMMENT).orEmpty())
             hint = getString(R.string.chat_forward_leave_message_hint)
             setTextColor(text1)
             setHintTextColor(text2)
@@ -341,7 +364,9 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
         }
 
         val sendBtn = TextView(ctx).apply {
-            text = if (targetCount > 1) {
+            text = if (isGlobals.any { it }) {
+                getString(R.string.chat_forward_send_public)
+            } else if (targetCount > 1) {
                 getString(R.string.chat_forward_send_multi_targets, targetCount)
             } else {
                 getString(R.string.chat_forward_confirm_send)
@@ -371,6 +396,7 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
                 false
             }
             setOnClickListener {
+                isEnabled = false
                 WitHaptics.confirm(it)
                 val note = commentInput?.text?.toString()?.trim().orEmpty()
                 setFragmentResult(REQUEST_KEY, bundleOf(RESULT_COMMENT to note))
@@ -378,10 +404,14 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
             }
         }
 
-        actions.addView(cancelBtn, LinearLayout.LayoutParams(0, dp(46f), 1f))
+        listOf(cancelBtn, sendBtn).forEach {
+            it.minHeight = dp(48f)
+            it.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+        }
+        actions.addView(cancelBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(
             sendBtn,
-            LinearLayout.LayoutParams(0, dp(46f), 1.35f).apply { marginStart = dp(10f) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { marginStart = dp(10f) },
         )
         card.addView(
             actions,
@@ -402,6 +432,53 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
 
         return AppCompatDialog(ctx, ceui.pixiv.witstudio.R.style.ThemeOverlay_Wit_Dialog).apply {
             setContentView(outer)
+            // Swap panels inside the same dialog. The recipient list and draft remain untouched.
+            val preview = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                background = GradientDrawable().apply {
+                    cornerRadius = 26f * d
+                    setColor(bgColor)
+                }
+                clipToOutline = true
+            }
+            val list = RecyclerView(ctx).apply {
+                layoutManager = LinearLayoutManager(ctx)
+                itemAnimator = null
+            }
+            val back = object : OnBackPressedCallback(false) {
+                override fun handleOnBackPressed() {
+                    isEnabled = false
+                    list.adapter = null
+                    preview.visibility = View.GONE
+                    scroll.visibility = View.VISIBLE
+                }
+            }
+            onBackPressedDispatcher.addCallback(back)
+            val close = TextView(ctx).apply {
+                setText(R.string.chat_forward_preview_hide)
+                setTextColor(palette.textAccent)
+                typeface = ctx.v3Font(600)
+                minHeight = dp(48f)
+                gravity = Gravity.CENTER
+                setOnClickListener { back.handleOnBackPressed() }
+            }
+            preview.addView(close)
+            preview.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            outer.addView(
+                preview,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.74f).toInt()),
+            )
+            toggle.setOnClickListener {
+                val adapter = (parentFragment as? ForwardPreviewHost)?.forwardPreviewAdapter() ?: return@setOnClickListener
+                input.clearFocus()
+                androidx.core.view.WindowInsetsControllerCompat(checkNotNull(window), input)
+                    .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                list.adapter = adapter
+                scroll.visibility = View.GONE
+                preview.visibility = View.VISIBLE
+                back.isEnabled = true
+            }
             window?.apply {
                 setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
                 val maxWidth = minOf(resources.displayMetrics.widthPixels, dp(440f))
@@ -409,6 +486,11 @@ class ChatForwardConfirmDialog : AppCompatDialogFragment() {
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(RESULT_COMMENT, commentInput?.text?.toString())
     }
 
     override fun onDestroyView() {

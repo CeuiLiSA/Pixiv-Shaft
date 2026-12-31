@@ -1,6 +1,8 @@
 package ceui.pixiv.chat.forward
 
-import ceui.pixiv.chat.api.ChatFrameEncoder
+import ceui.pixiv.chat.api.ChatFrame
+import ceui.pixiv.chat.api.ChatFrameDecoder
+import ceui.pixiv.chat.api.toChatMessageEntity
 import ceui.pixiv.chat.data.ChatMessageEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatForwardOrderingAndCodecTest {
+
+    private fun legacyWire(record: ChatForwardRecord): String =
+        "[聊天记录] ${record.title}\n\u2063SHAFT_FWD1:${ChatForwardRecordCodec.toJson(record)}"
 
     private fun msg(
         key: String,
@@ -114,7 +119,7 @@ class ChatForwardOrderingAndCodecTest {
             imagePlaceholder = "[图片]",
             stickerPlaceholder = "[贴纸]",
         )
-        val innerEncoded = ChatForwardRecordCodec.encode(innerRecord)
+        val innerEncoded = legacyWire(innerRecord)
 
         val outerMessages = listOf(
             msg("m4", uid = 2L, name = "Bob", text = innerEncoded, ts = 1_700_000_040_000L),
@@ -158,9 +163,9 @@ class ChatForwardOrderingAndCodecTest {
             imagePlaceholder = "[图片]",
             stickerPlaceholder = "[贴纸]",
         )
-        val wire = ChatForwardRecordCodec.encode(record)
+        val wire = legacyWire(record)
         assertTrue(ChatForwardRecordCodec.isForwardRecord(wire))
-        assertTrue(wire.length <= ChatForwardRecordCodec.MAX_WIRE_LENGTH)
+        assertTrue(wire.length <= 2048)
 
         val decoded = ChatForwardRecordCodec.decode(wire)
         assertNotNull(decoded)
@@ -184,7 +189,7 @@ class ChatForwardOrderingAndCodecTest {
     }
 
     @Test
-    fun `codec strictly enforces 2048 UTF-16 wire cap and 12KB WS frame cap for huge selections`() {
+    fun `large snapshots round trip without shortening any message`() {
         val hugeMessages = (1..60).map { i ->
             msg(
                 key = "huge-$i",
@@ -204,27 +209,41 @@ class ChatForwardOrderingAndCodecTest {
             imagePlaceholder = "[图片]",
             stickerPlaceholder = "[贴纸]",
         )
-        val wire = ChatForwardRecordCodec.encode(record)
-        assertTrue(
-            "Wire length ${wire.length} must be <= ${ChatForwardRecordCodec.MAX_WIRE_LENGTH}",
-            wire.length <= ChatForwardRecordCodec.MAX_WIRE_LENGTH,
-        )
-        val wsFrame = ChatFrameEncoder.msgGlobal("cmid-huge-0001", wire)
-        assertTrue(
-            "WS frame length ${wsFrame.length} must be <= 12288",
-            wsFrame.length <= 12 * 1024,
-        )
+        val snapshot = ChatForwardRecordCodec.toJson(record)
+        assertEquals(record, ChatForwardRecordCodec.fromJson(snapshot))
+        assertTrue(legacyWire(record).length > 2048)
+    }
 
-        val decoded = ChatForwardRecordCodec.decode(wire)
-        assertNotNull(decoded)
-        decoded!!
-        assertEquals(60, decoded.totalCount)
-        assertEquals(60, decoded.items.size + decoded.omittedCount)
-        // Included items must remain strictly chronologically ordered starting from message #1
-        assertTrue(decoded.items.first().text.contains("第 1 条"))
-        for (idx in 1 until decoded.items.size) {
-            assertTrue(decoded.items[idx].ts >= decoded.items[idx - 1].ts)
-        }
+    @Test
+    fun `WS preview is separate from the old client summary and survives navigation`() {
+        val raw = """{"kind":"msg","uid":2,"room":"global","ts":5,"text":"[聊天记录] Test","client_msg_id":"test-msg",
+            "id":12,"forward_record":{"rid":12,"v":1,"t":"Test","n":100,"s":[[3,"A"]],"m":[{"u":0,"x":"Hi"}]}}"""
+        val row = (ChatFrameDecoder.decode(raw) as ChatFrame.Msg).toChatMessageEntity()!!
+        assertEquals("[聊天记录] Test", row.text)
+        val card = ChatForwardRecordCodec.card(row)!!
+        assertEquals(12L, card.recordId)
+        assertEquals(100, card.totalCount)
+        assertEquals(card, ChatForwardRecordCodec.fromJson(ChatForwardRecordCodec.toJson(card)))
+    }
+
+    @Test
+    fun `nested snapshot preserves text quotes and albums`() {
+        val inner = ChatForwardRecord(
+            "inner",
+            1,
+            items = listOf(
+                ChatForwardItem(
+                    1,
+                    "author",
+                    2,
+                    "好".repeat(2048),
+                    quote = ChatForwardQuote("peer", "a".repeat(200)),
+                    attachmentRef = ChatForwardAttachmentRef(1, "album-test")
+                ),
+            )
+        )
+        val outer = ChatForwardRecord("outer", 1, items = listOf(ChatForwardItem(2, "peer", 3, "inner", nestedRecord = inner)))
+        assertEquals(outer, ChatForwardRecordCodec.fromJson(ChatForwardRecordCodec.toJson(outer)))
     }
 
     @Test
@@ -239,7 +258,7 @@ class ChatForwardOrderingAndCodecTest {
             imagePlaceholder = "[图片]",
             stickerPlaceholder = "[贴纸]",
         )
-        val wire = ChatForwardRecordCodec.encode(record)
+        val wire = legacyWire(record)
         val serverTruncated = wire.take(100)
         assertEquals("[聊天记录] 公屏闲聊的聊天记录", ChatForwardRecordCodec.displaySummary(wire))
         assertEquals("[聊天记录] 公屏闲聊的聊天记录", ChatForwardRecordCodec.displaySummary(serverTruncated))
@@ -290,7 +309,7 @@ class ChatForwardOrderingAndCodecTest {
     }
 
     @Test
-    fun `toForwardableEntity preserves media ref sticker illust and nested record`() {
+    fun `snapshots preserve original authors media refs sticker illust and nested record`() {
         val nested = ChatForwardRecord(
             title = "子记录",
             totalCount = 1,
@@ -303,11 +322,6 @@ class ChatForwardOrderingAndCodecTest {
             text = "[图片]",
             attachmentRef = ChatForwardAttachmentRef(authorUid = 2L, messageRef = "cmid-photo-1"),
         )
-        val photoEntity = photoItem.toForwardableEntity()
-        assertTrue(photoEntity.hasAttachment)
-        assertEquals(2L, photoEntity.uid)
-        assertEquals("cmid-photo-1", photoEntity.clientMsgId)
-
         val richItem = ChatForwardItem(
             uid = 3L,
             displayName = "Carol",
@@ -316,11 +330,6 @@ class ChatForwardOrderingAndCodecTest {
             illustId = 8888L,
             stickerId = 77L,
         )
-        val richEntity = richItem.toForwardableEntity()
-        assertEquals(8888L, richEntity.illustId)
-        assertEquals(77L, richEntity.stickerId)
-        assertEquals("看这张", richEntity.text)
-
         val nestedItem = ChatForwardItem(
             uid = 4L,
             displayName = "Dave",
@@ -328,9 +337,8 @@ class ChatForwardOrderingAndCodecTest {
             text = "子记录",
             nestedRecord = nested,
         )
-        val nestedEntity = nestedItem.toForwardableEntity(recordPrefix = "[聊天记录]")
-        assertTrue(ChatForwardRecordCodec.isForwardRecord(nestedEntity.text))
-        assertEquals("子记录", ChatForwardRecordCodec.decode(nestedEntity.text)!!.title)
+        val record = ChatForwardRecord("原记录", 3, items = listOf(photoItem, richItem, nestedItem))
+        assertEquals(record, ChatForwardRecordCodec.fromJson(ChatForwardRecordCodec.toJson(record)))
     }
 
     @Test
@@ -398,7 +406,7 @@ class ChatForwardOrderingAndCodecTest {
                 ),
             ),
         )
-        val wire = ChatForwardRecordCodec.encode(record)
+        val wire = legacyWire(record)
         val decoded = ChatForwardRecordCodec.decode(wire)
         assertNotNull(decoded)
         assertEquals(listOf(0, 1), decoded!!.items[1].bundledMediaIndices)

@@ -178,6 +178,7 @@ internal fun ChatFrame.Msg.toChatMessageEntity(): ChatMessageEntity? {
         illustId = illustId,
         stickerId = stickerId,
         hasAttachment = hasAttachment,
+        forwardPreview = forwardPreview,
         ts = ts,
         state = SendState.Delivered,
         replyToUid = replyTo?.uid,

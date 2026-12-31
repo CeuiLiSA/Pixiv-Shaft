@@ -3914,4 +3914,17 @@
     <string name="chat_forward_success_multi_targets_toast">%1$s 포함 %2$d개 채팅으로 전달했습니다</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">일러스트 #%1$d</string>
+    <string name="chat_forward_sent">전송 완료</string>
+    <string name="chat_forward_source_gone">메시지나 사진을 볼 수 없습니다</string>
+    <string name="chat_forward_too_large">선택한 메시지 수를 줄여 주세요</string>
+    <string name="chat_forward_unsupported">이 서버는 전달을 지원하지 않습니다</string>
+    <string name="chat_forward_unconfirmed">전송 미확인</string>
+    <string name="chat_forward_pending">전송 %1$d개, 대기 %2$d개</string>
+    <string name="chat_forward_retry_pending">대기 항목만 재시도</string>
+    <string name="chat_forward_public_warning">공개 채팅의 모든 사용자가 전달 내용과 메모를 볼 수 있습니다.</string>
+    <string name="chat_forward_send_public">공개 전송</string>
+    <string name="chat_forward_preview_full">전체 내용 보기</string>
+    <string name="chat_forward_preview_hide">미리보기 접기</string>
+    <string name="chat_forward_load_retry">대화 기록을 불러올 수 없습니다. 눌러서 다시 시도하세요.</string>
+    <string name="chat_forward_interrupted">전달이 중단되었습니다. 메시지를 다시 선택해 주세요.</string>
 </resources>

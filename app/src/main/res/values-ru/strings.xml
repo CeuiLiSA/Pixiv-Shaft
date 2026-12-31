@@ -3952,4 +3952,17 @@
     <string name="chat_forward_success_multi_targets_toast">Переслано: %1$s и др. (%2$d)</string>
     <string name="chat_forward_quote_format">%1$s: %2$s</string>
     <string name="chat_forward_illust_chip">Иллюстрация #%1$d</string>
+    <string name="chat_forward_sent">Отправлено</string>
+    <string name="chat_forward_source_gone">Сообщение или фото недоступно</string>
+    <string name="chat_forward_too_large">Выберите меньше сообщений</string>
+    <string name="chat_forward_unsupported">Сервер не поддерживает пересылку</string>
+    <string name="chat_forward_unconfirmed">Нет подтверждения</string>
+    <string name="chat_forward_pending">Отправлено %1$d, ожидают %2$d</string>
+    <string name="chat_forward_retry_pending">Повторить только ожидающие</string>
+    <string name="chat_forward_public_warning">Сообщения и комментарий увидят все участники общего чата.</string>
+    <string name="chat_forward_send_public">В общий чат</string>
+    <string name="chat_forward_preview_full">Показать полностью</string>
+    <string name="chat_forward_preview_hide">Свернуть</string>
+    <string name="chat_forward_load_retry">Не удалось загрузить историю. Нажмите для повтора.</string>
+    <string name="chat_forward_interrupted">Пересылка прервана. Выберите сообщения ещё раз.</string>
 </resources>
