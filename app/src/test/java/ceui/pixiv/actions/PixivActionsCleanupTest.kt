@@ -3,8 +3,12 @@ package ceui.pixiv.actions
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.lifecycle.MutableLiveData
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.Settings
+import ceui.loxia.Tag
+import ceui.loxia.User
+import ceui.pixiv.actionqueue.ActionEvent
 import ceui.pixiv.actionqueue.ActionHandler
 import ceui.pixiv.actionqueue.ActionOutcome
 import ceui.pixiv.actionqueue.ActionQueue
@@ -15,13 +19,18 @@ import ceui.pixiv.actionqueue.PendingAction
 import ceui.pixiv.actionqueue.QueuePolicy
 import ceui.pixiv.actionqueue.StoredAction
 import ceui.pixiv.analytics.Analytics
+import ceui.pixiv.api.model.AccountResponse
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.communication.CommunicationScope
 import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.UserProfile
 import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.events.AppEventBus
 import ceui.pixiv.events.EventReporter
 import ceui.pixiv.services.ServicesProvider
+import ceui.pixiv.session.SessionManager
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -449,22 +458,63 @@ class PixivActionsCleanupTest {
                 )
             )
 
-            val reportMethod = PixivActionQueue::class.java.getDeclaredMethod(
-                "report",
-                ceui.pixiv.actionqueue.ActionEvent.Succeeded::class.java,
-                kotlin.coroutines.Continuation::class.java,
-            ).apply { isAccessible = true }
-            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                val result = reportMethod.invoke(pixivActionQueue, staleSucceeded, cont)
-                if (result !== kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED) {
-                    cont.resumeWith(Result.success(Unit))
-                }
-            }
+            reportSuccess(staleSucceeded)
 
             assertEquals(false, ceui.pixiv.cache.ObjectPool.current<ceui.loxia.User>(userId)?.is_followed)
             assertFalse(FollowVisibility.isPrivate(userId))
             actionQueue.stop()
         }
+
+    private suspend fun reportSuccess(event: ActionEvent.Succeeded) {
+        val reportMethod = PixivActionQueue::class.java.getDeclaredMethod(
+            "report",
+            ActionEvent.Succeeded::class.java,
+            kotlin.coroutines.Continuation::class.java,
+        ).apply { isAccessible = true }
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            val result = reportMethod.invoke(pixivActionQueue, event, cont)
+            if (result !== kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED) {
+                cont.resumeWith(Result.success(Unit))
+            }
+        }
+    }
+
+    @Test
+    fun `late bookmark and follow confirmations only update the owning profile`() = runTest(dispatcher) {
+        installTestHost(this)
+        val accounts = SessionManager.loggedInAccount as MutableLiveData<AccountResponse>
+        val previous = accounts.value
+        try {
+            accounts.value = AccountResponse(access_token = "test", user = User(id = 2002L))
+            val manager = ReflectionHelpers.getField<ProfileManager>(pixivActionQueue, "profileManager")
+            val baseline = UserProfile(emptyMap(), emptyMap(), emptySet(), emptySet(), emptySet(),
+                emptyList(), emptyList(), 0.05f)
+            manager.observeAccounts { baseline }
+            val workId = 990_011L
+            val authorId = 990_012L
+            ObjectPool.updateIllust(Illust(id = workId, title = "sample", tags = listOf(Tag(name = "ocean"))))
+            val bookmark = BookmarkPayload(workId, true, "public", skipMetaFetch = true)
+            val follow = FollowPayload(authorId, true, "public", skipMetaFetch = true)
+            suspend fun deliver(owner: String, type: String, payload: Any) {
+                val action = PendingAction(1L, type, "$type:old", Shaft.sGson.toJson(payload), 0, owner)
+                reportSuccess(ActionEvent.Succeeded(action, supersededByPending = false))
+            }
+
+            deliver("1001", PixivActionTypes.ILLUST_BOOKMARK, bookmark)
+            deliver("1001", PixivActionTypes.USER_FOLLOW, follow)
+            assertEquals(baseline, manager.cached())
+
+            deliver("2002", PixivActionTypes.ILLUST_BOOKMARK, bookmark)
+            deliver("2002", PixivActionTypes.USER_FOLLOW, follow)
+            val updated = requireNotNull(manager.cached())
+            assertTrue("ocean" in updated.tagScores)
+            assertTrue(authorId in updated.authorScores)
+            deliver("1001", PixivActionTypes.USER_FOLLOW, follow.copy(follow = false))
+            assertEquals(updated, manager.cached())
+        } finally {
+            accounts.value = previous
+        }
+    }
 
     @Test
     fun `user follow Succeeded from another account owner does not pollute current session`() =

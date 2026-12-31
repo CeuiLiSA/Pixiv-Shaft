@@ -3,25 +3,36 @@ package ceui.pixiv.db.discovery
 import android.content.Context
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
-import ceui.lisa.database.DownloadEntity
-import ceui.pixiv.download.DownloadMetadata
-import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.api.Client
-import kotlinx.coroutines.runBlocking
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.communication.EventPublisher
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.events.DiscoveryProfileReady
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.session.SessionManager
-import timber.log.Timber
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.exp
+import ceui.pixiv.session.historyAccountUids
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.exp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * 发现页用户画像。进程级一份，由 Hilt 以 @Singleton 构造、经
@@ -33,23 +44,31 @@ import javax.inject.Singleton
 @Singleton
 class ProfileManager internal constructor(
     app: Context,
-
     private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
-    private val readDownloadMetadata: (DownloadEntity) -> String?,
-    private val readDownloadEngagement: (Set<Long>) -> Map<Long, WorkEngagement> = { emptyMap() },
+    private val downloadMetadata: DownloadMetadata?,
     private val restoreHistory: (List<HistoryRecord>) -> List<HistoryRecord> = { it },
+    private val currentUid: () -> Long = { SessionManager.loggedInUid },
+    private val accountUids: Flow<Long> = emptyFlow(),
 ) {
     @Inject
     constructor(
         @ApplicationContext app: Context,
-
         readyPublisher: EventPublisher<DiscoveryProfileReady>,
         downloadMetadata: DownloadMetadata,
         historyMetadata: LocalHistoryMetadata,
-    ) : this(app, { readyPublisher }, downloadMetadata::read, downloadMetadata::engagementFor, historyMetadata::restore)
+        sessionManager: SessionManager,
+    ) : this(
+        app, { readyPublisher }, downloadMetadata, historyMetadata::restore,
+        { sessionManager.loggedInUid }, sessionManager.loggedInAccount.historyAccountUids(),
+    )
 
-    internal constructor(app: Context) : this(
-        app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, { it.illustGson },
+    internal constructor(
+        app: Context,
+        currentUid: () -> Long = { SessionManager.loggedInUid },
+        accountUids: Flow<Long> = emptyFlow(),
+    ) : this(
+        app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, null,
+        currentUid = currentUid, accountUids = accountUids,
     )
 
     private val app: Context = app.applicationContext
@@ -75,25 +94,56 @@ class ProfileManager internal constructor(
         listeners.forEach { it.onProfileChanged(debounceMs) }
     }
 
+    private data class AccountProfile(val uid: Long, val profile: UserProfile)
+
     @Volatile
-    private var cachedProfile: UserProfile? = null
+    private var cachedProfile: AccountProfile? = null
 
-    fun cached(): UserProfile? = cachedProfile
+    // 切号只会重启 Activity。即使账号流的通知还没被处理，读者也不能借到旧账号的画像。
+    fun cached(uid: Long = currentUid()): UserProfile? =
+        cachedProfile?.takeIf { it.uid == uid && uid == currentUid() }?.profile
 
+    fun start() {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { observeAccounts() }
+    }
+
+    internal suspend fun observeAccounts(build: suspend (Long) -> UserProfile? = ::buildProfile) {
+        accountUids.onStart { emit(currentUid()) }.distinctUntilChanged().collectLatest { uid ->
+            synchronized(this) { cachedProfile = null }
+            val profile = try {
+                withContext(Dispatchers.IO) { build(uid) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.e(error, "$TAG buildProfile failed")
+                return@collectLatest
+            }
+            currentCoroutineContext().ensureActive()
+            if (uid != currentUid()) return@collectLatest
+            synchronized(this) { cachedProfile = profile?.let { AccountProfile(uid, it) } }
+            broadcastReady()
+            if (profile != null) notifyChanged(debounceMs = 0L)
+        }
+    }
+
+    @Synchronized
     fun onFollowUser(userId: Long) {
-        val profile = cachedProfile ?: return
+        val uid = currentUid()
+        val profile = cached(uid) ?: return
         val newAuthorScores = profile.authorScores.toMutableMap()
         newAuthorScores[userId] = (newAuthorScores[userId] ?: 0f) + FOLLOW_WEIGHT
-        cachedProfile = profile.copy(authorScores = newAuthorScores)
+        cachedProfile = AccountProfile(uid, profile.copy(authorScores = newAuthorScores))
         Timber.d("$TAG onFollowUser userId=$userId, newScore=%.2f", newAuthorScores[userId])
     }
 
+    @Synchronized
     fun onUnfollowUser(userId: Long) {
-        val profile = cachedProfile ?: return
+        val uid = currentUid()
+        val profile = cached(uid) ?: return
         val newAuthorScores = profile.authorScores.toMutableMap()
         newAuthorScores[userId] = ((newAuthorScores[userId] ?: 0f) - FOLLOW_WEIGHT).coerceAtLeast(0f)
         if (newAuthorScores[userId] == 0f) newAuthorScores.remove(userId)
-        cachedProfile = profile.copy(authorScores = newAuthorScores)
+        cachedProfile = AccountProfile(uid, profile.copy(authorScores = newAuthorScores))
         Timber.d("$TAG onUnfollowUser userId=$userId")
     }
 
@@ -101,8 +151,10 @@ class ProfileManager internal constructor(
      * 收藏作品时实时更新画像：提升该画师亲和度 + 强化匹配标签的偏好分。
      * 让收藏行为立刻影响后续推荐，形成正反馈循环。
      */
+    @Synchronized
     fun onBookmarkIllust(illust: Illust) {
-        val profile = cachedProfile ?: return
+        val uid = currentUid()
+        val profile = cached(uid) ?: return
         val userId = illust.user?.id ?: 0L
 
         val newAuthorScores = profile.authorScores.toMutableMap()
@@ -124,21 +176,17 @@ class ProfileManager internal constructor(
             }
         }
 
-        cachedProfile = profile.copy(
-            authorScores = newAuthorScores,
-            tagScores = newTagScores
-        )
+        cachedProfile = AccountProfile(uid, profile.copy(authorScores = newAuthorScores, tagScores = newTagScores))
         Timber.d("$TAG onBookmarkIllust illustId=${illust.id}, author=$userId")
         notifyChanged(debounceMs = 2000L)
     }
 
-    fun buildProfile(): UserProfile {
+    private suspend fun buildProfile(myUserId: Long): UserProfile? {
         val startTime = System.currentTimeMillis()
         Timber.d("$TAG buildProfile >>> started")
 
         val db = AppDatabase.getAppDatabase(app)
         val gson = Shaft.sGson
-        val myUserId = SessionManager.loggedInUid
 
         // ====== 1. 读取本地数据源（只取最近的，够算画像就行）======
         // 每批 100 条，避免大 JSON 字段撑爆 CursorWindow (2MB)
@@ -176,29 +224,29 @@ class ProfileManager internal constructor(
         val remoteFollowedAuthorIds = mutableListOf<Long>()
 
         if (myUserId > 0) {
-            // buildProfile 是 Shaft.java 在专用后台线程上的同步调用（Java 调不了 suspend），
-            // runBlocking 只是把 suspend 接口拉回同步语义，不占主线程。
-            runBlocking {
-                try {
-                    Timber.d("$TAG buildProfile fetching remote bookmarks userId=$myUserId")
-                    val resp = Client.appApi.getUserLikeIllust(myUserId, "public")
-                    resp.illusts?.let { remoteBookmarks.addAll(it) }
-                    Timber.d("$TAG buildProfile remote bookmarks=${remoteBookmarks.size}")
-                } catch (e: Exception) {
-                    Timber.w(e, "$TAG buildProfile remote bookmarks failed")
-                }
+            try {
+                Timber.d("$TAG buildProfile fetching remote bookmarks userId=$myUserId")
+                val resp = Client.appApi.getUserLikeIllust(myUserId, "public")
+                resp.illusts?.let { remoteBookmarks.addAll(it) }
+                Timber.d("$TAG buildProfile remote bookmarks=${remoteBookmarks.size}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Timber.w(e, "$TAG buildProfile remote bookmarks failed")
+            }
 
-                try {
-                    Timber.d("$TAG buildProfile fetching remote following userId=$myUserId")
-                    val resp = Client.appApi.getFollowUser(myUserId, "public")
-                    resp.list?.forEach { preview ->
-                        val uid = preview.user?.id ?: return@forEach
-                        if (uid > 0) remoteFollowedAuthorIds.add(uid)
-                    }
-                    Timber.d("$TAG buildProfile remote following=${remoteFollowedAuthorIds.size}")
-                } catch (e: Exception) {
-                    Timber.w(e, "$TAG buildProfile remote following failed")
+            try {
+                Timber.d("$TAG buildProfile fetching remote following userId=$myUserId")
+                val resp = Client.appApi.getFollowUser(myUserId, "public")
+                resp.list?.forEach { preview ->
+                    val uid = preview.user?.id ?: return@forEach
+                    if (uid > 0) remoteFollowedAuthorIds.add(uid)
                 }
+                Timber.d("$TAG buildProfile remote following=${remoteFollowedAuthorIds.size}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Timber.w(e, "$TAG buildProfile remote following failed")
             }
         } else {
             Timber.d("$TAG buildProfile skip remote fetch: not logged in")
@@ -208,49 +256,11 @@ class ProfileManager internal constructor(
         val totalBehavior = downloads.size + bookmarks.size + viewHistoryLegacy.size + viewHistoryNew.size + remoteBookmarks.size
         if (totalBehavior == 0) {
             Timber.d("$TAG buildProfile <<< COLD START: no data at all")
-            cachedProfile = null
-            broadcastReady()
-            return UserProfile(
-                tagScores = emptyMap(), authorScores = emptyMap(),
-                mutedTags = emptySet(), mutedAuthors = emptySet(),
-                avoidedTags = emptySet(), seedIllusts = emptyList(),
-                seedAuthors = emptyList(), avgBookmarkRate = 0.05f
-            )
+            return null
         }
 
         // ====== 2. 反序列化，分正面池和全量池 ======
-        val likedIllusts = mutableMapOf<Long, LikedRecord>()
-        val engagement = runCatching { readDownloadEngagement(downloads.mapTo(linkedSetOf()) { it.illustId }) }
-            .onFailure { Timber.w(it, "Could not load download engagement for recommendations") }
-            .getOrDefault(emptyMap())
-
-        for (entity in downloads) {
-            try {
-                // 同一作品的多页下载复用首次解析结果；旧记录若没有 illustId 仍走 JSON。
-
-                if (entity.fileName.contains(ceui.lisa.utils.Params.NOVEL_KEY)) continue
-                val indexedId = entity.illustId
-                if (indexedId > 0L) {
-                    val existing = likedIllusts[indexedId]
-                    if (existing != null) {
-                        likedIllusts[indexedId] = existing.copy(weight = existing.weight + 5f)
-                        continue
-                    }
-                }
-                val saved = gson.fromJson(readDownloadMetadata(entity), Illust::class.java) ?: continue
-                if (saved.id <= 0) continue
-                val counts = engagement[saved.id]
-                val illust = if (counts == null) saved else saved.copy(
-                    total_view = counts.views ?: saved.total_view,
-                    total_bookmarks = counts.bookmarks ?: saved.total_bookmarks,
-                )
-                val existing = likedIllusts[illust.id]
-                if (existing != null) likedIllusts[illust.id] = existing.copy(weight = existing.weight + 5f)
-                else likedIllusts[illust.id] = LikedRecord(illust, 5f, entity.downloadTime)
-            } catch (e: Exception) {
-                Timber.w(e, "$TAG buildProfile parse download failed: ${entity.fileName}")
-            }
-        }
+        val likedIllusts = collectProfileDownloads(downloads, downloadMetadata)
         Timber.d("$TAG buildProfile parsed downloads -> liked=${likedIllusts.size}")
 
         var bookmarkParsed = 0
@@ -406,10 +416,6 @@ class ProfileManager internal constructor(
             avoidedTags = avoidedTags, seedIllusts = seedIllusts,
             seedAuthors = seedAuthors, avgBookmarkRate = avgBookmarkRate
         )
-        cachedProfile = profile
-        broadcastReady()
-        // 画像重建后，候选池（订阅方）用新画像重新打分
-        notifyChanged(debounceMs = 0L)
 
         val elapsed = System.currentTimeMillis() - startTime
         Timber.d("$TAG buildProfile <<< DONE in ${elapsed}ms")
@@ -447,6 +453,4 @@ class ProfileManager internal constructor(
         }
         return result
     }
-
-    private data class LikedRecord(val illust: Illust, val weight: Float, val timestamp: Long)
 }

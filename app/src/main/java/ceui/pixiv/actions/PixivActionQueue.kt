@@ -397,7 +397,7 @@ class PixivActionQueue private constructor(
                 )
                 // 画像只吃 Illust（要读 tags 和作者）。池里没有就跳过：进程重启后
                 // 补发的那条本来就没有 bean 可读，漏一次画像强化远好过为它多打一次网络。
-                if (payload.bookmark) {
+                if (payload.bookmark && isActionOwnedByCurrentSession(action)) {
                     ObjectPool.get<Illust>(payload.id).value?.let(profileManager::onBookmarkIllust)
                 }
 
@@ -486,10 +486,13 @@ class PixivActionQueue private constructor(
                     method = payload.origin?.method,
                     surface = payload.origin?.surface,
                 )
-                if (payload.follow) {
-                    profileManager.onFollowUser(payload.userId)
-                } else {
-                    profileManager.onUnfollowUser(payload.userId)
+                // 确认事件可能晚于切号到达，只增强动作所属账号的画像。
+                if (isActionOwnedByCurrentSession(action)) {
+                    if (payload.follow) {
+                        profileManager.onFollowUser(payload.userId)
+                    } else {
+                        profileManager.onUnfollowUser(payload.userId)
+                    }
                 }
                 if (canApplyToCurrentSession) {
                     // 服务端明确确认成功：赢过飞行途中的并发读回写与池缺失，纠正池、可见性与镜像。

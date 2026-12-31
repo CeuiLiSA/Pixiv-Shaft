@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadEntity
+import ceui.lisa.utils.Params
 import ceui.loxia.ImageUrls
 import ceui.loxia.Tag
 import ceui.loxia.User
@@ -12,6 +14,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.LocalHistoryMetadata
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.workmeta.WorkMetadataKey
@@ -56,6 +59,37 @@ class DiscoveryMetadataTest {
 
     @After fun close() {
         db.close()
+    }
+
+    @Test fun downloadProfilePreservesPageWeightNewestUsableVersionAndLegacyEntries() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        fun entry(name: String, id: Long, json: String, time: Long) = DownloadEntity().apply {
+            fileName = name
+            filePath = "/$name"
+            illustId = id
+            illustGson = json
+            downloadTime = time
+        }
+        assertTrue(downloads.insert(entry("cached.jpg", 42, gson.toJson(art(42)), 900)))
+        val cached = db.downloadDao().getDownloadByFileName("cached.jpg")
+        assertNotNull(cached.metadataRevision)
+        val entries = buildList {
+            add(entry("broken.jpg", 42, "{broken", 901))
+            add(cached)
+            repeat(101) { index ->
+                add(entry("page$index.jpg", 42, gson.toJson(art(42).copy(title = "older")), 800L - index))
+            }
+            add(entry("legacy.jpg", 0, gson.toJson(art(43)), 600))
+            add(entry("earlier.jpg", 43, gson.toJson(art(43)), 500))
+            add(entry("book" + Params.NOVEL_KEY, 44, gson.toJson(art(44)), 400))
+        }
+        val works = collectProfileDownloads(entries, downloads)
+        assertEquals(setOf(42L, 43L), works.keys)
+        assertEquals(510f, works.getValue(42).weight, 0f)
+        assertEquals(900L, works.getValue(42).timestamp)
+        assertEquals(art(42).title, works.getValue(42).illust.title)
+        assertEquals(10f, works.getValue(43).weight, 0f)
+        assertEquals(600L, works.getValue(43).timestamp)
     }
 
     @Test fun reusesPublicSnapshotAndHydratesLatestVerifiedCountsForScoring() {

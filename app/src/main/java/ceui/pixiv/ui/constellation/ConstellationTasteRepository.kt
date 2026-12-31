@@ -238,7 +238,7 @@ class ConstellationTasteRepository @Inject constructor(
 
         // 3. Discovery ProfileManager cached interest tags + recent search history
         val profileTags = try {
-            profileManager.cached()?.topTags(32).orEmpty()
+            profileManager.cached(uid)?.topTags(32).orEmpty()
         } catch (_: Throwable) {
             emptyList()
         }
@@ -253,7 +253,10 @@ class ConstellationTasteRepository @Inject constructor(
         }
 
         val personalSource = try {
-            CorpusTopicSupport.resolvePersonalTopicSource(appContext)
+            // 标签精选也会回退到当前登录账号的画像，不能混入上个账号仍在加载的星图。
+            if (uid == SessionManager.loggedInUid) {
+                CorpusTopicSupport.resolvePersonalTopicSource(appContext)?.takeIf { uid == SessionManager.loggedInUid }
+            } else null
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {

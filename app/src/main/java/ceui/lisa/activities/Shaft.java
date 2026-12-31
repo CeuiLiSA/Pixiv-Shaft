@@ -967,15 +967,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
         step("DiscoveryPool", () -> {
             Timber.d("Discovery/Init >>> initializing DiscoveryPool");
             discoveryPool.initialize();
-            Timber.d("Discovery/Init >>> starting ProfileManager.buildProfile on background thread");
-            new Thread(() -> {
-                try {
-                    profileManager.buildProfile();
-                    Timber.d("Discovery/Init <<< ProfileManager.buildProfile completed");
-                } catch (Exception e) {
-                    Timber.e(e, "Discovery/Init <<< ProfileManager.buildProfile FAILED");
-                }
-            }).start();
+            profileManager.start();
         });
 
         // 冷启动后拉一次 /v1/user/me/state（账号状态）。纯 fire-and-forget：只发一次、
