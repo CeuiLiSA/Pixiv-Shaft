@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "4ef88939e20e9fa91775fa9e2f25a4bb",
+    "identityHash": "2eb6d08f70e30e99e54e6ee1c0ddb9da",
     "entities": [
       {
         "tableName": "illust_table",
@@ -2421,7 +2421,7 @@
       },
       {
         "tableName": "browse_history",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `payload` TEXT NOT NULL, `thumbnail_url` TEXT, `name` TEXT, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `payload` TEXT NOT NULL, `thumbnail_url` TEXT, `name` TEXT, `metadata_revision` TEXT, `metadata_viewer_state` TEXT, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
         "fields": [
           {
             "fieldPath": "viewerUid",
@@ -2466,6 +2466,16 @@
           {
             "fieldPath": "name",
             "columnName": "name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadata_revision",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "metadataViewerState",
+            "columnName": "metadata_viewer_state",
             "affinity": "TEXT"
           }
         ],
@@ -2626,7 +2636,7 @@
       },
       {
         "tableName": "browse_history_operation",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` TEXT NOT NULL, `viewer_uid` INTEGER NOT NULL, `captured_generation` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `op` TEXT NOT NULL, `target_type` TEXT, `target_id` INTEGER, `viewed_at` INTEGER, `payload` TEXT, `enabled` INTEGER, `order_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` TEXT NOT NULL, `viewer_uid` INTEGER NOT NULL, `captured_generation` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `op` TEXT NOT NULL, `target_type` TEXT, `target_id` INTEGER, `viewed_at` INTEGER, `payload` TEXT, `enabled` INTEGER, `order_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `metadata_revision` TEXT)",
         "fields": [
           {
             "fieldPath": "operationId",
@@ -2688,6 +2698,11 @@
             "columnName": "order_id",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadata_revision",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2787,7 +2802,7 @@
       },
       {
         "tableName": "browse_history_work_meta_queue",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `operation_id` TEXT NOT NULL, `order_id` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `payload` TEXT NOT NULL, `needs_submit` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `operation_id` TEXT NOT NULL, `order_id` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `payload` TEXT NOT NULL, `needs_submit` INTEGER NOT NULL, `metadata_revision` TEXT, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
         "fields": [
           {
             "fieldPath": "viewerUid",
@@ -2842,6 +2857,11 @@
             "columnName": "needs_submit",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadata_revision",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3034,7 +3054,7 @@
       },
       {
         "tableName": "browse_history_cloud_member",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `name` TEXT, `thumb_url` TEXT, `payload` TEXT, `row_version` INTEGER NOT NULL, `observed_through` INTEGER NOT NULL, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`viewer_uid` INTEGER NOT NULL, `target_type` TEXT NOT NULL, `target_id` INTEGER NOT NULL, `viewed_at` INTEGER NOT NULL, `title` TEXT, `name` TEXT, `thumb_url` TEXT, `payload` TEXT, `row_version` INTEGER NOT NULL, `observed_through` INTEGER NOT NULL, `metadata_revision` TEXT, `metadata_viewer_state` TEXT, PRIMARY KEY(`viewer_uid`, `target_type`, `target_id`))",
         "fields": [
           {
             "fieldPath": "viewerUid",
@@ -3091,6 +3111,16 @@
             "columnName": "observed_through",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadata_revision",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "metadataViewerState",
+            "columnName": "metadata_viewer_state",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3221,7 +3251,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4ef88939e20e9fa91775fa9e2f25a4bb')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2eb6d08f70e30e99e54e6ee1c0ddb9da')"
     ]
   }
 }

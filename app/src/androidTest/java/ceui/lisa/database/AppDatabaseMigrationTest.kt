@@ -26,10 +26,14 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
-    fun migrate55To56PreservesInlineHistoryAndPendingPayloads() {
+    fun migrate54To55PreservesDownloadAndHistoryPayloads() {
         val name = "history-shared-values-migration"
         val payload = """{"id":42,"title":"Legacy"}"""
-        helper.createDatabase(name, 55).use { old ->
+        helper.createDatabase(name, 54).use { old ->
+            old.execSQL(
+                "INSERT INTO illust_download_table (fileName, downloadTime, illustGson) VALUES ('legacy.png', 3, ?)",
+                arrayOf(payload),
+            )
             old.execSQL(
                 "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
                     "VALUES (12, 'illust', 42, 3, ?)", arrayOf(payload),
@@ -39,13 +43,39 @@ class AppDatabaseMigrationTest {
                     "(operation_id, viewer_uid, captured_generation, created_at, op, target_type, target_id, viewed_at, payload) " +
                     "VALUES ('legacy-op', 12, 'session', 3, 'upsert', 'illust', 42, 3, ?)", arrayOf(payload),
             )
+            old.execSQL(
+                "INSERT INTO browse_history_work_meta_queue " +
+                    "(viewer_uid, target_type, target_id, operation_id, order_id, created_at, viewed_at, payload, needs_submit) " +
+                    "VALUES (12, 'illust', 42, 'legacy-op', 1, 3, 3, ?, 1)", arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history_cloud_member " +
+                    "(viewer_uid, target_type, target_id, viewed_at, payload, row_version, observed_through) " +
+                    "VALUES (12, 'illust', 42, 3, ?, 1, 1)", arrayOf(payload),
+            )
         }
-        helper.runMigrationsAndValidate(name, 56, true, *AppDatabase.migrations()).use { updated ->
-            for (table in listOf("browse_history", "browse_history_operation")) {
+        helper.runMigrationsAndValidate(name, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { updated ->
+            updated.query(
+                "SELECT illustGson, metadataRevision, metadataSearchText FROM illust_download_table WHERE fileName = 'legacy.png'",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(payload, cursor.getString(0))
+                assertNull(cursor.getString(1))
+                assertNull(cursor.getString(2))
+            }
+            for (table in listOf(
+                "browse_history", "browse_history_operation", "browse_history_work_meta_queue", "browse_history_cloud_member",
+            )) {
                 updated.query("SELECT payload, metadata_revision FROM $table WHERE viewer_uid = 12").use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals(payload, cursor.getString(0))
                     assertNull(cursor.getString(1))
+                }
+            }
+            for (table in listOf("browse_history", "browse_history_cloud_member")) {
+                updated.query("SELECT metadata_viewer_state FROM $table WHERE viewer_uid = 12").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertNull(cursor.getString(0))
                 }
             }
         }
