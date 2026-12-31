@@ -5,6 +5,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.HISTORY_INVALID_PAYLOAD_KEY
 import ceui.pixiv.db.HistoryCloudChange
+import ceui.pixiv.db.HistoryCloudDao
 import ceui.pixiv.db.HistoryCloudDetail
 import ceui.pixiv.db.HistoryCloudSummary
 import ceui.pixiv.db.HistoryCursor
@@ -12,9 +13,11 @@ import ceui.pixiv.db.HistoryOperation
 import ceui.pixiv.db.HistoryOperationPreparation
 import ceui.pixiv.db.HistoryQueueHead
 import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.HistorySnapshotReadException
 import ceui.pixiv.db.HistoryTarget
 import ceui.pixiv.db.HistoryViewer
 import ceui.pixiv.db.HistoryWorkMetaTask
+import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.extractHistoryViewerState
 import ceui.pixiv.services.SettingsProvider
 import com.google.gson.JsonObject
@@ -68,6 +71,23 @@ internal sealed interface HistoryEnablePermission {
     data object Unavailable : HistoryEnablePermission
 }
 
+private const val MISSING_SNAPSHOT = "missing_local_history_snapshot"
+
+internal fun HistoryCloudDao.operationForUpload(op: HistoryOperation, metadata: LocalHistoryMetadata?): HistoryOperation? {
+    if (op.metadataRevision == null) return op
+    val payload = checkNotNull(metadata).operationPayload(op)
+    if (payload != null) return op.copy(payload = payload, metadataRevision = null)
+    quarantineOperation(op.viewerUid, op.operationId, op.orderId, "prepare", MISSING_SNAPSHOT)
+    return null
+}
+
+internal fun HistoryCloudDao.workMetaForUpload(task: HistoryWorkMetaTask, metadata: LocalHistoryMetadata?): String? {
+    if (task.metadataRevision == null) return task.payload
+    val payload = checkNotNull(metadata).workMetaPayload(task)
+    if (payload == null) quarantineWorkMeta(task, "work_meta_prepare", MISSING_SNAPSHOT)
+    return payload
+}
+
 @Singleton
 class HistorySync @Inject constructor(
     private val database: Lazy<AppDatabase>,
@@ -113,7 +133,12 @@ class HistorySync @Inject constructor(
                                 when (network { transport.capability(viewer) }) {
                                     true -> {
                                         workMetaWake.tryEmit(viewer)
-                                        drainQueue(viewer)
+                                        try {
+                                            drainQueue(viewer)
+                                        } catch (error: HistorySnapshotReadException) {
+                                            Timber.w(error)
+                                            retryQueue(viewer)
+                                        }
                                     }
                                     null -> retryQueue(viewer)
                                     false -> Unit
@@ -581,9 +606,9 @@ class HistorySync @Inject constructor(
                 }
                 HistoryQueueHead.Quarantined -> Unit
                 is HistoryQueueHead.NeedsPrecheck -> {
-                    val op = head.operation
                     if (!history.syncRequested()) return
-                    val payload = operationPayload(op)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+                    val op = dao.operationForUpload(head.operation, history.metadata) ?: return@repeat
+                    val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
                     val targetType = op.targetType
                     val targetIdStr = op.targetId?.toString()
                     val precheck = when {
@@ -611,9 +636,6 @@ class HistorySync @Inject constructor(
         }
         retryQueue(viewer, 1_000)
     }
-
-    private fun operationPayload(op: HistoryOperation): String? =
-        if (op.metadataRevision == null) op.payload else checkNotNull(history.metadata).operationPayload(op)
 
     private enum class PrecheckOutcome { SkipMeta, NeedSubmit, Unsupported, Fallback }
 
@@ -653,9 +675,9 @@ class HistorySync @Inject constructor(
         precheck: PrecheckOutcome?,
     ): Boolean {
         if (!current(viewer)) return false
-        val op = next.operation
-        if (!history.syncRequested() && op.op !in setOf("sync_pref", "clear_cloud")) return false
-        val payload = operationPayload(op)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+        if (!history.syncRequested() && next.operation.op !in setOf("sync_pref", "clear_cloud")) return false
+        val op = dao.operationForUpload(next.operation, history.metadata) ?: return true
+        val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
         val sent = network {
             transport.mutate(
                 viewer,
@@ -766,6 +788,9 @@ class HistorySync @Inject constructor(
             }
             val retryAfter = try {
                 uploadWorkMeta(viewer, task)
+            } catch (error: HistorySnapshotReadException) {
+                Timber.w(error)
+                WORK_META_RETRY_MS
             } catch (_: JsonParseException) {
                 WORK_META_RETRY_MS
             }
@@ -775,7 +800,7 @@ class HistorySync @Inject constructor(
     }
 
     private suspend fun uploadWorkMeta(viewer: HistoryViewer, task: HistoryWorkMetaTask): Long? {
-        val raw = if (task.metadataRevision == null) task.payload else checkNotNull(history.metadata).workMetaPayload(task)
+        val raw = dao.workMetaForUpload(task, history.metadata) ?: return null
         val payload = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
         if (payload == null) {
             dao.quarantineWorkMeta(task, "work_meta_prepare", "invalid_payload")

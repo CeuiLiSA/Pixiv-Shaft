@@ -18,7 +18,10 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
+
+internal class HistorySnapshotReadException(cause: Throwable) : Exception("Cannot read queued history snapshot", cause)
 
 /** Local history references and the account-specific part of a work snapshot. */
 @Singleton
@@ -192,15 +195,27 @@ class LocalHistoryMetadata private constructor(
 
     internal fun operationPayload(operation: HistoryOperation): String? {
         if (operation.metadataRevision == null) return operation.payload
-        return combine(requirePayload(operation.targetType, operation.targetId, operation.metadataRevision), operation.payload)
+        val shared = queuedPayload(operation.targetType, operation.targetId, operation.metadataRevision) ?: return null
+        return combine(shared, operation.payload)
     }
 
-    internal fun workMetaPayload(task: HistoryWorkMetaTask): String =
-        task.metadataRevision?.let { requirePayload(task.targetType, task.targetId, it) } ?: task.payload
+    internal fun workMetaPayload(task: HistoryWorkMetaTask): String? =
+        if (task.metadataRevision == null) task.payload
+        else queuedPayload(task.targetType, task.targetId, task.metadataRevision)
 
-    private fun requirePayload(type: String?, id: Long?, revision: String): String {
+    // Only a successful lookup without a row proves the snapshot is missing. Never use readAll
+    // here: its best-effort decoding intentionally omits transient failures from the result.
+    private fun queuedPayload(type: String?, id: Long?, revision: String): String? {
         val ref = checkNotNull(reference(type, id, revision))
-        return checkNotNull(store.read(ref.key, ref.revision)) { "Missing local history snapshot" }
+        return try {
+            store.read(ref.key, ref.revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw HistorySnapshotReadException(error)
+        } catch (error: LinkageError) {
+            throw HistorySnapshotReadException(error)
+        }
     }
 
     internal fun reconcilePins(db: AppDatabase, checkActive: () -> Unit = {}) {

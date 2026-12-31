@@ -9,10 +9,14 @@ import ceui.lisa.database.DownloadEntity
 import ceui.lisa.database.IllustHistoryEntity
 import ceui.lisa.utils.Params
 import ceui.pixiv.download.DownloadMetadata
+import ceui.pixiv.ui.history.BrowseHistoryBackup
+import ceui.pixiv.ui.history.operationForUpload
+import ceui.pixiv.ui.history.workMetaForUpload
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import com.google.gson.JsonParser
 import dagger.Lazy
+import java.io.File
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -192,6 +196,86 @@ class LocalHistoryMetadataTest {
         assertEquals(1, store.reclaimCooled(afterCooldown()).deleted)
         assertNull(store.read(key, revision))
     }
+
+    @Test fun missingQueuedSnapshotIsIsolatedAndDoesNotBlockDeletionOrInlineVisits() {
+        cloud.seedMutationBaseline(11, "generation", "base", 1)
+        local.enqueue(operation(11, "{}").copy(metadataRevision = "missing"))
+        local.enqueue(HistoryOperation("delete", 11, "viewer", 2, "delete_one", "illust", 42))
+        local.enqueue(operation(11, secondJson).copy(operationId = "inline"))
+
+        val missing = (cloud.inspectNextOperation(11, 0) as HistoryQueueHead.NeedsPrecheck).operation
+        assertNull(cloud.operationForUpload(missing, metadata))
+        assertEquals("prepare", missingSnapshotStage(missing.operationId))
+        val delete = (cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready).operation
+        assertEquals("delete", delete.operationId)
+        assertEquals(delete, cloud.operationForUpload(delete, metadata))
+        cloud.discardOperation(11, delete.operationId, delete.orderId)
+        val inline = (cloud.inspectNextOperation(11, 0) as HistoryQueueHead.NeedsPrecheck).operation
+        assertJson(secondJson, checkNotNull(cloud.operationForUpload(inline, metadata)?.payload))
+    }
+
+    @Test fun missingWorkMetaIsIsolatedWithoutDiscardingTheNextTask() {
+        cloud.seedMutationBaseline(11, "generation", "base", 1)
+        for (id in 42L..43L) {
+            val json = publicJson.replace("42", id.toString())
+            val op = operation(11, json).copy(operationId = "op-$id", targetId = id)
+            local.record(row(11, json).copy(targetId = id), op)
+            val ready = cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready
+            assertTrue(cloud.finishOperation(
+                11, op.operationId, ready.operation.orderId, ready.generation, id, "base-$id", accepted = true,
+                workMetaPayload = if (id == 42L) "" else json,
+                workMetaRevision = if (id == 42L) "missing" else null,
+            ))
+        }
+
+        val missing = requireNotNull(cloud.nextWorkMeta(11))
+        assertNull(cloud.workMetaForUpload(missing, metadata))
+        assertEquals("work_meta_prepare", missingSnapshotStage(missing.operationId))
+        val next = requireNotNull(cloud.nextWorkMeta(11))
+        assertEquals(43L, next.targetId)
+        assertEquals(next.payload, cloud.workMetaForUpload(next, metadata))
+        assertNull(missingSnapshotStage(next.operationId))
+    }
+
+    @Test fun transientDecodeFailureKeepsTheExactMutationAvailableForReplay() {
+        cloud.seedMutationBaseline(11, "generation", "base", 1)
+        assertTrue(metadata.record(db, row(11, firstJson), operation(11, firstJson)))
+        val ready = cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready
+        val app = RuntimeEnvironment.getApplication()
+        SQLiteDatabase.openDatabase(
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+        ).use { values ->
+            values.execSQL("UPDATE work_metadata SET dictionary_id = 999")
+            assertThrows(HistorySnapshotReadException::class.java) {
+                cloud.operationForUpload(ready.operation, metadata)
+            }
+            assertNull(missingSnapshotStage(ready.operation.operationId))
+            assertEquals(ready, cloud.prepareNextOperation(11, 0))
+            values.execSQL("UPDATE work_metadata SET dictionary_id = 1")
+            assertJson(firstJson, checkNotNull(cloud.operationForUpload(ready.operation, metadata)?.payload))
+        }
+    }
+
+    @Test fun standaloneExportRejectsMissingReferencesButKeepsRealSummaries() {
+        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
+            { 11L }, emptyFlow(), metadata)
+        val file = File.createTempFile("history", ".json", RuntimeEnvironment.getApplication().cacheDir)
+        try {
+            local.record(row(11, "").copy(metadataRevision = "missing"), null)
+            assertThrows(IllegalStateException::class.java) { BrowseHistoryBackup.exportToFile(history, 11, file) }
+            local.record(row(11, ""), null)
+            assertEquals(1, BrowseHistoryBackup.exportToFile(history, 11, file))
+            assertEquals(1, JsonParser.parseString(file.readText()).asJsonObject["browseHistory"].asJsonArray.size())
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun missingSnapshotStage(operationId: String): String? =
+        db.openHelper.readableDatabase.query(
+            "SELECT stage FROM browse_history_dead_letter WHERE viewer_uid = 11 AND operation_id = ? " +
+                "AND error = 'missing_local_history_snapshot'", arrayOf(operationId),
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
 
     @Test fun acknowledgedVisitPassesItsPinToPendingWorkMetadataAndKeepsLegacyRowsReadable() {
         cloud.seedMutationBaseline(11, "cloud-generation", "base", 1)

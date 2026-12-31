@@ -128,6 +128,7 @@ object BrowseHistoryBackup {
         var cursor: HistoryCursor? = null
         do {
             val page = history.page(uid, types, null, cursor, 100)
+            check(page.none { it.metadataRevision != null }) { "Missing local history snapshot during backup" }
             page.forEach(write)
             count += page.size
             cursor = page.lastOrNull()?.toCursor()

@@ -7,6 +7,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.helper.IllustNovelFilter
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
@@ -46,6 +47,7 @@ class ConstellationTasteRepository @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val appDatabase: Lazy<AppDatabase>,
     private val profileManager: ProfileManager,
+    private val historyMetadata: LocalHistoryMetadata,
     private val pixshaftApiProvider: Provider<PixshaftApi>,
 ) {
 
@@ -156,45 +158,38 @@ class ConstellationTasteRepository @Inject constructor(
         }
 
         if (db != null) {
-            // 1. Last 30 days browse history (bounded to 120 most recent works; streaming JsonReader avoids DOM allocations)
-            val historySql = """
-                SELECT payload, viewed_at, thumbnail_url FROM browse_history
-                WHERE viewer_uid = ? AND target_type IN ('illust', 'manga') AND viewed_at >= ?
-                ORDER BY viewed_at DESC
-                LIMIT 120
-            """.trimIndent()
+            // Recent rows may still contain inline JSON or point to a shared work snapshot.
             try {
-                db.query(SimpleSQLiteQuery(historySql, arrayOf<Any>(uid, cutoff30d))).use { c ->
-                    while (c.moveToNext()) {
-                        val payload = c.getString(0) ?: continue
-                        val viewedAt = c.getLong(1)
-                        val thumb = c.getString(2)?.takeIf { it.startsWith("https://") }
-                        val ageDays = ((nowMs - viewedAt).coerceAtLeast(0L) / DAY_MS.toFloat()).coerceIn(0f, 30f)
-                        val recencyWeight = 1.6f - (ageDays / 30f) * 0.85f
-                        val parsedTags = extractTagsFromHistoryPayload(payload)
-                        if (parsedTags.isEmpty()) continue
-                        val validKeys = ArrayList<String>(parsedTags.size)
-                        for ((name, trans) in parsedTags) {
-                            if (ConstellationTagNormalizer.isNoiseTag(name)) continue
-                            if (SearchRiskPolicy.shouldWithhold(name)) continue
-                            if (mutedTags.isNotEmpty() && IllustNovelFilter.isTagNameMuted(name, mutedTags)) continue
-                            val key = ConstellationTagNormalizer.canonicalKey(name)
-                            if (key.isEmpty()) continue
-                            validKeys.add(key)
-                            exploredKeys.add(key)
-                            displayByKey.putIfAbsent(key, name)
-                            if (!trans.isNullOrBlank()) {
-                                val tKey = ConstellationTagNormalizer.canonicalKey(trans)
-                                if (tKey.isNotEmpty()) exploredKeys.add(tKey)
-                                translationByKey.putIfAbsent(key, trans)
-                            }
-                            if (thumb != null) previewByKey.putIfAbsent(key, thumb)
-                            hitCountByKey[key] = (hitCountByKey[key] ?: 0) + 1
-                            historyCountByTag[key] = (historyCountByTag[key] ?: 0) + 1
-                            scoreByTag[key] = (scoreByTag[key] ?: 0f) + recencyWeight * 2.2f
+                val recent = appDatabase.get().localHistoryDao().recentViewedArt(uid, limit = 120, offset = 0)
+                    .takeWhile { it.viewedAt >= cutoff30d }
+                for (row in historyMetadata.restore(recent)) {
+                    val viewedAt = row.viewedAt
+                    val thumb = row.thumbnailUrl?.takeIf { it.startsWith("https://") }
+                    val ageDays = ((nowMs - viewedAt).coerceAtLeast(0L) / DAY_MS.toFloat()).coerceIn(0f, 30f)
+                    val recencyWeight = 1.6f - (ageDays / 30f) * 0.85f
+                    val parsedTags = extractTagsFromHistoryPayload(row.payload)
+                    if (parsedTags.isEmpty()) continue
+                    val validKeys = ArrayList<String>(parsedTags.size)
+                    for ((name, trans) in parsedTags) {
+                        if (ConstellationTagNormalizer.isNoiseTag(name)) continue
+                        if (SearchRiskPolicy.shouldWithhold(name)) continue
+                        if (mutedTags.isNotEmpty() && IllustNovelFilter.isTagNameMuted(name, mutedTags)) continue
+                        val key = ConstellationTagNormalizer.canonicalKey(name)
+                        if (key.isEmpty()) continue
+                        validKeys.add(key)
+                        exploredKeys.add(key)
+                        displayByKey.putIfAbsent(key, name)
+                        if (!trans.isNullOrBlank()) {
+                            val tKey = ConstellationTagNormalizer.canonicalKey(trans)
+                            if (tKey.isNotEmpty()) exploredKeys.add(tKey)
+                            translationByKey.putIfAbsent(key, trans)
                         }
-                        accumulateLocalCoOccurrence(validKeys, coCounts)
+                        if (thumb != null) previewByKey.putIfAbsent(key, thumb)
+                        hitCountByKey[key] = (hitCountByKey[key] ?: 0) + 1
+                        historyCountByTag[key] = (historyCountByTag[key] ?: 0) + 1
+                        scoreByTag[key] = (scoreByTag[key] ?: 0f) + recencyWeight * 2.2f
                     }
+                    accumulateLocalCoOccurrence(validKeys, coCounts)
                 }
             } catch (t: Throwable) {
                 Timber.w(t, "constellation browse_history read skipped")
