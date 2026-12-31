@@ -294,22 +294,47 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         engagement: EngagementObservation? = null,
     ): Snapshot = put(key, json, 0, observedAt, consumers, snapshot = true, engagement = engagement)
 
-    internal fun sharedSnapshots(key: WorkMetadataKey): List<Reference> {
-        if (!databaseFile.isFile) return emptyList()
+    internal fun sharedSnapshots(key: WorkMetadataKey): List<Reference> =
+        sharedSnapshotsFor(setOf(key))[key].orEmpty()
+
+    internal fun sharedSnapshotsFor(keys: Set<WorkMetadataKey>): Map<WorkMetadataKey, List<Reference>> {
+        if (keys.isEmpty() || !databaseFile.isFile) return emptyMap()
         val db = readDatabase()
         return synchronized(sharedCandidates) {
-            sharedCandidates.get(key) ?: db.rawQuery(
-                """SELECT revision FROM $TABLE v
-                    WHERE kind = ? AND work_id = ? AND revision <> ''
-                    AND EXISTS (SELECT 1 FROM work_metadata_consumer c
-                        WHERE c.kind = v.kind AND c.work_id = v.work_id AND c.revision = v.revision
-                          AND (c.consumer GLOB 'history:row:*' OR c.consumer GLOB 'history:cloud:*'
-                            OR c.consumer GLOB 'watch_later:*'))
-                    ORDER BY observed_at DESC, revision LIMIT 8""",
-                arrayOf(key.kind.storageName, key.id.toString()),
-            ).use { cursor ->
-                buildList { while (cursor.moveToNext()) add(Reference(key, cursor.getString(0))) }
-            }.also { sharedCandidates.put(key, it) }
+            val results = mutableMapOf<WorkMetadataKey, List<Reference>>()
+            val missing = keys.filter { key ->
+                val cached = sharedCandidates.get(key)
+                if (cached != null) results[key] = cached
+                cached == null
+            }
+            for (batch in missing.chunked(READ_BATCH_SIZE)) {
+                val tuples = batch.joinToString(",") { "(?,?)" }
+                val args = batch.flatMap { listOf(it.kind.storageName, it.id.toString()) }.toTypedArray()
+                val found = mutableMapOf<WorkMetadataKey, MutableList<Reference>>()
+                db.rawQuery(
+                    """WITH requested(kind, work_id) AS (VALUES $tuples)
+                        SELECT v.kind, v.work_id, v.revision
+                        FROM requested r CROSS JOIN $TABLE v USING(kind, work_id)
+                        WHERE v.revision <> '' AND EXISTS (SELECT 1 FROM work_metadata_consumer c
+                            WHERE c.kind = v.kind AND c.work_id = v.work_id AND c.revision = v.revision
+                              AND (c.consumer GLOB 'history:row:*' OR c.consumer GLOB 'history:cloud:*'
+                                OR c.consumer GLOB 'watch_later:*' OR c.consumer GLOB 'bookmark_mirror:shared:*'))
+                        ORDER BY v.observed_at DESC, v.revision""",
+                    args,
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val reference = cursor.reference()
+                        val candidates = found.getOrPut(reference.key) { mutableListOf() }
+                        if (candidates.size < 8) candidates.add(reference)
+                    }
+                }
+                for (key in batch) {
+                    val candidates = found[key].orEmpty()
+                    sharedCandidates.put(key, candidates)
+                    results[key] = candidates
+                }
+            }
+            results
         }
     }
 
@@ -457,7 +482,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     private fun isSharedCandidateOwner(consumer: String): Boolean =
         consumer.startsWith("history:row:") || consumer.startsWith("history:cloud:") ||
-            consumer.startsWith("watch_later:")
+            consumer.startsWith("watch_later:") || consumer.startsWith("bookmark_mirror:shared:")
 
     private fun invalidateSharedCandidates(pins: Iterable<Pin>) {
         for (pin in pins) {
@@ -670,6 +695,51 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
     }
 
+    internal data class SnapshotInput(
+        val key: WorkMetadataKey,
+        val json: String,
+        val consumer: String,
+        val observedAt: Long,
+        val engagement: EngagementObservation? = null,
+        val preferred: Reference? = null,
+    )
+
+    /** One queue entry per bounded page chunk, through the same writer as download completions. */
+    internal fun putSnapshots(inputs: List<SnapshotInput>): List<Snapshot> = buildList {
+        var start = 0
+        while (start < inputs.size) {
+            var end = start
+            var reservedBytes = 0
+            while (end < inputs.size && end - start < WRITE_BATCH_SIZE) {
+                val input = inputs[end]
+                require(input.json.length in 1..MAX_RAW_BYTES)
+                val bytes = input.json.length * 3
+                if (end > start && reservedBytes + bytes > WRITE_BATCH_BYTES) break
+                reservedBytes += bytes
+                end++
+            }
+            pendingPayloadBytes.acquireUninterruptibly(reservedBytes)
+            try {
+                val batch = inputs.subList(start, end).map { input ->
+                    val bytes = input.json.toByteArray(Charsets.UTF_8)
+                    require(bytes.size <= MAX_RAW_BYTES)
+                    val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+                    val reference = Reference(input.key, digest)
+                    val preferred = input.preferred?.takeIf { it.key == input.key && it.revision != CURRENT }
+                    PutRequest(reference, Version(digest, 0, input.observedAt), bytes, setOf(input.consumer),
+                        null, input.engagement, preferred)
+                }
+                addAll(onWriter { writeBatch(batch) })
+            } finally {
+                pendingPayloadBytes.release(reservedBytes)
+            }
+            start = end
+        }
+    }
+
+    internal fun canStoreSnapshot(json: String): Boolean =
+        json.isNotEmpty() && json.toByteArray(Charsets.UTF_8).size <= MAX_RAW_BYTES
+
     private inner class PutRequest(
         val reference: Reference,
         val version: Version,
@@ -677,6 +747,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val consumers: Set<String>,
         val download: PendingDownload?,
         val engagement: EngagementObservation?,
+        val preferred: Reference? = download?.let { Reference(it.key, it.revision) },
     ) : Runnable {
         val result = CompletableFuture<Snapshot>()
 
@@ -705,15 +776,14 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val committed = readVersions(db, buildSet {
             for (request in batch) {
                 add(request.reference)
-                request.download?.let { if (it.revision != CURRENT) add(Reference(it.key, it.revision)) }
+                request.preferred?.takeIf { it.revision != CURRENT }?.let(::add)
             }
         })
         val writes = linkedMapOf<Reference, PutRequest>()
         val uncachedPins = linkedSetOf<Pin>()
         val references = batch.map { request ->
-            val preferred = request.download?.let { Reference(it.key, it.revision) }
             // A snapshot may be reclaimed after compatibility was checked by the caller.
-            val shared = preferred?.takeIf { it.revision != CURRENT && it in committed }
+            val shared = request.preferred?.takeIf { it.revision != CURRENT && it in committed }
             val reference = shared ?: request.reference
             if (shared == null) {
                 val previous = writes[reference]?.version ?: committed[reference]

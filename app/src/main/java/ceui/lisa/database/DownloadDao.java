@@ -292,6 +292,9 @@ public abstract class DownloadDao {
             "AND (instr(fileName, :novelKey) > 0) = :novel)")
     public abstract boolean hasDownloadWork(long id, String novelKey, boolean novel);
 
+    @Query("SELECT DISTINCT illustId FROM illust_download_table WHERE illustId IN (:ids)")
+    public abstract List<Long> downloadWorkIdsAmong(List<Long> ids);
+
     @Query("SELECT metadataRevision AS revision, illustGson AS inlineJson, MAX(downloadTime) AS recordedAt " +
             "FROM illust_download_table WHERE illustId = :id AND (instr(fileName, :novelKey) > 0) = :novel " +
             "GROUP BY metadataRevision, illustGson")

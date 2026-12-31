@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "3d630f841a7e9f7602d4609c0fa5660a",
+    "identityHash": "65a5733c17039e82c385e3654f6d1ace",
     "entities": [
       {
         "tableName": "illust_table",
@@ -1422,7 +1422,7 @@
       },
       {
         "tableName": "bookmark_mirror_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`shelfKey` TEXT NOT NULL, `targetId` INTEGER NOT NULL, `ownerUid` INTEGER NOT NULL, `contentType` INTEGER NOT NULL, `restrictCode` INTEGER NOT NULL, `bookmarkSeq` INTEGER NOT NULL, `payloadJson` TEXT NOT NULL, `title` TEXT NOT NULL, `authorId` INTEGER NOT NULL, `authorName` TEXT NOT NULL, `workType` TEXT NOT NULL, `pageCount` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `aspectRatio` REAL NOT NULL, `orientation` INTEGER NOT NULL, `totalBookmarks` INTEGER NOT NULL, `totalView` INTEGER NOT NULL, `textLength` INTEGER NOT NULL, `createDateMs` INTEGER NOT NULL, `aiType` INTEGER NOT NULL, `xRestrict` INTEGER NOT NULL, `sanityLevel` INTEGER NOT NULL, `isVisible` INTEGER NOT NULL, `isMuted` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `tagCount` INTEGER NOT NULL, `searchText` TEXT NOT NULL, `syncedAt` INTEGER NOT NULL, `generation` INTEGER NOT NULL, PRIMARY KEY(`shelfKey`, `targetId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`shelfKey` TEXT NOT NULL, `targetId` INTEGER NOT NULL, `ownerUid` INTEGER NOT NULL, `contentType` INTEGER NOT NULL, `restrictCode` INTEGER NOT NULL, `bookmarkSeq` INTEGER NOT NULL, `payloadJson` TEXT NOT NULL, `title` TEXT NOT NULL, `authorId` INTEGER NOT NULL, `authorName` TEXT NOT NULL, `workType` TEXT NOT NULL, `pageCount` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `aspectRatio` REAL NOT NULL, `orientation` INTEGER NOT NULL, `totalBookmarks` INTEGER NOT NULL, `totalView` INTEGER NOT NULL, `textLength` INTEGER NOT NULL, `createDateMs` INTEGER NOT NULL, `aiType` INTEGER NOT NULL, `xRestrict` INTEGER NOT NULL, `sanityLevel` INTEGER NOT NULL, `isVisible` INTEGER NOT NULL, `isMuted` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `tagCount` INTEGER NOT NULL, `searchText` TEXT NOT NULL, `syncedAt` INTEGER NOT NULL, `generation` INTEGER NOT NULL, `metadataRevision` TEXT, `previewUrl` TEXT, PRIMARY KEY(`shelfKey`, `targetId`))",
         "fields": [
           {
             "fieldPath": "shelfKey",
@@ -1603,6 +1603,16 @@
             "columnName": "generation",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadataRevision",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "previewUrl",
+            "columnName": "previewUrl",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3256,7 +3266,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3d630f841a7e9f7602d4609c0fa5660a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '65a5733c17039e82c385e3654f6d1ace')"
     ]
   }
 }

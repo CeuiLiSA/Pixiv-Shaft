@@ -26,7 +26,7 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
-    fun migrate54To55PreservesDownloadHistoryAndWatchLaterPayloads() {
+    fun migrate54To55PreservesWorkSnapshotsInAllFourConsumers() {
         val name = "history-shared-values-migration"
         val payload = """{"id":42,"title":"Legacy"}"""
         helper.createDatabase(name, 54).use { old ->
@@ -40,6 +40,14 @@ class AppDatabaseMigrationTest {
                     arrayOf(payload, entityType, recordType),
                 )
             }
+            old.execSQL(
+                "INSERT INTO bookmark_mirror_table (shelfKey, targetId, ownerUid, contentType, restrictCode, " +
+                    "bookmarkSeq, payloadJson, title, authorId, authorName, workType, pageCount, width, height, " +
+                    "aspectRatio, orientation, totalBookmarks, totalView, textLength, createDateMs, aiType, xRestrict, " +
+                    "sanityLevel, isVisible, isMuted, seriesId, tagCount, searchText, syncedAt, generation) " +
+                    "VALUES ('0:0:12', 42, 12, 0, 0, -3, ?, 'Legacy', 7, 'Author', 'manga', 2, 10, 20, " +
+                    "0.5, 2, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'legacy', 3, 1)", arrayOf(payload),
+            )
             old.execSQL(
                 "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
                     "VALUES (12, 'illust', 42, 3, ?)", arrayOf(payload),
@@ -78,6 +86,15 @@ class AppDatabaseMigrationTest {
                     assertEquals(3L, cursor.getLong(1))
                     assertNull(cursor.getString(2))
                 }
+            }
+            updated.query(
+                "SELECT payloadJson, bookmarkSeq, metadataRevision, previewUrl FROM bookmark_mirror_table WHERE targetId = 42",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(payload, cursor.getString(0))
+                assertEquals(-3L, cursor.getLong(1))
+                assertNull(cursor.getString(2))
+                assertNull(cursor.getString(3))
             }
             for (table in listOf(
                 "browse_history", "browse_history_operation", "browse_history_work_meta_queue", "browse_history_cloud_member",

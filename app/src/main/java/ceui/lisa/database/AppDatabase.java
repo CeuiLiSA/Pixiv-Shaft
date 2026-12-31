@@ -1050,6 +1050,8 @@ public abstract class AppDatabase extends RoomDatabase {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase db) {
             addMetadataColumn(db, "general_table", "metadataRevision");
+            addMetadataColumn(db, "bookmark_mirror_table", "metadataRevision");
+            addMetadataColumn(db, "bookmark_mirror_table", "previewUrl");
             addMetadataColumn(db, "illust_download_table", "metadataRevision");
             addMetadataColumn(db, "illust_download_table", "metadataSearchText");
             addMetadataColumn(db, "browse_history", "metadata_revision");

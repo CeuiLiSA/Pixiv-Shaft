@@ -19,6 +19,10 @@ data class FollowingSnapshotMirrorRow(
     val payloadJson: String,
 )
 
+data class MirrorMetadataRef(val targetId: Long, val metadataRevision: String)
+data class InlineMirrorRow(val rowId: Long, @androidx.room.Embedded val row: BookmarkMirrorEntity)
+data class MirrorTagPreview(val previewUrl: String?, val legacyPayloadJson: String?)
+
 /** 同一次读取中的行数与最旧收藏序号，用于区分表头新增和尾部回填。 */
 data class BookmarkShelfStats(val total: Int, val oldestBookmarkSeq: Long?, val newestBookmarkSeq: Long?)
 
@@ -68,6 +72,25 @@ interface BookmarkMirrorDao {
      */
     @Query("SELECT targetId, bookmarkSeq FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND targetId IN (:targetIds)")
     fun existingSeqs(shelfKey: String, targetIds: List<Long>): List<MirrorIdSeq>
+
+    @Query("""
+        SELECT targetId, metadataRevision FROM bookmark_mirror_table
+        WHERE shelfKey = :shelfKey AND targetId IN (:ids) AND metadataRevision IS NOT NULL
+    """)
+    fun metadataRefs(shelfKey: String, ids: List<Long>): List<MirrorMetadataRef>
+
+    @Query("""
+        SELECT rowid AS rowId, * FROM bookmark_mirror_table
+        WHERE rowid > :after AND contentType IN (0, 1) AND metadataRevision IS NULL
+        ORDER BY rowid LIMIT :limit
+    """)
+    fun inlineMetadataPage(after: Long, limit: Int): List<InlineMirrorRow>
+
+    @Query("""
+        UPDATE bookmark_mirror_table SET payloadJson = :summary, metadataRevision = :revision, previewUrl = :previewUrl
+        WHERE shelfKey = :shelfKey AND targetId = :id AND metadataRevision IS NULL AND payloadJson = :expected
+    """)
+    fun detachMetadata(shelfKey: String, id: Long, expected: String, summary: String, revision: String, previewUrl: String): Int
 
     /** 全量重扫收尾：删掉本轮没再出现过的行 = 已经在别处取消了收藏。 */
     @Query("DELETE FROM bookmark_mirror_table WHERE shelfKey = :shelfKey AND generation < :generation")
@@ -132,6 +155,10 @@ interface BookmarkMirrorDao {
      */
     @Query("DELETE FROM bookmark_mirror_tag_table WHERE targetId = :targetId AND shelfKey IN (:shelfKeys)")
     fun deleteTargetTags(shelfKeys: List<String>, targetId: Long): Int
+
+    @Transaction
+    fun deleteTargetAndTags(ownerUid: Long, contentType: Int, targetId: Long, shelfKeys: List<String>): Int =
+        deleteTarget(ownerUid, contentType, targetId).also { deleteTargetTags(shelfKeys, targetId) }
 
     /** 整架清空（换号、用户手动重建镜像）。 */
     @Query("DELETE FROM bookmark_mirror_table WHERE shelfKey = :shelfKey")
@@ -285,34 +312,33 @@ interface BookmarkMirrorDao {
     )
     fun countUnfiledFollowingArtists(shelfKeys: List<String>, ownerUid: Long): Int
 
-    /** 聚合某个收藏书架下的镜像标签频次并附带最近一件匹配作品的 JSON，供文件夹添加收藏标签与预览图水合使用。 */
-    @Query(
-        "SELECT t.tagName AS tagName, " +
-            "MIN(t.displayName) AS displayName, " +
-            "MAX(t.translatedName) AS translatedName, " +
-            "COUNT(*) AS hitCount, " +
-            "(SELECT m.payloadJson FROM bookmark_mirror_table m " +
-            "INNER JOIN bookmark_mirror_tag_table t2 " +
-            "ON t2.shelfKey = m.shelfKey AND t2.targetId = m.targetId " +
-            "WHERE t2.shelfKey = :shelfKey AND t2.tagName = t.tagName " +
-            "ORDER BY m.bookmarkSeq DESC LIMIT 1) AS samplePayloadJson " +
-            "FROM bookmark_mirror_tag_table t " +
-            "WHERE t.shelfKey = :shelfKey " +
-            "GROUP BY t.tagName " +
-            "ORDER BY hitCount DESC, displayName ASC " +
-            "LIMIT :limit",
-    )
+    /** 收藏标签的频次与封面。只有尚未回填缩略图列的旧行才带 JSON。 */
+    @Query("""
+        WITH tags AS (
+            SELECT tagName, MIN(displayName) AS displayName, MAX(translatedName) AS translatedName,
+                   COUNT(*) AS hitCount
+            FROM bookmark_mirror_tag_table WHERE shelfKey = :shelfKey GROUP BY tagName
+            ORDER BY hitCount DESC, displayName ASC LIMIT :limit
+        )
+        SELECT tags.*, m.previewUrl, CASE WHEN m.previewUrl IS NULL THEN m.payloadJson END AS legacyPayloadJson
+        FROM tags LEFT JOIN bookmark_mirror_table m ON m.rowid = (
+            SELECT b.rowid FROM bookmark_mirror_table b
+            JOIN bookmark_mirror_tag_table t ON t.shelfKey = b.shelfKey AND t.targetId = b.targetId
+            WHERE t.shelfKey = :shelfKey AND t.tagName = tags.tagName
+            ORDER BY b.bookmarkSeq DESC LIMIT 1
+        )
+        ORDER BY tags.hitCount DESC, tags.displayName ASC
+    """)
     fun findMirroredTagSummaries(shelfKey: String, limit: Int): List<MirroredTagSummaryRow>
 
-    /** 按书架与小写归一标签名查询最新收藏作品 JSON，供收藏标签卡片补封面图。 */
-    @Query(
-        "SELECT m.payloadJson FROM bookmark_mirror_table m " +
-            "INNER JOIN bookmark_mirror_tag_table t " +
-            "ON t.shelfKey = m.shelfKey AND t.targetId = m.targetId " +
-            "WHERE t.shelfKey = :shelfKey AND t.tagName = :tagNameLower " +
-            "ORDER BY m.bookmarkSeq DESC LIMIT 1",
-    )
-    fun findLatestPayloadForTag(shelfKey: String, tagNameLower: String): String?
+    @Query("""
+        SELECT m.previewUrl, CASE WHEN m.previewUrl IS NULL THEN m.payloadJson END AS legacyPayloadJson
+        FROM bookmark_mirror_table m
+        JOIN bookmark_mirror_tag_table t ON t.shelfKey = m.shelfKey AND t.targetId = m.targetId
+        WHERE t.shelfKey = :shelfKey AND t.tagName = :tagNameLower
+        ORDER BY m.bookmarkSeq DESC LIMIT 1
+    """)
+    fun findLatestPreviewForTag(shelfKey: String, tagNameLower: String): MirrorTagPreview?
 
     /** 这批作品里哪些在该账号的镜像中（公开/悄悄两架都算），走 targetId 索引。 */
     @Query("SELECT DISTINCT targetId FROM bookmark_mirror_table WHERE ownerUid = :ownerUid AND contentType = :contentType AND targetId IN (:targetIds)")
@@ -377,5 +403,6 @@ data class MirroredTagSummaryRow(
     val displayName: String,
     val translatedName: String,
     val hitCount: Int,
-    val samplePayloadJson: String?,
+    val previewUrl: String?,
+    val legacyPayloadJson: String?,
 )

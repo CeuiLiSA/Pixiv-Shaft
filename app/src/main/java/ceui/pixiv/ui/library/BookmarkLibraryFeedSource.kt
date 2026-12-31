@@ -14,6 +14,7 @@ import ceui.pixiv.db.mirror.FollowingArtistProfileEntity
 import ceui.pixiv.db.mirror.FollowingArtistTagCategory
 import ceui.pixiv.db.mirror.FollowingArtistTagEntity
 import ceui.pixiv.db.mirror.FollowingSearchScope
+import ceui.pixiv.db.mirror.BookmarkMirrorMetadata
 import ceui.pixiv.db.mirror.MirrorContentType
 import ceui.pixiv.ui.common.FollowingArtistSearchMeta
 import ceui.pixiv.ui.common.FollowingMatchedTag
@@ -82,6 +83,7 @@ class BookmarkLibraryFeedSource(
     private val viewModel: BookmarkLibraryViewModel,
     /** 决定每行 payload 解析成插画卡、小说卡还是用户卡。同一张表、同一套查询，只有这一步不同。 */
     private val contentType: MirrorContentType,
+    private val mirrorMetadata: BookmarkMirrorMetadata? = null,
 ) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
@@ -112,12 +114,15 @@ class BookmarkLibraryFeedSource(
         } else {
             emptyMap()
         }
+        val materialized = if (mirrorMetadata != null && rows.any { it.metadataRevision != null }) {
+            withContext(Dispatchers.IO) { mirrorMetadata.materialize(rows) }
+        } else rows
         val items: List<FeedItem> = withContext(Dispatchers.Default) {
             val positiveTerms = when (val parsed = BooleanQueryParser.parse(filter.keyword)) {
                 is BooleanQueryResult.Parsed -> parsed.positiveTerms
                 else -> emptyList()
             }
-            rows.mapNotNull { row ->
+            materialized.mapNotNull { row ->
                 when (contentType) {
                     MirrorContentType.ILLUST ->
                         IllustFeedItem.of(

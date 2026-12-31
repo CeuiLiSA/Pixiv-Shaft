@@ -17,6 +17,7 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.db.WatchLaterRepository
+import ceui.pixiv.db.mirror.BookmarkMirrorMetadata
 import ceui.pixiv.download.DownloadMetadata
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -38,6 +39,7 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         fun downloadMetadata(): DownloadMetadata
         fun localHistoryMetadata(): LocalHistoryMetadata
         fun watchLater(): WatchLaterRepository
+        fun bookmarkMirrorMetadata(): BookmarkMirrorMetadata
         fun workMetadataStore(): WorkMetadataStore
     }
 
@@ -45,6 +47,17 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         val dependencies = EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java)
         val task = currentCoroutineContext()
         try {
+            if (inputData.getBoolean(RECONCILE_MIRROR, false)) {
+                dependencies.bookmarkMirrorMetadata().reconcilePins { task.ensureActive() }
+                return@withContext Result.success()
+            }
+            if (inputData.getBoolean(INITIAL_MIRROR, false)) {
+                if (!adoptMirror(dependencies.bookmarkMirrorMetadata()) { task.ensureActive() }) {
+                    return@withContext Result.retry()
+                }
+                sharingProgress(applicationContext).edit().putBoolean(MIRROR_COMPLETE, true).apply()
+                return@withContext Result.success()
+            }
             val downloads = dependencies.downloadMetadata()
             if (inputData.getBoolean(INITIAL_WATCH_LATER, false)) {
                 if (!adoptWatchLater(dependencies.watchLater()) { task.ensureActive() }) return@withContext Result.retry()
@@ -69,6 +82,11 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             }
             dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
             downloads.reconcilePins { task.ensureActive() }
+            val mirror = dependencies.bookmarkMirrorMetadata()
+            mirror.reconcilePins { task.ensureActive() }
+            if (sharingProgress(applicationContext).getBoolean(MIRROR_COMPLETE, false) &&
+                !adoptMirror(mirror) { task.ensureActive() }
+            ) return@withContext Result.retry()
             val watchLater = dependencies.watchLater()
             watchLater.reconcilePins { task.ensureActive() }
             if (sharingProgress(applicationContext).getBoolean(WATCH_LATER_COMPLETE, false) &&
@@ -123,6 +141,23 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         }
     }
 
+    private fun adoptMirror(repository: BookmarkMirrorMetadata, checkActive: () -> Unit): Boolean {
+        val progress = sharingProgress(applicationContext)
+        val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
+        var after = progress.getLong(MIRROR_CURSOR, 0L)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkActive()
+            val cursor = repository.adoptPage(after, checkActive)
+            if (cursor == null) {
+                progress.edit().remove(MIRROR_CURSOR).apply()
+                return true
+            }
+            after = cursor
+            progress.edit().putLong(MIRROR_CURSOR, after).apply()
+        }
+        return false
+    }
+
     private fun adoptWatchLater(repository: WatchLaterRepository, checkActive: () -> Unit): Boolean {
         val progress = sharingProgress(applicationContext)
         val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
@@ -151,9 +186,22 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         private const val INITIAL_WATCH_LATER = "initial_watch_later"
         private const val WATCH_LATER_COMPLETE = "watch_later_complete"
         private const val SHARING_COMPLETE = "sharing_complete"
+        private const val INITIAL_MIRROR = "initial_bookmark_mirror"
+        private const val MIRROR_COMPLETE = "bookmark_mirror_complete"
+        private const val MIRROR_CURSOR = "bookmark_mirror_cursor"
+        private const val RECONCILE_MIRROR = "reconcile_bookmark_mirror"
 
         private fun sharingProgress(context: Context) =
             context.getSharedPreferences("work_metadata_sharing", Context.MODE_PRIVATE)
+
+        internal fun scheduleMirrorReconciliation(context: Context) {
+            val request = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
+                .setInputData(workDataOf(RECONCILE_MIRROR to true))
+                .setInitialDelay(10, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork("work_metadata_reconcile_bookmark_mirror", ExistingWorkPolicy.KEEP, request)
+        }
 
         @JvmStatic
         fun schedule(context: Context) {
@@ -167,6 +215,14 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             val manager = WorkManager.getInstance(context)
             manager.enqueueUniquePeriodicWork("work_metadata_maintenance", ExistingPeriodicWorkPolicy.KEEP, request)
             val progress = sharingProgress(context)
+            if (!progress.getBoolean(MIRROR_COMPLETE, false)) {
+                val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
+                    .setInputData(workDataOf(INITIAL_MIRROR to true))
+                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+                    .setInitialDelay(10, TimeUnit.SECONDS)
+                    .build()
+                manager.enqueueUniqueWork("work_metadata_bookmark_mirror", ExistingWorkPolicy.KEEP, adoption)
+            }
             if (!progress.getBoolean(WATCH_LATER_COMPLETE, false)) {
                 val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
                     .setInputData(workDataOf(INITIAL_WATCH_LATER to true))

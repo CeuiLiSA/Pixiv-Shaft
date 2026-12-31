@@ -8,6 +8,7 @@ import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.Params
 import ceui.pixiv.actions.PixivActionQueue
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.mirror.BookmarkMirrorMetadata
 import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
@@ -52,6 +53,7 @@ class BookmarkLibraryFragment :
     BookmarkFilterSheet.Host {
 
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
+    @Inject lateinit var mirrorMetadata: BookmarkMirrorMetadata
 
     @Inject lateinit var pixivActionQueue: PixivActionQueue
 
@@ -76,7 +78,7 @@ class BookmarkLibraryFragment :
         // 零捕获：只捕获兄弟 VM（同一 ViewModelStore、同生命周期），不碰 Fragment。
         // bind 是幂等的，谁先初始化都行。
         val vm = libraryViewModel.also { it.bind(initialShelf, initialTag = initialTag) }
-        BookmarkLibraryFeedSource(vm, MirrorContentType.ILLUST)
+        BookmarkLibraryFeedSource(vm, MirrorContentType.ILLUST, mirrorMetadata)
     }
 
     private var ui: BookmarkLibraryUi? = null
