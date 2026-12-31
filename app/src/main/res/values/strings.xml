@@ -322,7 +322,7 @@
     <string name="setting_original_cache_quota_range_max">4 GB</string>
     <string name="string_102">清除 GIF 缓存</string>
     <string name="clear_bulk_download_cache">管理下载关联数据</string>
-    <string name="clear_bulk_download_cache_message">下载管理里的「已完成」「队列」列表会清空，跟第一次打开 app 一样。\n（已经下载到本地的图片和小说不会被删除。）</string>
+    <string name="clear_bulk_download_cache_message">确定清空下载记录、队列、暂存和下载独占数据吗？其他地方还在用的资料、已保存的图片和小说都会保留。</string>
     <string name="clear_bulk_download_cache_progress">正在清除下载关联数据…</string>
     <string name="clear_bulk_download_cache_queue_not_empty">批量队列不为空！未执行清理</string>
     <string name="clear_bulk_download_cache_failed">清理未完成，请稍后重试</string>
@@ -333,7 +333,7 @@
     <string name="download_cache_action_wipe">清空全部</string>
     <string name="download_cache_slim_progress">正在深度瘦身下载数据…</string>
     <string name="download_cache_slim_success">瘦身完成！优化了 %1$d 条记录，释放约 %2$s 空间</string>
-    <string name="download_cache_manage_message">已完成下载：%1$d 条（旧版内联 JSON 约 %2$s）\n\nwork_metadata 库\n下载独占：%3$s\n非下载独占（共享）：%4$s\n\n已完成队列残留：%5$d 条（约 %6$s）\n下载暂存：约 %7$s\n\n【深度瘦身】压缩旧元数据并整理主库空间。\n【清空全部】删除主库中的已完成下载记录，并一同清理 work_metadata 库中仅供下载使用的数据。清除的是 App 内的作品记录，已保存的图片和小说文件会保留。</string>
+    <string name="download_cache_manage_message">已完成下载 %1$d 条\n旧版记录约 %2$s\n下载独占 %3$s\n共享分摊 %4$s\n已完成任务残留 %5$d 条（约 %6$s）\n下载暂存约 %7$s\n\n「深度瘦身」压缩旧版记录，清理已完成任务的残留数据和暂存，保留下载记录。\n「清空全部」删除下载记录、队列、暂存和下载独占数据。其他地方还在用的资料、已保存的图片和小说都会保留。</string>
     <string name="db_stall_title">数据库发生死锁/长排队</string>
     <string name="db_stall_message">本地数据库现在响应很慢，读写都在排队。这段时间里，列表可能空白、按钮点了没反应、下载进度不更新。已经下载到本机的文件不受影响，也不会丢数据。\n\n先等一会儿——库恢复正常后这个提示会自动关闭。如果一直不恢复，点「复制日志」把现场信息发给开发者。</string>
     <string name="db_stall_copy_log">复制日志</string>

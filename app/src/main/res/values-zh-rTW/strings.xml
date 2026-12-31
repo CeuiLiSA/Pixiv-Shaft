@@ -298,7 +298,7 @@
     <string name="setting_original_cache_quota_range_max">4 GB</string>
     <string name="string_102">清除 GIF 快取</string>
     <string name="clear_bulk_download_cache">管理下載關聯資料</string>
-    <string name="clear_bulk_download_cache_message">下載管理裡的「已完成」「佇列」清單會被清空，跟第一次打開 app 一樣。\n（已下載到本機的圖片和小說不會被刪除。）</string>
+    <string name="clear_bulk_download_cache_message">確定清空下載紀錄、佇列、暫存和下載專用資料嗎？其他功能仍在使用的資料、已儲存的圖片和小說都會保留。</string>
     <string name="clear_bulk_download_cache_progress">正在清除下載關聯資料…</string>
     <string name="clear_bulk_download_cache_queue_not_empty">批次下載佇列不為空！未執行清理</string>
     <string name="clear_bulk_download_cache_failed">清理未完成，請稍後再試</string>
@@ -309,7 +309,7 @@
     <string name="download_cache_action_wipe">清空全部</string>
     <string name="download_cache_slim_progress">正在對下載關聯資料進行深度瘦身…</string>
     <string name="download_cache_slim_success">瘦身完成！優化了 %1$d 條記錄，釋放約 %2$s 空間</string>
-    <string name="download_cache_manage_message">已完成下載：%1$d 筆（舊版內嵌 JSON 約 %2$s）\n\nwork_metadata 庫\n下載獨占：%3$s\n非下載獨占（共享）：%4$s\n\n已完成佇列殘留：%5$d 筆（約 %6$s）\n下載暫存：約 %7$s\n\n【深度瘦身】壓縮舊中繼資料並整理主資料庫空間。\n【清空全部】刪除主資料庫中的已完成下載紀錄，並一同清理 work_metadata 庫中僅供下載使用的資料。清除的是 App 內的作品紀錄，已儲存的圖片和小說檔案會保留。</string>
+    <string name="download_cache_manage_message">已完成下載 %1$d 筆\n舊版紀錄約 %2$s\n下載專用 %3$s\n共用分攤 %4$s\n已完成任務殘留 %5$d 筆（約 %6$s）\n下載暫存約 %7$s\n\n「深度瘦身」壓縮舊版紀錄，清理已完成任務的殘留資料和暫存，保留下載紀錄。\n「清空全部」刪除下載紀錄、佇列、暫存和下載專用資料。其他功能仍在使用的資料、已儲存的圖片和小說都會保留。</string>
     <string name="db_stall_title">資料庫發生死鎖/長排隊</string>
     <string name="db_stall_message">本機資料庫現在回應很慢，讀寫都在排隊。這段時間裡，清單可能空白、按鈕點了沒反應、下載進度不更新。已經下載到本機的檔案不受影響，也不會遺失資料。\n\n先等一下——資料庫恢復正常後這個提示會自動關閉。如果一直不恢復，點「複製日誌」把現場資訊傳給開發者。</string>
     <string name="db_stall_copy_log">複製日誌</string>
