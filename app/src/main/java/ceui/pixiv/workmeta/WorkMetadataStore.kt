@@ -528,14 +528,15 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     /** Only needed between staging and finishWrite. The journal stores the resolved revision. */
     internal class Publication(val observation: EngagementObservation?)
 
-    internal fun recordPublishedObservation(download: PendingDownload, consumer: String) {
-        val sample = download.publication?.observation ?: return
-        onWriter {
+    /** Only statistics may overlap Room. The snapshot and recovery receipt are already durable. */
+    internal fun recordPublishedObservation(download: PendingDownload, consumer: String): CompletableFuture<Unit>? {
+        val sample = download.publication?.observation ?: return null
+        return enqueueWrite {
             // Pages from one fetch have the same order, even when their download times differ.
             // Keep this hint with the pin so release and reclamation cannot leave it behind.
             val pin = knownPins.get(Pin(Reference(download.key, download.revision), consumer))
             val recorded = pin?.observation
-            if (recorded != null && recorded.order >= sample.order && recorded.counts == sample.counts) return@onWriter
+            if (recorded != null && recorded.order >= sample.order && recorded.counts == sample.counts) return@enqueueWrite
             val db = writeDatabase()
             db.writeTransaction { WorkEngagementWriter(db).use { it.write(download.key, sample, sample) } }
             pin?.observation = sample
@@ -1064,7 +1065,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         openedDatabase ?: database.writableDatabase.also { openedDatabase = it }
 
     // Synchronous callers may publish their Room references only after the value transaction commits.
-    private fun <T> onWriter(action: () -> T): T {
+    private fun <T> onWriter(action: () -> T): T = enqueueWrite(action).awaitCommit()
+
+    private fun <T> enqueueWrite(action: () -> T): CompletableFuture<T> {
         val result = CompletableFuture<T>()
         writer.execute {
             try {
@@ -1073,7 +1076,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 result.completeExceptionally(error)
             }
         }
-        return result.awaitCommit()
+        return result
     }
 
     private fun <T> CompletableFuture<T>.awaitCommit(): T =

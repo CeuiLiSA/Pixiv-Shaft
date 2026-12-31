@@ -100,17 +100,18 @@ class DownloadMetadata @Inject constructor(
                     .onFailure { Timber.w(it, "Could not cancel unpublished download metadata") }
                 throw error
             }
-            if (pending != null) {
-                applyMetadataReference(record, pending)
-                runCatching { store.recordPublishedObservation(pending, CONSUMER) }
-                    .onFailure { Timber.w(it, "Could not update published download engagement") }
-            }
+            if (pending != null) applyMetadataReference(record, pending)
+            val observation = pending?.let { store.recordPublishedObservation(it, CONSUMER) }
             try {
                 if (taskId == null) dao.insertDownload(record) else dao.finishDownloadRecord(record, taskId)
             } catch (error: Exception) {
                 if (pending == null) throw RecordWriteException(error)
                 Timber.w(error, "Download record remains in the metadata journal for replay")
                 return@withLock false
+            } finally {
+                // Do not hold a Room transaction while waiting for the independent metadata writer.
+                if (observation != null) runCatching { observation.join() }
+                    .onFailure { Timber.w(it, "Could not update published download engagement") }
             }
             if (pending != null) store.acknowledgeDownload(pending)
             true
