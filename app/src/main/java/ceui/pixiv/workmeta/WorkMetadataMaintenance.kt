@@ -5,11 +5,15 @@ import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.utils.Params
 import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.download.DownloadMetadata
 import dagger.hilt.EntryPoint
@@ -39,6 +43,12 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         val task = currentCoroutineContext()
         try {
             val downloads = dependencies.downloadMetadata()
+            val initialSharing = inputData.getBoolean(INITIAL_SHARING, false)
+            if (initialSharing) {
+                if (!shareHistory(dependencies, initial = true) { task.ensureActive() }) return@withContext Result.retry()
+                downloads.reconcilePins { task.ensureActive() }
+                return@withContext Result.success()
+            }
             if (downloads.recoverPendingDownloads(applicationContext) { task.ensureActive() } > 0) {
                 ManagerReactive.pokeDoneTable()
             }
@@ -52,6 +62,9 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             }
             dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
             downloads.reconcilePins { task.ensureActive() }
+            if (sharingProgress(applicationContext).getBoolean(SHARING_COMPLETE, false) &&
+                !shareHistory(dependencies, initial = false) { task.ensureActive() }
+            ) return@withContext Result.retry()
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -61,8 +74,52 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         }
     }
 
+    private fun shareHistory(dependencies: Dependencies, initial: Boolean, checkActive: () -> Unit): Boolean {
+        val progress = sharingProgress(applicationContext)
+        if (initial && progress.getBoolean(SHARING_COMPLETE, false)) return true
+        val db = dependencies.appDatabase()
+        val dao = db.localHistoryDao()
+        val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
+        var changed = false
+        try {
+            for (cloud in listOf(false, true)) {
+                val cursorKey = if (cloud) "cloud_row" else "local_row"
+                var after = progress.getLong(cursorKey, 0)
+                if (after == FINISHED_PAGE) continue
+                while (true) {
+                    checkActive()
+                    val page = if (cloud) dao.cloudSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
+                    else dao.localSharingPage(after, SHARE_BATCH_SIZE, Params.NOVEL_KEY)
+                    if (page.isEmpty()) {
+                        progress.edit().putLong(cursorKey, FINISHED_PAGE).apply()
+                        break
+                    }
+                    for (row in page) {
+                        checkActive()
+                        val snapshot = dependencies.localHistoryMetadata().prepareSharingRow(db, row, cloud)
+                        if (snapshot != null && dependencies.downloadMetadata().shareSnapshot(snapshot) > 0) changed = true
+                    }
+                    after = page.last().storageRowId
+                    progress.edit().putLong(cursorKey, after).apply()
+                    if (SystemClock.elapsedRealtime() >= deadline) return false
+                }
+            }
+            progress.edit().remove("local_row").remove("cloud_row").putBoolean(SHARING_COMPLETE, true).apply()
+            return true
+        } finally {
+            if (changed) ManagerReactive.pokeDoneTable()
+        }
+    }
+
     companion object {
         private const val RECLAIM_BUDGET_MS = 10_000L
+        private const val SHARE_BATCH_SIZE = 32
+        private const val FINISHED_PAGE = -1L
+        private const val INITIAL_SHARING = "initial_sharing"
+        private const val SHARING_COMPLETE = "sharing_complete"
+
+        private fun sharingProgress(context: Context) =
+            context.getSharedPreferences("work_metadata_sharing", Context.MODE_PRIVATE)
 
         @JvmStatic
         fun schedule(context: Context) {
@@ -73,9 +130,16 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             val request = PeriodicWorkRequestBuilder<WorkMetadataMaintenance>(12, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "work_metadata_maintenance", ExistingPeriodicWorkPolicy.KEEP, request,
-            )
+            val manager = WorkManager.getInstance(context)
+            manager.enqueueUniquePeriodicWork("work_metadata_maintenance", ExistingPeriodicWorkPolicy.KEEP, request)
+            if (!sharingProgress(context).getBoolean(SHARING_COMPLETE, false)) {
+                val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
+                    .setInputData(workDataOf(INITIAL_SHARING to true))
+                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+                    .setInitialDelay(10, TimeUnit.SECONDS)
+                    .build()
+                manager.enqueueUniqueWork("work_metadata_share_existing", ExistingWorkPolicy.KEEP, adoption)
+            }
         }
     }
 }

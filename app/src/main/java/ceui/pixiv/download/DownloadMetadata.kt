@@ -6,11 +6,14 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.provider.MediaStore
 import androidx.annotation.WorkerThread
+import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.database.DownloadIdExtractor
 import ceui.lisa.utils.Params
 import ceui.pixiv.download.importer.DownloadImporter
+import ceui.pixiv.workmeta.EngagementObservation
+import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import com.google.gson.JsonObject
@@ -23,6 +26,13 @@ import java.io.FileNotFoundException
 import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlin.concurrent.read
 import kotlin.concurrent.withLock
 import kotlin.concurrent.write
@@ -39,6 +49,29 @@ class DownloadMetadata @Inject constructor(
     private val publications = ReentrantReadWriteLock(true)
     private val fileLocks = Array(64) { ReentrantLock() }
     private val cardMetadata = DownloadCardMetadataCache()
+    private val snapshotModel = DownloadWorkSnapshot()
+    private val sharing = Channel<HistorySnapshot>(64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    internal data class HistorySnapshot(val reference: WorkMetadataStore.Reference, val observedAt: Long)
+
+    init {
+        sharingScope.launch {
+            for (snapshot in sharing) {
+                try {
+                    if (shareSnapshot(snapshot) > 0) ManagerReactive.pokeDoneTable()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Timber.w(error, "Could not share history metadata with downloads")
+                }
+            }
+        }
+    }
+
+    internal fun offerSharing(snapshot: HistorySnapshot) {
+        sharing.trySend(snapshot)
+    }
 
     class RecordWriteException(error: Exception) : IllegalStateException("Could not persist the completed download", error)
 
@@ -77,11 +110,21 @@ class DownloadMetadata @Inject constructor(
         val json = record.illustGson?.takeIf(String::isNotBlank) ?: return null
         return try {
             val key = key(record) ?: error("Missing work ID")
-            val summary = summarize(json, key.id)
+            val work = JsonParser.parseString(json).asJsonObject
+            val summary = summarize(work, key.id)
+            val candidates = runCatching { store.historySnapshots(key) }.getOrElse {
+                Timber.w(it, "Could not look up a shared download snapshot")
+                emptyList()
+            }
+            val fields = if (candidates.isNotEmpty()) snapshotModel.fields(key, json, work) else null
+            val shared = fields?.let { candidates.firstOrNull { ref -> readSnapshotFields(ref) == fields } }
             val pending = WorkMetadataStore.PendingDownload(key, UUID.randomUUID().toString(), record.fileName,
-                record.filePath ?: error("Missing destination"), record.page, record.downloadTime, summary.searchText, taskId)
-            store.putDownload(pending, json, summary.completeness, CONSUMER)
-            pending
+                record.filePath ?: error("Missing destination"), record.page, record.downloadTime, summary.searchText,
+                taskId = taskId, revision = shared?.revision ?: WorkMetadataStore.CURRENT,
+            )
+            store.putDownload(pending, json, summary.completeness, CONSUMER,
+                EngagementObservation.from(work, record.downloadTime, record.metadataFetchedAt),
+            )
         } catch (error: Exception) {
             Timber.w(error, "Could not separate download metadata; using the record payload")
             null
@@ -93,7 +136,7 @@ class DownloadMetadata @Inject constructor(
 
     private fun applyMetadataReference(record: DownloadEntity, pending: WorkMetadataStore.PendingDownload) {
         record.illustId = pending.key.id
-        record.metadataRevision = WorkMetadataStore.CURRENT
+        record.metadataRevision = pending.revision
         record.metadataSearchText = pending.searchText
         record.illustGson = null
     }
@@ -204,10 +247,12 @@ class DownloadMetadata @Inject constructor(
         dao.insertIgnoreAll(records)
     }
 
-    fun enrichImported(illustId: Long, json: String) = publications.write {
+    fun enrichImported(illustId: Long, json: String, fetchedAt: Long = 0) = publications.write {
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, illustId)
-        val summary = summarize(json, key.id)
-        store.putCurrent(key, json, summary.completeness, System.currentTimeMillis(), CONSUMER)
+        val work = JsonParser.parseString(json).asJsonObject
+        val summary = summarize(work, key.id)
+        val now = System.currentTimeMillis()
+        store.putCurrent(key, json, summary.completeness, now, CONSUMER, EngagementObservation.from(work, now, fetchedAt))
         dao.markDownloadMetadataEnriched(illustId, Params.NOVEL_KEY, summary.searchText)
     }
 
@@ -236,23 +281,89 @@ class DownloadMetadata @Inject constructor(
 
     data class StoredReference(val illustId: Long, val novel: Boolean, val revision: String)
 
+    data class ShareSource(val revision: String?, val inlineJson: String?, val recordedAt: Long)
+
+    internal fun workHasDownloads(key: WorkMetadataKey): Boolean =
+        dao.hasDownloadWork(key.id, Params.NOVEL_KEY, key.kind == WorkMetadataKey.Kind.NOVEL)
+
+    internal fun engagementFor(illustIds: Set<Long>): Map<Long, WorkEngagement> =
+        store.readEngagement(illustIds.filter { it > 0 }.mapTo(linkedSetOf()) {
+            WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, it)
+        }).mapKeys { it.key.id }
+
+    private fun readSnapshotFields(reference: WorkMetadataStore.Reference): DownloadWorkSnapshot.Fields? =
+        readValue(reference.key, reference.revision, null)?.let { snapshotModel.fields(reference.key, it) }
+
+    internal fun shareSnapshot(snapshot: HistorySnapshot): Int {
+        val (target, observedAt) = snapshot
+        val key = target.key
+        if (!workHasDownloads(key)) return 0
+        val payload = readValue(key, target.revision, null) ?: return 0
+        val targetFields = readSnapshotFields(target) ?: return 0
+        val novel = key.kind == WorkMetadataKey.Kind.NOVEL
+        val sources = dao.metadataShareSources(key.id, Params.NOVEL_KEY, novel)
+        val fixedHistory = store.historySnapshots(key).mapTo(hashSetOf(), WorkMetadataStore.Reference::revision)
+        val compatible = sources.mapNotNull { source ->
+            val raw = source.inlineJson?.takeIf { it.isNotBlank() && !isImportStub(it) }
+                ?: source.revision?.let { readValue(key, resolvedRevision(it), null) }
+                ?: return@mapNotNull null
+            if (snapshotModel.fields(key, raw) == targetFields) source to raw else null
+        }
+        val targetJson = JsonParser.parseString(payload).asJsonObject
+        if (compatible.isEmpty()) return 0
+        return publications.write {
+            // A concurrent completion can replace CURRENT after the comparison. Fixed revisions are immutable.
+            val stable = compatible.filter { (source, raw) ->
+                source.revision?.let(::resolvedRevision) != WorkMetadataStore.CURRENT ||
+                    source.inlineJson == raw || readValue(key, WorkMetadataStore.CURRENT, null) == raw
+            }
+            if (stable.isEmpty()) return@write 0
+            val toRepoint = stable.filterNot { (source, _) ->
+                source.revision == target.revision || source.revision in fixedHistory
+            }
+            val shared = if (toRepoint.isEmpty()) {
+                // Another compatible history revision already owns the downloads. Keep that pin and hydrate its counts.
+                WorkMetadataStore.Reference(key, requireNotNull(stable.first().first.revision))
+            } else target
+            val observations = buildList {
+                for ((source, raw) in toRepoint) {
+                    EngagementObservation.from(JsonParser.parseString(raw).asJsonObject, source.recordedAt)?.let(::add)
+                }
+                EngagementObservation.from(targetJson, observedAt)?.let(::add)
+            }
+            if (!store.retainSharedSnapshot(shared, CONSUMER, observations)) return@write 0
+            val changed = dao.repointDownloadMetadata(
+                key.id, Params.NOVEL_KEY, novel, target.revision, summarize(targetJson, key.id).searchText,
+                toRepoint.map { it.first },
+            )
+            val candidates = toRepoint.mapNotNullTo(linkedSetOf()) { (source, _) ->
+                source.revision?.let { WorkMetadataStore.Pin(WorkMetadataStore.Reference(key, resolvedRevision(it)), CONSUMER) }
+            }
+            candidates.add(WorkMetadataStore.Pin(shared, CONSUMER))
+            releaseUnused(candidates.toList())
+            changed
+        }
+    }
+
+    private fun resolvedRevision(revision: String): String =
+        if (revision == IMPORTED) WorkMetadataStore.CURRENT else revision
+
     internal fun reconcilePins(checkActive: () -> Unit = {}) {
         store.forEachPinBatch(CONSUMER, checkActive) { pins ->
             val downloads = pins.filter { it.consumer == CONSUMER }
             if (downloads.isEmpty()) return@forEachPinBatch
-            publications.write {
-                val ids = downloads.map { it.reference.key.id }.distinct()
-                val held = dao.downloadMetadataReferences(ids, Params.NOVEL_KEY).mapTo(hashSetOf()) { row ->
-                    val kind = if (row.novel) WorkMetadataKey.Kind.NOVEL else WorkMetadataKey.Kind.ILLUST
-                    val revision = if (row.revision == IMPORTED) WorkMetadataStore.CURRENT else row.revision
-                    WorkMetadataStore.Reference(WorkMetadataKey(kind, row.illustId), revision)
-                }
-                val pending = store.pendingDownloadKeys(ids)
-                store.release(downloads.filterNot { (reference) ->
-                    reference in held || (reference.revision == WorkMetadataStore.CURRENT && reference.key in pending)
-                })
-            }
+            publications.write { releaseUnused(downloads) }
         }
+    }
+
+    private fun releaseUnused(pins: List<WorkMetadataStore.Pin>) {
+        val ids = pins.map { it.reference.key.id }.distinct()
+        val held = dao.downloadMetadataReferences(ids, Params.NOVEL_KEY).mapTo(hashSetOf()) { row ->
+            val kind = if (row.novel) WorkMetadataKey.Kind.NOVEL else WorkMetadataKey.Kind.ILLUST
+            WorkMetadataStore.Reference(WorkMetadataKey(kind, row.illustId), resolvedRevision(row.revision))
+        }
+        val pending = store.pendingDownloadReferences(ids)
+        store.release(pins.filterNot { it.reference in held || it.reference in pending })
     }
 
 
@@ -266,7 +377,9 @@ class DownloadMetadata @Inject constructor(
 
         val key = key(record) ?: return@write
         val novel = key.kind == WorkMetadataKey.Kind.NOVEL
-        if (!dao.hasDownloadMetadataReference(key.id, Params.NOVEL_KEY, novel)) {
+        if (!dao.hasDownloadMetadataReference(key.id, Params.NOVEL_KEY, novel) &&
+            store.pendingDownloadReferences(listOf(key.id)).none { it.key == key }
+        ) {
             store.removeConsumer(CONSUMER, key)
         }
     }
@@ -307,8 +420,10 @@ class DownloadMetadata @Inject constructor(
     private data class Summary(val searchText: String, val completeness: Int)
 
 
-    private fun summarize(json: String, workId: Long): Summary {
-        val work = JsonParser.parseString(json).asJsonObject
+    private fun summarize(json: String, workId: Long): Summary =
+        summarize(JsonParser.parseString(json).asJsonObject, workId)
+
+    private fun summarize(work: JsonObject, workId: Long): Summary {
         require(work.get("id")?.asLong == workId) { "Download record and metadata use different work IDs" }
         val user = work.get("user") as? JsonObject
         val series = work.get("series") as? JsonObject

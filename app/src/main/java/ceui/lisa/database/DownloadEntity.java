@@ -3,6 +3,7 @@ package ceui.lisa.database;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Ignore;
 import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
@@ -36,6 +37,17 @@ public final class DownloadEntity implements Serializable {
     private String metadataRevision;
     private String metadataSearchText;
     private long downloadTime;
+
+    @Ignore
+    private transient long metadataFetchedAt;
+
+    public long getMetadataFetchedAt() {
+        return metadataFetchedAt;
+    }
+
+    public void setMetadataFetchedAt(long metadataFetchedAt) {
+        this.metadataFetchedAt = metadataFetchedAt;
+    }
 
     /**
      * 作品自身 id（插画 / 小说），v38 新增的索引列。之前判断“这幅画下过没”要对 illustGson

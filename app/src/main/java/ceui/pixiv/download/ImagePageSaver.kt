@@ -411,6 +411,7 @@ class ImagePageSaver @Inject constructor(
                             illustGson = DownloadRecordSlim.createIllustJson(illust)
                             fileName = FileCreator.customFileName(illust, page)
                             downloadTime = System.currentTimeMillis()
+                            metadataFetchedAt = illust.metadataFetchedAt
                             filePath = handle.uri.toString()
                             // v41 的 page 列 —— 与 Manager 成功分支一致，让按 (illustId, page) 的
                             // 查询也能命中「保存这一张」写下的记录。

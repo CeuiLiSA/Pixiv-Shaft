@@ -169,6 +169,35 @@ class WorkMetadataStoreTest {
         assertEquals(WorkMetadataStore.ReclaimBatch(1, false), store.reclaimCooled(now + WorkMetadataStore.RETENTION_MS))
     }
 
+    @Test fun v4JournalKeepsCurrentReceiptsAfterRevisionColumnIsAdded() {
+        val app = RuntimeEnvironment.getApplication()
+        val receipt = WorkMetadataStore.PendingDownload(key, "v4", "42.png", "file:///42.png", 0, 1, "work")
+        store.putDownload(receipt, "metadata", 1, "downloads")
+        SQLiteDatabase.openDatabase(app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("ALTER TABLE work_metadata_pending_download RENAME TO receipt_v5")
+            db.execSQL(
+                """CREATE TABLE work_metadata_pending_download (
+                    file_name TEXT PRIMARY KEY NOT NULL, file_path TEXT NOT NULL, kind TEXT NOT NULL,
+                    work_id INTEGER NOT NULL, page INTEGER NOT NULL, download_time INTEGER NOT NULL,
+                    search_text TEXT NOT NULL, token TEXT NOT NULL UNIQUE, task_uuid TEXT
+                ) WITHOUT ROWID""",
+            )
+            db.execSQL(
+                """INSERT INTO work_metadata_pending_download
+                    SELECT file_name, file_path, kind, work_id, page, download_time, search_text, token, task_uuid FROM receipt_v5""",
+            )
+            db.execSQL("DROP TABLE receipt_v5")
+            db.execSQL("CREATE INDEX work_metadata_download_by_work ON work_metadata_pending_download(work_id, kind)")
+            db.execSQL("DROP TABLE work_metadata_engagement")
+            db.version = 4
+        }
+
+        val reopened = WorkMetadataStore(app)
+        assertEquals(listOf(receipt), reopened.pendingDownloads(null, 8))
+        assertEquals("metadata", reopened.read(key))
+        assertEquals(setOf(WorkMetadataStore.Reference(key)), reopened.pendingDownloadReferences(listOf(key.id)))
+    }
+
     @Test fun receiptFailureRollsBackTheValueAndPinAndCanBeRetried() {
         assertNull(store.read(key))
         val app = RuntimeEnvironment.getApplication()

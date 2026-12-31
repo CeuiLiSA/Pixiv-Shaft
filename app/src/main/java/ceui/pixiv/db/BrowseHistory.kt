@@ -132,14 +132,14 @@ class BrowseHistory internal constructor(
 
     fun recordIllust(illust: Illust) {
         val type = if (illust.type == "manga") "manga" else "illust"
-        capture(type, illust.id.toLong()) { gson.toJson(illust) }
+        capture(type, illust.id.toLong(), illust.metadataFetchedAt) { gson.toJson(illust) }
     }
 
     fun recordNovel(novel: Novel) = capture("novel", novel.id.toLong()) { gson.toJson(novel) }
 
     fun recordUser(user: User) = capture("user", user.id) { gson.toJson(user) }
 
-    private fun capture(type: String, id: Long, payload: () -> String) {
+    private fun capture(type: String, id: Long, fetchedAt: Long = 0, payload: () -> String) {
         val state = settings.current() ?: return
         if (!state.isSaveViewHistory || id <= 0) return
         val owner = captureViewer()
@@ -149,7 +149,7 @@ class BrowseHistory internal constructor(
             val snapshot = payload()
             val record = HistoryRecord(owner.uid, type, id, viewedAt, titleFromSnapshot(snapshot), snapshot)
             val operation = if (wasSyncEnabled && syncRequested()) visitOperation(owner, record) else null
-            if (recordLocal(record, operation)) {
+            if (recordLocal(record, operation, fetchedAt = fetchedAt)) {
                 publishLocalChange(owner.uid, record.toCursor())
                 if (operation != null) historySync.get().wakeQueue(owner)
             }
@@ -282,8 +282,9 @@ class BrowseHistory internal constructor(
         return recordLocal(record, operation, keepExistingOnTie = true)
     }
 
-    private fun recordLocal(row: HistoryRecord, operation: HistoryOperation?, keepExistingOnTie: Boolean = false): Boolean =
-        metadata?.record(db, row, operation, keepExistingOnTie) ?: dao.record(row, operation, keepExistingOnTie)
+    private fun recordLocal(
+        row: HistoryRecord, operation: HistoryOperation?, keepExistingOnTie: Boolean = false, fetchedAt: Long = 0,
+    ): Boolean = metadata?.record(db, row, operation, keepExistingOnTie, fetchedAt) ?: dao.record(row, operation, keepExistingOnTie)
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
         publishLocalChange(owner.uid)

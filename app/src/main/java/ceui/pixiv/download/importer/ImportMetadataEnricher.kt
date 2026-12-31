@@ -80,7 +80,7 @@ object ImportMetadataEnricher {
                 } else {
                     val json = ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(illust)
 
-                    val result = runCatching { metadata.enrichImported(illustId, json) }
+                    val result = runCatching { metadata.enrichImported(illustId, json, illust.metadataFetchedAt) }
                     if (result.isSuccess) {
                         ManagerReactive.pokeDoneTable()
                         done++

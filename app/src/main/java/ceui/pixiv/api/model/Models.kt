@@ -185,6 +185,7 @@ data class Illust(
     @Transient val trendingScore: Float? = null,
     /** 当前缓存条目的空简介已由 Web 确认。 */
     @Transient val isWebCaptionEmpty: Boolean = false,
+    @Transient val metadataFetchedAt: Long = 0,
 ) : Serializable, ModelObject, Deduplicatable {
 
     override fun getDuplicateKey(): Any = id

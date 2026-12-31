@@ -53,6 +53,7 @@ object UgoiraDownloadRecord {
                 // 反复捞起来重解析文件名。
                 page = 0
                 downloadTime = System.currentTimeMillis()
+                metadataFetchedAt = illust.metadataFetchedAt
                 illustGson = ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(illust)
             }
             if (!DownloadMetadata.from(Shaft.getContext()).insert(entity)) return

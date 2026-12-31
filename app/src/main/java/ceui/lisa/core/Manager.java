@@ -1422,6 +1422,7 @@ public class Manager {
                     record.setIllustGson(ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(downloadItem.getIllust()));
                     record.setFileName(downloadItem.getName());
                     record.setDownloadTime(System.currentTimeMillis());
+                    record.setMetadataFetchedAt(downloadItem.getIllust().getMetadataFetchedAt());
                     record.setFilePath(factory.getFileUri().toString());
                     record.setIllustId(downloadItem.getIllust().getId());
                     record.setPage(downloadItem.getIndex());

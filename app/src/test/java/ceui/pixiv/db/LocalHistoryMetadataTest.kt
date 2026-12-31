@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.room.Room
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
+import ceui.lisa.utils.Params
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
@@ -175,6 +176,136 @@ class LocalHistoryMetadataTest {
         assertEquals(0, store.reclaimCooled().deleted)
         assertEquals(1, store.reclaimCooled(afterCooldown()).deleted)
         assertNull(store.read(key, revision))
+    }
+
+    @Test fun historyFirstReusesSnapshotForAnimationAndNovelAndWipeKeepsHistory() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val animation = """{"id":42,"title":"Motion","type":"ugoira","visible":true,"meta_single_page":{"original_image_url":"https://img.invalid/42.png"},"caption":"Detail","total_view":140}"""
+        val novel = """{"id":42,"title":"Story","series":{"id":3,"title":"Series"},"caption":"Synopsis"}"""
+        assertTrue(metadata.record(db, row(11, animation).copy(viewedAt = 80), null))
+        assertTrue(metadata.record(db, row(11, novel).copy(viewedAt = 80, targetType = "novel"), null))
+        val animationRevision = local.metadataRevision(11, "illust", 42)
+        val novelRevision = local.metadataRevision(11, "novel", 42)
+        assertTrue(downloads.insert(download("42.gif", animation.replace("\"caption\":\"Detail\",", "").replace("140", "100"), 60)))
+        assertTrue(downloads.insert(download(Params.NOVEL_KEY + "42", novel.replace(",\"caption\":\"Synopsis\"", ""), 60)))
+
+        assertNotNull(animationRevision)
+        assertNotNull(novelRevision)
+        assertEquals(animationRevision, db.downloadDao().getDownloadByFileName("42.gif").metadataRevision)
+        assertEquals(novelRevision, db.downloadDao().getDownloadByFileName(Params.NOVEL_KEY + "42").metadataRevision)
+        assertNull(store.read(key))
+        assertEquals(140, downloads.engagementFor(setOf(42L))[42]?.views)
+        assertTrue(downloads.storageUsage().sharedAllocatedBytes > 0)
+
+        downloads.clearAll()
+        downloads.reclaimRetiredDownloads()
+        assertEquals(animation, store.read(key, checkNotNull(animationRevision)))
+        assertEquals(novel, store.read(key.copy(kind = WorkMetadataKey.Kind.NOVEL), checkNotNull(novelRevision)))
+    }
+
+    @Test fun backfillRepointsCompatiblePagesAndRetiresOnlyTheSlimVersion() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val slim = """{"id":42,"title":"Work","type":"illust","page_count":2,"total_view":300,"total_bookmarks":90,"meta_single_page":{"original_image_url":"https://img.invalid/p0.png"},"meta_pages":[{"image_urls":{"original":"https://img.invalid/p0.png"}},{"image_urls":{"original":"p1.png"}}]}"""
+        val full = slim.replace("\"p1.png\"", "\"https://img.invalid/p1.png\"")
+            .replace("\"total_view\":300,\"total_bookmarks\":90,", "\"total_view\":250,\"total_bookmarks\":0,\"caption\":\"Full\",")
+        assertTrue(downloads.insert(download("42_p0.png", slim, 100)))
+        assertTrue(downloads.insert(download("42_p1.png", slim, 101)))
+        assertTrue(local.record(row(11, full).copy(viewedAt = 200), null))
+        val candidate = local.localSharingPage(0, 32, Params.NOVEL_KEY).single()
+        val snapshot = requireNotNull(metadata.prepareSharingRow(db, candidate, cloud = false))
+        assertEquals(2, downloads.shareSnapshot(snapshot))
+        assertEquals(0, downloads.shareSnapshot(snapshot))
+        assertEquals(snapshot.reference.revision, db.downloadDao().getDownloadByFileName("42_p1.png").metadataRevision)
+        assertEquals(full, downloads.read(db.downloadDao().getDownloadByFileName("42_p0.png")))
+        assertEquals(250, downloads.engagementFor(setOf(42L))[42]?.views)
+        assertEquals(0, downloads.engagementFor(setOf(42L))[42]?.bookmarks)
+        assertTrue(downloads.storageUsage().sharedAllocatedBytes > 0)
+
+        downloads.reclaimRetiredDownloads()
+        assertNull(store.read(key))
+        assertJson(full, metadata.restore(page(11)).single().payload)
+    }
+
+    @Test fun originalUrlMismatchKeepsDownloadValueAndTrustedCountWinsOverVisitTime() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val slim = """{"id":42,"title":"Work","type":"illust","total_view":10,"total_bookmarks":7,"meta_single_page":{"original_image_url":"https://img.invalid/full.png"}}"""
+        val history = slim.replace("full.png", "different.png").replace("10,", "100,")
+        assertTrue(downloads.insert(download("42.png", slim, 400).apply { metadataFetchedAt = 300 }))
+        assertTrue(metadata.record(db, row(11, history).copy(viewedAt = 900), null))
+        val revision = requireNotNull(local.metadataRevision(11, "illust", 42))
+        assertEquals(0, downloads.shareSnapshot(DownloadMetadata.HistorySnapshot(WorkMetadataStore.Reference(key, revision), 900)))
+        assertEquals(WorkMetadataStore.CURRENT, db.downloadDao().getDownloadByFileName("42.png").metadataRevision)
+        assertEquals(slim, downloads.read(db.downloadDao().getDownloadByFileName("42.png")))
+        assertEquals(10, downloads.engagementFor(setOf(42L))[42]?.views)
+
+        val fresh = slim.replace("\"total_view\":10,\"total_bookmarks\":7,", "\"total_view\":8,")
+        assertTrue(metadata.record(db, row(11, fresh).copy(viewedAt = 1_000), null, fetchedAt = 500))
+        val freshRevision = requireNotNull(local.metadataRevision(11, "illust", 42))
+        assertEquals(1, downloads.shareSnapshot(DownloadMetadata.HistorySnapshot(
+            WorkMetadataStore.Reference(key, freshRevision), 1_000,
+        )))
+        assertEquals(8, downloads.engagementFor(setOf(42L))[42]?.views)
+        assertEquals(7, downloads.engagementFor(setOf(42L))[42]?.bookmarks)
+    }
+
+    @Test fun cloudDetailCanShareAfterDownloadAndStaleGenerationDoesNotHydrateCounts() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val slim = """{"id":42,"title":"Work","total_view":10}"""
+        val full = """{"id":42,"title":"Work","total_view":30,"caption":"Detail"}"""
+        assertTrue(downloads.insert(download("42.png", slim, 5)))
+        assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
+        assertTrue(cloud.applyWindow(
+            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2, true,
+            listOf(HistoryCloudSummary("illust", 42, 20, title = "Work", rowVersion = 2)), 1,
+        ))
+        assertEquals(0, metadata.applyCloudDetails(
+            db, 11, "stale-generation", 2, listOf(HistoryCloudDetail("illust", 42, 200, 2, full.replace("30", "300"))),
+        ))
+        assertEquals(10, downloads.engagementFor(setOf(42L))[42]?.views)
+        assertEquals(1, metadata.applyCloudDetails(
+            db, 11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 20, 2, full)),
+        ))
+        val candidate = local.cloudSharingPage(0, 32, Params.NOVEL_KEY).single()
+        val snapshot = requireNotNull(metadata.prepareSharingRow(db, candidate, cloud = true))
+        assertEquals(1, downloads.shareSnapshot(snapshot))
+        assertEquals(30, downloads.engagementFor(setOf(42L))[42]?.views)
+        assertEquals(snapshot.reference.revision, db.downloadDao().getDownloadByFileName("42.png").metadataRevision)
+    }
+
+    @Test fun repairAfterInterruptedSwitchKeepsSourceUntilRoomCommitsTheTarget() {
+        val app = RuntimeEnvironment.getApplication()
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val slim = """{"id":42,"title":"Work"}"""
+        val full = """{"id":42,"title":"Work","caption":"Detail"}"""
+        assertTrue(downloads.insert(download("42.png", slim, 5)))
+        assertTrue(metadata.record(db, row(11, full).copy(viewedAt = 20), null))
+        val revision = requireNotNull(local.metadataRevision(11, "illust", 42))
+        val ref = WorkMetadataStore.Reference(key, revision)
+        assertTrue(store.retainSharedSnapshot(ref, "downloads", emptyList()))
+
+        val reopened = WorkMetadataStore(app)
+        val retry = DownloadMetadata(reopened, db.downloadDao())
+        retry.reconcilePins()
+        retry.reclaimRetiredDownloads()
+        assertEquals(slim, retry.read(db.downloadDao().getDownloadByFileName("42.png")))
+        assertEquals(full, reopened.read(key, revision))
+
+        assertTrue(reopened.retainSharedSnapshot(ref, "downloads", emptyList()))
+        assertEquals(1, db.downloadDao().repointDownloadMetadata(42, Params.NOVEL_KEY, false, revision, "Work",
+            listOf(DownloadMetadata.ShareSource(WorkMetadataStore.CURRENT, null, 5))))
+        val afterCommit = DownloadMetadata(WorkMetadataStore(app), db.downloadDao())
+        afterCommit.reconcilePins()
+        afterCommit.reclaimRetiredDownloads()
+        assertEquals(full, afterCommit.read(db.downloadDao().getDownloadByFileName("42.png")))
+        assertNull(WorkMetadataStore(app).read(key))
+    }
+
+    private fun download(filename: String, payload: String, time: Long) = DownloadEntity().apply {
+        fileName = filename
+        filePath = "file:///$filename"
+        illustId = 42
+        illustGson = payload
+        downloadTime = time
     }
 
     private fun row(uid: Long, json: String) = HistoryRecord(uid, "illust", 42, 1, "Work", json)

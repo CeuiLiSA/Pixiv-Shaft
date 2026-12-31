@@ -327,6 +327,30 @@ class DownloadMetadataTest {
         assertEquals(0, recovered.recoverPendingDownloads(context))
     }
 
+    @Test fun coldReplayRestoresThePinnedHistoryRevisionWithoutCreatingACurrentPayload() {
+        val context = RuntimeEnvironment.getApplication()
+        val published = Uri.parse("content://download-test/shared")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(published) { "published bytes".byteInputStream() }
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 84)
+        val full = """{"id":84,"title":"Shared","caption":"History details"}"""
+        val slim = """{"id":84,"title":"Shared"}"""
+        val history = store.putSnapshot(key, full, "history:row:11:illust")
+        val receipt = WorkMetadataStore.PendingDownload(
+            key, "history-receipt", "84.png", published.toString(), 0, 84, "Shared", revision = history.revision,
+        )
+        assertEquals(receipt, store.putDownload(receipt, slim, 1, "downloads"))
+
+        val reopened = WorkMetadataStore(context)
+        val recovered = DownloadMetadata(reopened, dao)
+        recovered.reconcilePins()
+        assertEquals(setOf(WorkMetadataStore.Reference(key, history.revision)), reopened.pendingDownloadReferences(listOf(84L)))
+        assertEquals(1, recovered.recoverPendingDownloads(context))
+        assertEquals(history.revision, dao.getDownloadByFileName("84.png").metadataRevision)
+        assertEquals(full, recovered.read(dao.getDownloadByFileName("84.png")))
+        assertNull(reopened.read(key))
+        assertTrue(reopened.pendingDownloads(null, 8).isEmpty())
+    }
+
     @Test fun cardReadProjectsSharedFieldsWithoutDiscardingFullMetadata() {
         val json = """{"id":85,"title":"Animation","type":"ugoira","user":{"id":9,"name":"Artist"},"image_urls":{"square_medium":"square","medium":"medium"},"meta_pages":[{"image_urls":{"original":"original"}}]}"""
         val novel = """{"id":86,"title":"Story","image_urls":{"large":"cover"},"caption":"Body"}"""

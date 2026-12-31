@@ -2,6 +2,7 @@ package ceui.pixiv.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
@@ -11,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 data class HistoryTarget(val type: String, val id: Long)
+
+internal data class HistorySharingRow(val storageRowId: Long, @Embedded val record: HistoryRecord)
 
 data class HistoryKeyTime(
     @ColumnInfo(name = "target_type") val targetType: String,
@@ -351,6 +354,48 @@ abstract class LocalHistoryDao {
 
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND op = 'upsert'")
     abstract fun removePendingVisits(uid: Long)
+
+    @Query("""
+        SELECT h.rowid AS storageRowId, h.* FROM browse_history h
+        WHERE h.rowid > :after AND h.target_type IN ('illust', 'manga', 'novel')
+          AND EXISTS (SELECT 1 FROM illust_download_table d WHERE d.illustId = h.target_id
+            AND (instr(d.fileName, :novelKey) > 0) = (h.target_type = 'novel'))
+        ORDER BY h.rowid LIMIT :limit
+    """)
+    internal abstract fun localSharingPage(after: Long, limit: Int, novelKey: String): List<HistorySharingRow>
+
+    @Query("""
+        SELECT h.rowid AS storageRowId, h.viewer_uid, h.target_type, h.target_id, h.viewed_at, h.title,
+               h.name, h.thumb_url AS thumbnail_url, COALESCE(h.payload, '') AS payload,
+               h.metadata_revision, h.metadata_viewer_state
+        FROM browse_history_cloud_member h
+        WHERE h.rowid > :after AND h.target_type IN ('illust', 'manga', 'novel')
+          AND (h.metadata_revision IS NOT NULL OR h.payload NOT IN ('', '{}'))
+          AND EXISTS (SELECT 1 FROM illust_download_table d WHERE d.illustId = h.target_id
+            AND (instr(d.fileName, :novelKey) > 0) = (h.target_type = 'novel'))
+        ORDER BY h.rowid LIMIT :limit
+    """)
+    internal abstract fun cloudSharingPage(after: Long, limit: Int, novelKey: String): List<HistorySharingRow>
+
+    @Query("""
+        UPDATE browse_history SET payload = '', metadata_revision = :revision, metadata_viewer_state = :viewerState
+        WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
+          AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
+    """)
+    internal abstract fun detachLocalSharingRow(
+        rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
+        oldPayload: String, revision: String, viewerState: String?,
+    ): Int
+
+    @Query("""
+        UPDATE browse_history_cloud_member SET payload = '', metadata_revision = :revision, metadata_viewer_state = :viewerState
+        WHERE rowid = :rowId AND viewer_uid = :uid AND target_type = :type AND target_id = :id
+          AND viewed_at = :viewedAt AND payload = :oldPayload AND metadata_revision IS NULL
+    """)
+    internal abstract fun detachCloudSharingRow(
+        rowId: Long, uid: Long, type: String, id: Long, viewedAt: Long,
+        oldPayload: String, revision: String, viewerState: String?,
+    ): Int
 
     @Query("SELECT metadata_revision FROM browse_history_cloud_member WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
     abstract fun cloudMetadataRevision(uid: Long, type: String, id: Long): String?

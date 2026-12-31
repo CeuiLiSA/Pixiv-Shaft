@@ -54,6 +54,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     // Cache only committed state. All data mutations and cache invalidations run on writer.
     private val knownVersions = LruCache<Reference, Version>(512)
     private val knownPins = LruCache<Pin, Unit>(1024)
+    private val historyCandidates = LruCache<WorkMetadataKey, List<Reference>>(512)
     private val publishedDownloads = ConcurrentLinkedQueue<String>()
     private val decodedValues = object : LruCache<Reference, String>(READ_CACHE_BYTES) {
         override fun sizeOf(key: Reference, value: String): Int = value.length * 2 + 128
@@ -275,8 +276,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
      * Larger completeness wins. At equal completeness prefer more recent observations.
      * Identical bytes are only compressed and written once per revision.
      */
-    fun putCurrent(key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumer: String) {
-        put(key, json, completeness, observedAt, setOf(consumer), snapshot = false)
+    internal fun putCurrent(
+        key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumer: String,
+        engagement: EngagementObservation? = null,
+    ) {
+        put(key, json, completeness, observedAt, setOf(consumer), snapshot = false, engagement = engagement)
     }
 
     data class Snapshot(val revision: String, val addedBytes: Int)
@@ -285,8 +289,64 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     fun putSnapshot(key: WorkMetadataKey, json: String, consumer: String): Snapshot =
         putSnapshot(key, json, setOf(consumer))
 
-    internal fun putSnapshot(key: WorkMetadataKey, json: String, consumers: Set<String>): Snapshot =
-        put(key, json, 0, 0, consumers, snapshot = true)
+    internal fun putSnapshot(
+        key: WorkMetadataKey, json: String, consumers: Set<String>, observedAt: Long = 0,
+        engagement: EngagementObservation? = null,
+    ): Snapshot = put(key, json, 0, observedAt, consumers, snapshot = true, engagement = engagement)
+
+    internal fun historySnapshots(key: WorkMetadataKey): List<Reference> {
+        if (!databaseFile.isFile) return emptyList()
+        val db = readDatabase()
+        return synchronized(historyCandidates) {
+            historyCandidates.get(key) ?: db.rawQuery(
+                """SELECT revision FROM $TABLE v
+                    WHERE kind = ? AND work_id = ? AND revision <> ''
+                    AND EXISTS (SELECT 1 FROM work_metadata_consumer c
+                        WHERE c.kind = v.kind AND c.work_id = v.work_id AND c.revision = v.revision
+                          AND (c.consumer GLOB 'history:row:*' OR c.consumer GLOB 'history:cloud:*'))
+                    ORDER BY observed_at DESC, revision LIMIT 8""",
+                arrayOf(key.kind.storageName, key.id.toString()),
+            ).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(Reference(key, cursor.getString(0))) }
+            }.also { historyCandidates.put(key, it) }
+        }
+    }
+
+    internal fun readEngagement(keys: Set<WorkMetadataKey>): Map<WorkMetadataKey, WorkEngagement> = buildMap {
+        if (keys.isEmpty() || !databaseFile.isFile) return@buildMap
+        val db = readDatabase()
+        for (batch in keys.chunked(READ_BATCH_SIZE)) {
+            val tuples = batch.joinToString(",") { "(?,?)" }
+            val args = batch.flatMap { listOf(it.kind.storageName, it.id.toString()) }.toTypedArray()
+            db.rawQuery(
+                """WITH requested(kind, work_id) AS (VALUES $tuples)
+                    SELECT v.kind, v.work_id, v.views, v.bookmarks
+                    FROM requested r CROSS JOIN work_metadata_engagement v USING(kind, work_id)""",
+                args,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    put(cursor.workKey(), WorkEngagement(
+                        if (cursor.isNull(2)) null else cursor.getInt(2),
+                        if (cursor.isNull(3)) null else cursor.getInt(3),
+                    ))
+                }
+            }
+        }
+    }
+
+    internal fun retainSharedSnapshot(
+        reference: Reference, consumer: String, observations: List<EngagementObservation>,
+    ): Boolean = onWriter {
+        val db = writeDatabase()
+        if (reference !in readVersions(db, setOf(reference))) return@onWriter false
+        val pin = Pin(reference, consumer)
+        db.writeTransaction {
+            writePins(db, listOf(pin))
+            observations.forEach { db.writeWorkEngagement(reference.key, it) }
+        }
+        knownPins.put(pin, Unit)
+        true
+    }
 
     data class PayloadUsage(
         val exclusiveBytes: Long = 0,
@@ -328,6 +388,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val scope = if (key == null) "" else " AND kind = ? AND work_id = ?"
         db.delete("work_metadata_consumer", "consumer = ?$scope", arrayOf(consumer) + keyArgs)
         knownPins.evictAll()
+        if (consumer.startsWith("history:")) synchronized(historyCandidates) { historyCandidates.evictAll() }
     }
 
     internal data class Pin(val reference: Reference, val consumer: String)
@@ -388,6 +449,15 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 }
             }
             pins.forEach { knownPins.remove(it) }
+            invalidateHistoryCandidates(pins)
+        }
+    }
+
+    private fun invalidateHistoryCandidates(pins: Iterable<Pin>) {
+        for (pin in pins) {
+            if (pin.consumer.startsWith("history:")) synchronized(historyCandidates) {
+                historyCandidates.remove(pin.reference.key)
+            }
         }
     }
 
@@ -401,10 +471,16 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val downloadTime: Long,
         val searchText: String,
         val taskId: String? = null,
+        val revision: String = CURRENT,
     )
 
-    internal fun putDownload(download: PendingDownload, json: String, completeness: Int, consumer: String) {
-        put(download.key, json, completeness, download.downloadTime, setOf(consumer), snapshot = false, download = download)
+    internal fun putDownload(
+        download: PendingDownload, json: String, completeness: Int, consumer: String,
+        engagement: EngagementObservation? = null,
+    ): PendingDownload {
+        val stored = put(download.key, json, completeness, download.downloadTime, setOf(consumer),
+            snapshot = false, download = download, engagement = engagement)
+        return download.copy(revision = stored.revision)
     }
 
     internal fun acknowledgeDownload(download: PendingDownload) {
@@ -417,29 +493,29 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val afterClause = if (after == null) "" else "WHERE d.file_name > ?"
         val args = listOfNotNull(after, limit.toString()).toTypedArray()
         return readDatabase().rawQuery(
-            """SELECT d.kind, d.work_id, d.token, d.file_name, d.file_path, d.page, d.download_time, d.search_text, d.task_uuid
-                FROM $DOWNLOAD_JOURNAL d JOIN $TABLE v ON v.kind = d.kind AND v.work_id = d.work_id AND v.revision = ''
+            """SELECT d.kind, d.work_id, d.token, d.file_name, d.file_path, d.page, d.download_time, d.search_text, d.task_uuid, d.revision
+                FROM $DOWNLOAD_JOURNAL d JOIN $TABLE v ON v.kind = d.kind AND v.work_id = d.work_id AND v.revision = d.revision
                 $afterClause ORDER BY d.file_name LIMIT ?""",
             args,
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     add(PendingDownload(cursor.workKey(), cursor.getString(2), cursor.getString(3), cursor.getString(4),
-                        cursor.getInt(5), cursor.getLong(6), cursor.getString(7), cursor.getString(8)))
+                        cursor.getInt(5), cursor.getLong(6), cursor.getString(7), cursor.getString(8), cursor.getString(9)))
                 }
             }
         }
     }
 
-    internal fun pendingDownloadKeys(ids: List<Long>): Set<WorkMetadataKey> {
+    internal fun pendingDownloadReferences(ids: List<Long>): Set<Reference> {
         if (ids.isEmpty() || !databaseFile.isFile) return emptySet()
         val placeholders = ids.joinToString(",") { "?" }
         return readDatabase().rawQuery(
-            "SELECT DISTINCT kind, work_id FROM $DOWNLOAD_JOURNAL WHERE work_id IN ($placeholders)",
+            "SELECT DISTINCT kind, work_id, revision FROM $DOWNLOAD_JOURNAL WHERE work_id IN ($placeholders)",
             ids.map(Long::toString).toTypedArray(),
         ).use { cursor ->
             buildSet {
-                while (cursor.moveToNext()) add(cursor.workKey())
+                while (cursor.moveToNext()) add(cursor.reference())
             }
         }
     }
@@ -535,6 +611,17 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                     }
                 }
             }
+            db.compileStatement(
+                """DELETE FROM work_metadata_engagement WHERE kind = ? AND work_id = ?
+                    AND NOT EXISTS (SELECT 1 FROM $TABLE v
+                        WHERE v.kind = work_metadata_engagement.kind AND v.work_id = work_metadata_engagement.work_id)""",
+            ).use { clean ->
+                for (key in expired.mapTo(linkedSetOf(), Reference::key)) {
+                    clean.bindString(1, key.kind.storageName)
+                    clean.bindLong(2, key.id)
+                    clean.execute()
+                }
+            }
             deleted
         }
         invalidateDecoded(expired)
@@ -558,6 +645,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private fun put(
         key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumers: Set<String>, snapshot: Boolean,
         download: PendingDownload? = null,
+        engagement: EngagementObservation? = null,
     ): Snapshot {
         require(json.length in 1..MAX_RAW_BYTES)
         // UTF-8 uses at most three bytes per UTF-16 code unit.
@@ -568,9 +656,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             require(bytes.size <= MAX_RAW_BYTES)
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
             val reference = Reference(key, if (snapshot) digest else CURRENT)
-            val request = PutRequest(reference, Version(digest, completeness, observedAt), bytes, consumers, download)
+            val request = PutRequest(reference, Version(digest, completeness, observedAt), bytes, consumers, download, engagement)
             writer.execute(request)
-            return Snapshot(reference.revision, request.result.awaitCommit())
+            return request.result.awaitCommit()
         } finally {
             pendingPayloadBytes.release(reservedBytes)
         }
@@ -582,8 +670,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val bytes: ByteArray,
         val consumers: Set<String>,
         val download: PendingDownload?,
+        val engagement: EngagementObservation?,
     ) : Runnable {
-        val result = CompletableFuture<Int>()
+        val result = CompletableFuture<Snapshot>()
 
         override fun run() {
             val batch = arrayListOf(this)
@@ -597,29 +686,40 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 batchBytes += next.bytes.size
             }
             try {
-                val payloads = writeBatch(batch)
-                batch.forEach { it.result.complete(payloads[it]?.size ?: 0) }
+                val snapshots = writeBatch(batch)
+                batch.forEachIndexed { index, request -> request.result.complete(snapshots[index]) }
             } catch (error: Throwable) {
                 batch.forEach { it.result.completeExceptionally(error) }
             }
         }
     }
 
-    private fun writeBatch(batch: List<PutRequest>): Map<PutRequest, ByteArray> {
+    private fun writeBatch(batch: List<PutRequest>): List<Snapshot> {
         val db = writeDatabase()
-        val committed = readVersions(db, batch.mapTo(linkedSetOf(), PutRequest::reference))
+        val committed = readVersions(db, buildSet {
+            for (request in batch) {
+                add(request.reference)
+                request.download?.let { if (it.revision != CURRENT) add(Reference(it.key, it.revision)) }
+            }
+        })
         val writes = linkedMapOf<Reference, PutRequest>()
         val uncachedPins = linkedSetOf<Pin>()
-        for (request in batch) {
-            val reference = request.reference
-            val previous = writes[reference]?.version ?: committed[reference]
-            if (previous == null || (reference.revision == CURRENT && request.version.supersedes(previous))) {
-                writes[reference] = request
+        val references = batch.map { request ->
+            val preferred = request.download?.let { Reference(it.key, it.revision) }
+            // A snapshot may be reclaimed after compatibility was checked by the caller.
+            val shared = preferred?.takeIf { it.revision != CURRENT && it in committed }
+            val reference = shared ?: request.reference
+            if (shared == null) {
+                val previous = writes[reference]?.version ?: committed[reference]
+                if (previous == null || (reference.revision == CURRENT && request.version.supersedes(previous))) {
+                    writes[reference] = request
+                }
             }
             for (consumer in request.consumers) {
                 val pin = Pin(reference, consumer)
                 if (knownPins.get(pin) == null) uncachedPins.add(pin)
             }
+            reference
         }
 
         // Probe cold pins only if it can save opening a write transaction for the whole batch.
@@ -638,8 +738,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             writes.values.associateWith { encoder.compress(it.bytes) }
         }
 
-        val downloads = batch.mapNotNull(PutRequest::download)
-        if (payloads.isNotEmpty() || pinsToInsert.isNotEmpty() || downloads.isNotEmpty()) {
+        val downloads = batch.mapIndexedNotNull { index, request ->
+            request.download?.copy(revision = references[index].revision)
+        }
+        val observations = batch.filter { it.engagement != null }.groupBy { it.reference.key }
+        if (payloads.isNotEmpty() || pinsToInsert.isNotEmpty() || downloads.isNotEmpty() || observations.isNotEmpty()) {
             val acknowledgements = buildList {
                 repeat(WRITE_BATCH_SIZE * 2) { add(publishedDownloads.poll() ?: return@buildList) }
             }
@@ -648,13 +751,21 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 if (pinsToInsert.isNotEmpty()) writePins(db, pinsToInsert)
                 if (acknowledgements.isNotEmpty()) deletePublishedDownloads(db, acknowledgements)
                 if (downloads.isNotEmpty()) writeDownloadJournal(db, downloads)
+                for ((key, requests) in observations) {
+                    val samples = requests.mapNotNull(PutRequest::engagement)
+                    val views = samples.filter { it.counts.views != null }.maxByOrNull(EngagementObservation::order)
+                    val bookmarks = samples.filter { it.counts.bookmarks != null }.maxByOrNull(EngagementObservation::order)
+                    if (views != null) db.writeWorkEngagement(key, views)
+                    if (bookmarks != null && bookmarks !== views) db.writeWorkEngagement(key, bookmarks)
+                }
             }
         }
 
         if (writes.isNotEmpty()) invalidateDecoded(writes.keys)
         writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
         uncachedPins.forEach { knownPins.put(it, Unit) }
-        return payloads
+        invalidateHistoryCandidates(uncachedPins)
+        return batch.mapIndexed { index, request -> Snapshot(references[index].revision, payloads[request]?.size ?: 0) }
     }
 
     private fun readVersions(db: SQLiteDatabase, references: Set<Reference>): Map<Reference, Version> = buildMap {
@@ -690,8 +801,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private fun writeDownloadJournal(db: SQLiteDatabase, downloads: List<PendingDownload>) {
         db.compileStatement(
             """INSERT OR REPLACE INTO $DOWNLOAD_JOURNAL
-                (kind, work_id, token, file_name, file_path, page, download_time, search_text, task_uuid)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (kind, work_id, token, file_name, file_path, page, download_time, search_text, task_uuid, revision)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         ).use { insert ->
             for (download in downloads) {
                 insert.bindString(1, download.key.kind.storageName)
@@ -704,6 +815,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 insert.bindString(8, download.searchText)
                 val taskId = download.taskId
                 if (taskId == null) insert.bindNull(9) else insert.bindString(9, taskId)
+                insert.bindString(10, download.revision)
                 insert.execute()
             }
         }
@@ -789,7 +901,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         arrayOf(kind.storageName, id.toString(), revision)
 
     private class ValuesDatabase(context: Context) :
-        SQLiteOpenHelper(context, DATABASE_NAME, null, 4, { db ->
+        SQLiteOpenHelper(context, DATABASE_NAME, null, 5, { db ->
             // Keep the database and its WAL available for recovery; do not discard the only payload copy.
             Timber.e("Corruption reported in work metadata database: %s", db.path)
         }) {
@@ -820,10 +932,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             db.execSQL("CREATE INDEX work_metadata_by_consumer ON work_metadata_consumer(consumer)")
             addRetirement(db)
             addDownloadJournal(db)
+            createWorkEngagementTable(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion in 1..3 && newVersion == 4)
+            check(oldVersion in 1..4 && newVersion == 5)
             when (oldVersion) {
                 1 -> addRetirement(db)
                 2 -> {
@@ -833,7 +946,12 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                     addRetirementConsumer(db)
                 }
             }
-            addDownloadJournal(db)
+            if (oldVersion < 4) {
+                addDownloadJournal(db)
+            } else {
+                db.execSQL("ALTER TABLE $DOWNLOAD_JOURNAL ADD COLUMN revision TEXT NOT NULL DEFAULT ''")
+            }
+            createWorkEngagementTable(db)
         }
 
         private fun addDownloadJournal(db: SQLiteDatabase) {
@@ -841,7 +959,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 """CREATE TABLE $DOWNLOAD_JOURNAL (
                     file_name TEXT PRIMARY KEY NOT NULL, file_path TEXT NOT NULL, kind TEXT NOT NULL,
                     work_id INTEGER NOT NULL, page INTEGER NOT NULL, download_time INTEGER NOT NULL,
-                    search_text TEXT NOT NULL, token TEXT NOT NULL UNIQUE, task_uuid TEXT
+                    search_text TEXT NOT NULL, token TEXT NOT NULL UNIQUE, task_uuid TEXT,
+                    revision TEXT NOT NULL DEFAULT ''
                 ) WITHOUT ROWID""",
             )
             db.execSQL("CREATE INDEX work_metadata_download_by_work ON $DOWNLOAD_JOURNAL(work_id, kind)")

@@ -288,6 +288,33 @@ public abstract class DownloadDao {
             "FROM illust_download_table WHERE illustId IN (:ids) AND metadataRevision IS NOT NULL")
     public abstract List<DownloadMetadata.StoredReference> downloadMetadataReferences(List<Long> ids, String novelKey);
 
+    @Query("SELECT EXISTS(SELECT 1 FROM illust_download_table WHERE illustId = :id " +
+            "AND (instr(fileName, :novelKey) > 0) = :novel)")
+    public abstract boolean hasDownloadWork(long id, String novelKey, boolean novel);
+
+    @Query("SELECT metadataRevision AS revision, illustGson AS inlineJson, MAX(downloadTime) AS recordedAt " +
+            "FROM illust_download_table WHERE illustId = :id AND (instr(fileName, :novelKey) > 0) = :novel " +
+            "GROUP BY metadataRevision, illustGson")
+    public abstract List<DownloadMetadata.ShareSource> metadataShareSources(long id, String novelKey, boolean novel);
+
+    @Query("UPDATE illust_download_table SET metadataRevision = :revision, illustGson = NULL, " +
+            "metadataSearchText = COALESCE(metadataSearchText, :searchText) " +
+            "WHERE illustId = :id AND (instr(fileName, :novelKey) > 0) = :novel " +
+            "AND metadataRevision IS :oldRevision AND illustGson IS :oldInline")
+    abstract int repointMetadataSource(long id, String novelKey, boolean novel, String revision, String searchText,
+            String oldRevision, String oldInline);
+
+    @Transaction
+    public int repointDownloadMetadata(long id, String novelKey, boolean novel, String revision, String searchText,
+            List<DownloadMetadata.ShareSource> sources) {
+        int changed = 0;
+        for (DownloadMetadata.ShareSource source : sources) {
+            changed += repointMetadataSource(id, novelKey, novel, revision, searchText,
+                    source.getRevision(), source.getInlineJson());
+        }
+        return changed;
+    }
+
     /**
      * 判断是否存在指定插画 id 的下载记录（通过 illustGson 中的 "id":xxx 片段匹配）。
      * 兼容 id 作为最后一个字段（以 `}` 结尾）和非末尾字段（以 `,` 结尾）两种 Gson 序列化顺序。

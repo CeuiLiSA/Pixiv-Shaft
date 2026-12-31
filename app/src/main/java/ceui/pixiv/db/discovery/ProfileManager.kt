@@ -5,6 +5,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.pixiv.download.DownloadMetadata
+import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.api.Client
 import kotlinx.coroutines.runBlocking
 import ceui.pixiv.api.model.Illust
@@ -33,6 +34,7 @@ class ProfileManager internal constructor(
 
     private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
     private val readDownloadMetadata: (DownloadEntity) -> String?,
+    private val readDownloadEngagement: (Set<Long>) -> Map<Long, WorkEngagement> = { emptyMap() },
 ) {
     @Inject
     constructor(
@@ -40,7 +42,7 @@ class ProfileManager internal constructor(
 
         readyPublisher: EventPublisher<DiscoveryProfileReady>,
         downloadMetadata: DownloadMetadata,
-    ) : this(app, { readyPublisher }, downloadMetadata::read)
+    ) : this(app, { readyPublisher }, downloadMetadata::read, downloadMetadata::engagementFor)
 
     internal constructor(app: Context) : this(
         app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, { it.illustGson },
@@ -210,6 +212,9 @@ class ProfileManager internal constructor(
 
         // ====== 2. 反序列化，分正面池和全量池 ======
         val likedIllusts = mutableMapOf<Long, LikedRecord>()
+        val engagement = runCatching { readDownloadEngagement(downloads.mapTo(linkedSetOf()) { it.illustId }) }
+            .onFailure { Timber.w(it, "Could not load download engagement for recommendations") }
+            .getOrDefault(emptyMap())
 
         for (entity in downloads) {
             try {
@@ -224,8 +229,13 @@ class ProfileManager internal constructor(
                         continue
                     }
                 }
-                val illust = gson.fromJson(readDownloadMetadata(entity), Illust::class.java) ?: continue
-                if (illust.id <= 0) continue
+                val saved = gson.fromJson(readDownloadMetadata(entity), Illust::class.java) ?: continue
+                if (saved.id <= 0) continue
+                val counts = engagement[saved.id]
+                val illust = if (counts == null) saved else saved.copy(
+                    total_view = counts.views ?: saved.total_view,
+                    total_bookmarks = counts.bookmarks ?: saved.total_bookmarks,
+                )
                 val existing = likedIllusts[illust.id]
                 if (existing != null) likedIllusts[illust.id] = existing.copy(weight = existing.weight + 5f)
                 else likedIllusts[illust.id] = LikedRecord(illust, 5f, entity.downloadTime)

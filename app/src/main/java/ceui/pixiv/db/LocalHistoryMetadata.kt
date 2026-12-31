@@ -2,6 +2,8 @@ package ceui.pixiv.db
 
 import android.content.Context
 import ceui.lisa.database.AppDatabase
+import ceui.pixiv.download.DownloadMetadata
+import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import com.google.gson.JsonObject
@@ -16,33 +18,47 @@ import timber.log.Timber
 
 /** Local history references and the account-specific part of a work snapshot. */
 @Singleton
-class LocalHistoryMetadata @Inject constructor(private val store: WorkMetadataStore) {
+class LocalHistoryMetadata private constructor(
+    private val store: WorkMetadataStore,
+    private val offerSharing: (DownloadMetadata.HistorySnapshot) -> Unit,
+) {
+    @Inject constructor(store: WorkMetadataStore, downloads: DownloadMetadata) : this(store, downloads::offerSharing)
+
+    internal constructor(store: WorkMetadataStore) : this(store, {})
     internal fun record(
         db: AppDatabase,
         row: HistoryRecord,
         operation: HistoryOperation?,
         keepExistingOnTie: Boolean = false,
-    ): Boolean = db.runInTransaction<Boolean> {
-        val dao = db.localHistoryDao()
+        fetchedAt: Long = 0,
+    ): Boolean {
+        var accepted: DownloadMetadata.HistorySnapshot? = null
+        val written = db.runInTransaction<Boolean> {
+            val (staged, queued) = stageRecord(row, operation, fetchedAt)
+            val recorded = db.localHistoryDao().record(staged, queued, keepExistingOnTie)
+            if (recorded) accepted = sharingSnapshot(staged)
+            recorded
+        }
+        if (!db.inTransaction()) accepted?.let(offerSharing)
+        return written
+    }
+
+    private fun stageRecord(
+        row: HistoryRecord, operation: HistoryOperation?, fetchedAt: Long,
+    ): Pair<HistoryRecord, HistoryOperation?> {
         val split = if (row.metadataRevision == null) split(row.targetType, row.targetId, row.payload) else null
-        if (split == null || (row.title == null && split.title == null)) {
-            dao.record(row, operation, keepExistingOnTie)
+        return if (split == null || (row.title == null && split.title == null)) {
+            row to operation
         } else {
             val (key, shared, viewerState, title) = split
             val owners = buildSet {
                 add("history:row:${row.viewerUid}:${row.targetType}")
                 if (operation != null) add("history:operation:${operation.viewerUid}:${operation.operationId}")
             }
-            val revision = storeSnapshot(key, shared, owners)
-            if (revision == null) {
-                dao.record(row, operation, keepExistingOnTie)
-            } else {
-                dao.record(
-                    row.copy(title = row.title ?: title, payload = "", metadataRevision = revision, metadataViewerState = viewerState),
-                    operation?.copy(payload = viewerState ?: "{}", metadataRevision = revision),
-                    keepExistingOnTie,
-                )
-            }
+            val revision = storeSnapshot(key, shared, owners, row.viewedAt, fetchedAt)
+            if (revision == null) row to operation
+            else row.copy(title = row.title ?: title, payload = "", metadataRevision = revision,
+                metadataViewerState = viewerState) to operation?.copy(payload = viewerState ?: "{}", metadataRevision = revision)
         }
     }
 
@@ -52,25 +68,75 @@ class LocalHistoryMetadata @Inject constructor(private val store: WorkMetadataSt
         generation: String,
         observedThrough: Long,
         details: List<HistoryCloudDetail>,
-    ): Int = db.runInTransaction<Int> {
-        val staged = details.map { detail ->
-            val split = split(detail.targetType, detail.targetId, detail.payload) ?: return@map detail
-            val revision = storeSnapshot(split.key, split.shared, setOf("history:cloud:$uid:${detail.targetType}"))
-            if (revision == null) detail else detail.copy(
-                payload = "", metadataRevision = revision, metadataViewerState = split.viewerState,
-            )
+    ): Int {
+        val accepted = mutableListOf<DownloadMetadata.HistorySnapshot>()
+        val updated = db.runInTransaction<Int> {
+            val staged = details.map { detail ->
+                val split = split(detail.targetType, detail.targetId, detail.payload) ?: return@map detail
+                val revision = storeSnapshot(split.key, split.shared, setOf("history:cloud:$uid:${detail.targetType}"), detail.viewedAt,
+                    trackEngagement = false)
+                if (revision == null) detail else detail.copy(
+                    payload = "", metadataRevision = revision, metadataViewerState = split.viewerState,
+                )
+            }
+            val changed = db.cloudHistoryDao().applyDetails(uid, generation, observedThrough, staged)
+            if (changed > 0) {
+                val dao = db.localHistoryDao()
+                for (detail in staged) {
+                    val ref = reference(detail.targetType, detail.targetId, detail.metadataRevision) ?: continue
+                    if (dao.cloudMetadataRevision(uid, detail.targetType, detail.targetId) == ref.revision) {
+                        accepted.add(DownloadMetadata.HistorySnapshot(ref, detail.viewedAt))
+                    }
+                }
+            }
+            changed
         }
-        db.cloudHistoryDao().applyDetails(uid, generation, observedThrough, staged)
+        if (!db.inTransaction()) accepted.forEach(offerSharing)
+        return updated
     }
+
+    internal fun prepareSharingRow(
+        db: AppDatabase, candidate: HistorySharingRow, cloud: Boolean,
+    ): DownloadMetadata.HistorySnapshot? {
+        val row = candidate.record
+        sharingSnapshot(row)?.let { return it }
+        val split = split(row.targetType, row.targetId, row.payload) ?: return null
+        return db.runInTransaction<DownloadMetadata.HistorySnapshot?> {
+            val dao = db.localHistoryDao()
+            val ownerType = if (cloud) "cloud" else "row"
+            val revision = storeSnapshot(split.key, split.shared, setOf("history:$ownerType:${row.viewerUid}:${row.targetType}"),
+                row.viewedAt) ?: return@runInTransaction null
+            val changed = if (cloud) {
+                dao.detachCloudSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
+                    row.viewedAt, row.payload, revision, split.viewerState)
+            } else {
+                dao.detachLocalSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
+                    row.viewedAt, row.payload, revision, split.viewerState)
+            }
+            if (changed == 0) null
+            else DownloadMetadata.HistorySnapshot(WorkMetadataStore.Reference(split.key, revision), row.viewedAt)
+        }
+    }
+
+    private fun sharingSnapshot(row: HistoryRecord): DownloadMetadata.HistorySnapshot? =
+        reference(row.targetType, row.targetId, row.metadataRevision)?.let {
+            DownloadMetadata.HistorySnapshot(it, row.viewedAt)
+        }
 
     internal fun storeWorkMeta(operation: HistoryOperation, payload: String): String? {
         val key = key(operation.targetType, operation.targetId) ?: return null
         return storeSnapshot(key, payload, setOf("history:work-meta:${operation.viewerUid}:${operation.operationId}"))
     }
 
-    private fun storeSnapshot(key: WorkMetadataKey, json: String, owners: Set<String>): String? =
+    private fun storeSnapshot(
+        key: WorkMetadataKey, json: String, owners: Set<String>, observedAt: Long = 0, fetchedAt: Long = 0,
+        trackEngagement: Boolean = true,
+    ): String? =
         try {
-            store.putSnapshot(key, json, owners).revision
+            val engagement = if (trackEngagement && observedAt > 0) {
+                EngagementObservation.from(JsonParser.parseString(json).asJsonObject, observedAt, fetchedAt)
+            } else null
+            store.putSnapshot(key, json, owners, observedAt, engagement).revision
         } catch (error: Exception) {
             Timber.w(error, "Could not store local history snapshot")
             null
