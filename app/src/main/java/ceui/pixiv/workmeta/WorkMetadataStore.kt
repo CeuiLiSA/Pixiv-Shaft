@@ -298,16 +298,41 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         now: Long = System.currentTimeMillis(),
         limit: Int = RECLAIM_BATCH_SIZE,
         payloadLimit: Long = RECLAIM_BATCH_BYTES,
+    ): ReclaimBatch = reclaimBatch(now - RETENTION_MS, null, limit, payloadLimit)
+
+    internal fun reclaimRetiredFor(consumer: String) {
+        val cutoff = System.currentTimeMillis()
+        do {
+            // Each batch rejoins the writer queue so new pins can take effect between batches.
+            val batch = reclaimBatch(cutoff, consumer)
+        } while (batch.hasMore)
+
+        onWriter {
+            if (databaseFile.isFile) {
+                // Apply committed deletions to the main file without waiting for active WAL readers.
+                writeDatabase().rawQuery("PRAGMA wal_checkpoint(PASSIVE)", null).use { it.moveToFirst() }
+            }
+        }
+    }
+
+    private fun reclaimBatch(
+        cutoff: Long,
+        consumer: String?,
+        limit: Int = RECLAIM_BATCH_SIZE,
+        payloadLimit: Long = RECLAIM_BATCH_BYTES,
     ): ReclaimBatch = onWriter {
         require(limit > 0 && payloadLimit > 0)
         if (!databaseFile.isFile) return@onWriter ReclaimBatch(0, false)
         val db = writeDatabase()
+        val consumerFilter = if (consumer == null) "" else "r.retired_consumer = ? AND "
+        val rangeArgs = arrayOf(cutoff.toString(), (limit.toLong() + 1).toString())
+        val args = if (consumer == null) rangeArgs else arrayOf(consumer) + rangeArgs
         var hasMore = false
         val expired = db.rawQuery(
             """SELECT r.kind, r.work_id, r.revision, COALESCE(LENGTH(v.payload), 0)
                 FROM work_metadata_retired r LEFT JOIN $TABLE v USING (kind, work_id, revision)
-                WHERE r.retired_at <= ? ORDER BY r.retired_at LIMIT ?""",
-            arrayOf((now - RETENTION_MS).toString(), (limit.toLong() + 1).toString()),
+                WHERE ${consumerFilter}r.retired_at <= ? ORDER BY r.retired_at LIMIT ?""",
+            args,
         ).use { cursor ->
             buildList {
                 var bytes = 0L
@@ -541,7 +566,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         arrayOf(kind.storageName, id.toString(), revision)
 
     private class ValuesDatabase(context: Context) :
-        SQLiteOpenHelper(context, DATABASE_NAME, null, 2) {
+        SQLiteOpenHelper(context, DATABASE_NAME, null, 3) {
         init {
             setWriteAheadLoggingEnabled(true)
         }
@@ -571,15 +596,22 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion == 1 && newVersion == 2)
-            addRetirement(db)
+            check(oldVersion in 1..2 && newVersion == 3)
+            if (oldVersion == 1) {
+                addRetirement(db)
+            } else {
+                // Existing retirement rows did not record the last consumer and retain their cooldown.
+                db.execSQL("ALTER TABLE work_metadata_retired ADD COLUMN retired_consumer TEXT")
+                db.execSQL("DROP TRIGGER work_metadata_unpin")
+                addRetirementConsumer(db)
+            }
         }
 
         private fun addRetirement(db: SQLiteDatabase) {
             db.execSQL(
                 """CREATE TABLE work_metadata_retired (
                     kind TEXT NOT NULL, work_id INTEGER NOT NULL, revision TEXT NOT NULL,
-                    retired_at INTEGER NOT NULL, PRIMARY KEY(kind, work_id, revision)
+                    retired_at INTEGER NOT NULL, retired_consumer TEXT, PRIMARY KEY(kind, work_id, revision)
                 ) WITHOUT ROWID""",
             )
             db.execSQL("CREATE INDEX work_metadata_by_retirement ON work_metadata_retired(retired_at)")
@@ -589,13 +621,22 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                     WHERE kind = NEW.kind AND work_id = NEW.work_id AND revision = NEW.revision;
                 END""",
             )
+            addRetirementConsumer(db)
+        }
+
+        private fun addRetirementConsumer(db: SQLiteDatabase) {
+            db.execSQL(
+                """CREATE INDEX work_metadata_by_retired_consumer
+                    ON work_metadata_retired(retired_consumer, retired_at)
+                    WHERE retired_consumer IS NOT NULL""",
+            )
             db.execSQL(
                 """CREATE TRIGGER work_metadata_unpin AFTER DELETE ON work_metadata_consumer
                     WHEN NOT EXISTS (SELECT 1 FROM work_metadata_consumer
                         WHERE kind = OLD.kind AND work_id = OLD.work_id AND revision = OLD.revision)
                     BEGIN
-                        INSERT OR IGNORE INTO work_metadata_retired
-                        VALUES (OLD.kind, OLD.work_id, OLD.revision, strftime('%s','now') * 1000);
+                        INSERT OR IGNORE INTO work_metadata_retired (kind, work_id, revision, retired_at, retired_consumer)
+                        VALUES (OLD.kind, OLD.work_id, OLD.revision, strftime('%s','now') * 1000, OLD.consumer);
                     END""",
             )
         }

@@ -208,6 +208,41 @@ class DownloadMetadataTest {
         assertEquals(json, metadata.read(dao.getDownloadByFileName("71_p0.png")))
     }
 
+    @Test fun wipeReclaimsOldAndNewDownloadRetirementsAndKeepsHistoryValues() {
+        val json = """{"id":72,"title":"Freshly retired by wipe"}"""
+        val priorJson = """{"id":73,"title":"Already retired before wipe"}"""
+        val sharedJson = """{"id":74,"title":"Shared with history"}"""
+        val historicalJson = """{"id":75,"title":"Retired by history"}"""
+        val repinnedJson = """{"id":76,"title":"Pinned again during wipe"}"""
+        val fresh = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 72)
+        val prior = fresh.copy(id = 73)
+        val shared = fresh.copy(id = 74)
+        val historical = fresh.copy(id = 75)
+        val repinned = fresh.copy(id = 76)
+
+        metadata.insert(record("72.png", 72, json))
+        metadata.insert(record("73.png", 73, priorJson))
+        metadata.delete(dao.getDownloadByFileName("73.png"), null)
+        metadata.insert(record("74.png", 74, sharedJson))
+        store.putCurrent(shared, sharedJson, 1, 74, "history")
+        val oldHistory = store.putSnapshot(historical, historicalJson, "history")
+        store.removeConsumer("history", historical)
+        metadata.insert(record("76.png", 76, repinnedJson))
+
+        metadata.clearAll()
+        store.putCurrent(repinned, repinnedJson, 1, 76, "history")
+        assertEquals(json, store.read(fresh))
+        assertEquals(priorJson, store.read(prior))
+
+        repeat(2) { metadata.reclaimRetiredDownloads() }
+        assertNull(dao.getDownloadByFileName("72.png"))
+        assertNull(store.read(fresh))
+        assertNull(store.read(prior))
+        assertEquals(sharedJson, store.read(shared))
+        assertEquals(repinnedJson, store.read(repinned))
+        assertEquals(historicalJson, store.read(historical, oldHistory.revision))
+    }
+
     private fun record(name: String, id: Long, json: String?) = DownloadEntity().apply {
         fileName = name
         filePath = "content://media/$name"

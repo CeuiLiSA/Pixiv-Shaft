@@ -160,6 +160,10 @@ class DownloadMetadata @Inject constructor(
         store.removeConsumer(CONSUMER)
     }
 
+    internal fun reclaimRetiredDownloads() {
+        store.reclaimRetiredFor(CONSUMER)
+    }
+
     private fun readValue(key: WorkMetadataKey, revision: String, timing: WorkMetadataStore.ReadTiming?): String? =
         try {
             store.read(key, revision, timing)

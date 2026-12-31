@@ -1,6 +1,7 @@
 package ceui.pixiv.workmeta
 
 import android.app.Application
+import android.content.Context
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -118,6 +119,51 @@ class WorkMetadataStoreTest {
         assertEquals(WorkMetadataStore.ReclaimBatch(2, true), store.reclaimCooled(cooledAt, limit = 2))
         assertEquals(WorkMetadataStore.ReclaimBatch(1, false), store.reclaimCooled(cooledAt))
         assertEquals(WorkMetadataStore.ReclaimBatch(0, false), store.reclaimCooled(cooledAt))
+    }
+
+    @Test fun versionTwoRetirementWithUnknownConsumerFollowsTheNormalCooldown() {
+        val now = System.currentTimeMillis()
+        val app = RuntimeEnvironment.getApplication()
+        app.openOrCreateDatabase(WorkMetadataStore.DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL(
+                """CREATE TABLE work_metadata (
+                    kind TEXT NOT NULL, work_id INTEGER NOT NULL, revision TEXT NOT NULL,
+                    codec INTEGER NOT NULL, dictionary_id INTEGER NOT NULL, raw_size INTEGER NOT NULL,
+                    payload BLOB NOT NULL, digest TEXT NOT NULL,
+                    completeness INTEGER NOT NULL, observed_at INTEGER NOT NULL,
+                    PRIMARY KEY(kind, work_id, revision)
+                ) WITHOUT ROWID""",
+            )
+            db.execSQL(
+                """CREATE TABLE work_metadata_consumer (
+                    kind TEXT NOT NULL, work_id INTEGER NOT NULL, revision TEXT NOT NULL,
+                    consumer TEXT NOT NULL, PRIMARY KEY(kind, work_id, revision, consumer)
+                ) WITHOUT ROWID""",
+            )
+            db.execSQL(
+                """CREATE TABLE work_metadata_retired (
+                    kind TEXT NOT NULL, work_id INTEGER NOT NULL, revision TEXT NOT NULL,
+                    retired_at INTEGER NOT NULL, PRIMARY KEY(kind, work_id, revision)
+                ) WITHOUT ROWID""",
+            )
+            db.execSQL(
+                """CREATE TRIGGER work_metadata_unpin AFTER DELETE ON work_metadata_consumer BEGIN
+                    INSERT OR IGNORE INTO work_metadata_retired
+                    VALUES (OLD.kind, OLD.work_id, OLD.revision, strftime('%s','now') * 1000);
+                END""",
+            )
+            db.execSQL("INSERT INTO work_metadata VALUES ('illust', 41, '', 1, 1, 1, X'00', 'old', 1, 0)")
+            db.execSQL("INSERT INTO work_metadata_retired VALUES ('illust', 41, '', ?)", arrayOf(now))
+            db.version = 2
+        }
+
+        val revision = store.putSnapshot(key, "New snapshot", "downloads").revision
+        store.removeConsumer("downloads", key)
+        store.reclaimRetiredFor("downloads")
+
+        assertNull(store.read(key, revision))
+        assertEquals(WorkMetadataStore.ReclaimBatch(0, false), store.reclaimCooled(now))
+        assertEquals(WorkMetadataStore.ReclaimBatch(1, false), store.reclaimCooled(now + WorkMetadataStore.RETENTION_MS))
     }
 
     private fun <T> concurrently(count: Int, action: (Int) -> T): List<T> {

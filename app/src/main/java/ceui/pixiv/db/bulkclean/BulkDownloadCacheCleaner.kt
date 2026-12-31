@@ -398,7 +398,7 @@ object BulkDownloadCacheCleaner {
     /**
      * 把下载管理关联的持久化数据全部清掉。
      *
-     * @return 库侧三步是否全部成功。false 表示有表没清干净。
+     * @return 库侧清理是否全部成功。
      */
     @JvmStatic
     @WorkerThread
@@ -424,11 +424,11 @@ object BulkDownloadCacheCleaner {
                 }
 
             val db = AppDatabase.getAppDatabase(context)
-            runCatching { DownloadMetadata.from(context).clearAll() }
+            val clearedDownloads = runCatching { DownloadMetadata.from(context).also { it.clearAll() } }
                 .onFailure {
                     dbOk = false
                     Timber.tag(TAG).e(it, "deleteAllDownload failed")
-                }
+                }.getOrNull()
             runCatching { runBlocking { db.downloadQueueDao().deleteAll() } }
                 .onFailure {
                     dbOk = false
@@ -445,6 +445,14 @@ object BulkDownloadCacheCleaner {
                     val raw = db.openHelper.writableDatabase
                     raw.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
                 }.onFailure { Timber.tag(TAG).w(it, "wal_checkpoint failed") }
+            }
+
+            if (clearedDownloads != null) {
+                runCatching { clearedDownloads.reclaimRetiredDownloads() }
+                    .onFailure {
+                        dbOk = false
+                        Timber.tag(TAG).e(it, "Download metadata reclaim failed")
+                    }
             }
 
             runCatching { ManagerReactive.pokeDoneTable() }
