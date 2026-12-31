@@ -12,6 +12,7 @@ import ceui.lisa.helper.SAFactory
 import ceui.lisa.utils.Settings
 import ceui.pixiv.analytics.Analytics
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.Downloads
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.StageStore
@@ -19,6 +20,7 @@ import ceui.pixiv.download.backend.StorageBackend
 import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.download.config.OverwritePolicy
 import ceui.pixiv.download.model.RelativePath
+import ceui.pixiv.workmeta.WorkMetadataStore
 import com.google.gson.Gson
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -165,6 +167,15 @@ class DownloadPublicationTest {
         assertFalse(manager.contentSnapshot().contains(item))
         assertEquals(0, backend.aborts)
         assertTrue(backend.file.exists())
+        val reopened = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val recovered = DownloadMetadata(WorkMetadataStore(context), reopened.downloadDao())
+            assertEquals(1, recovered.recoverPendingDownloads(context))
+            assertNotNull(reopened.downloadDao().getDownloadByFileName(item.name))
+            assertEquals(0, recovered.recoverPendingDownloads(context))
+        } finally {
+            reopened.close()
+        }
     }
 
     @Test fun `cancelled MediaStore publication failure still cleans target and permits stage retry`() {

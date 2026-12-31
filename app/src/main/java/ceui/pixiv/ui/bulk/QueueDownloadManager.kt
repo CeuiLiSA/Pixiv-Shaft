@@ -21,6 +21,7 @@ import ceui.pixiv.db.queue.DownloadQueueEntity
 import ceui.pixiv.db.queue.QueueStatus
 import ceui.pixiv.db.queue.WorkType
 import ceui.pixiv.download.DownloadConcurrencyPolicy
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.IllustCaptionExporter
 import ceui.pixiv.download.RecordedPageProbe
 import ceui.pixiv.download.StageStore
@@ -33,6 +34,7 @@ import ceui.pixiv.ui.usage.PlanEntitlements
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +44,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,6 +102,7 @@ class QueueDownloadManager internal constructor(
     app: Context,
     private val currentTierProvider: () -> MembershipTier,
     private val ugoiraScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val downloadMetadata: dagger.Lazy<DownloadMetadata>? = null,
 ) {
     /**
      * [entitlements] 用 Lazy：本类随 Application 注入，构造期不能提前触碰登录态与远程配置。
@@ -106,7 +111,8 @@ class QueueDownloadManager internal constructor(
     constructor(
         @ApplicationContext app: Context,
         entitlements: dagger.Lazy<PlanEntitlements>,
-    ) : this(app, { entitlements.get().currentTier() })
+        downloadMetadata: dagger.Lazy<DownloadMetadata>,
+    ) : this(app, { entitlements.get().currentTier() }, downloadMetadata = downloadMetadata)
 
     internal constructor(app: Context) : this(app, { MembershipTier.FREE })
 
@@ -433,6 +439,16 @@ class QueueDownloadManager internal constructor(
         } else {
             paused = false
             _pausedFlow.value = false
+        }
+        val task = currentCoroutineContext()
+        try {
+            if ((downloadMetadata?.get()?.recoverPendingDownloads(appContext) { task.ensureActive() } ?: 0) > 0) {
+                ManagerReactive.pokeDoneTable()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "Download metadata journal replay deferred")
         }
         refreshRunning()
     }

@@ -55,7 +55,7 @@ object UgoiraDownloadRecord {
                 downloadTime = System.currentTimeMillis()
                 illustGson = ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(illust)
             }
-            DownloadMetadata.from(Shaft.getContext()).insert(entity)
+            if (!DownloadMetadata.from(Shaft.getContext()).insert(entity)) return
             ManagerReactive.pokeDoneTable()
             // 详情页的下载 FAB 靠这条事件翻成「已下载」。以前它由中间 zip 落盘时发出 ——
             // 那会儿 GIF 还没编出来，徽标是抢跑的；现在发在成品真正写完之后。

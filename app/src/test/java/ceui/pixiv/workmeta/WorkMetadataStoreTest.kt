@@ -2,6 +2,8 @@ package ceui.pixiv.workmeta
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -10,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,6 +167,28 @@ class WorkMetadataStoreTest {
         assertNull(store.read(key, revision))
         assertEquals(WorkMetadataStore.ReclaimBatch(0, false), store.reclaimCooled(now))
         assertEquals(WorkMetadataStore.ReclaimBatch(1, false), store.reclaimCooled(now + WorkMetadataStore.RETENTION_MS))
+    }
+
+    @Test fun receiptFailureRollsBackTheValueAndPinAndCanBeRetried() {
+        assertNull(store.read(key))
+        val app = RuntimeEnvironment.getApplication()
+        val file = app.getDatabasePath(WorkMetadataStore.DATABASE_NAME)
+        val receipt = WorkMetadataStore.PendingDownload(key, "receipt", "42.png", "file:///42.png", 0, 1, "work")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL(
+                """CREATE TRIGGER fail_receipt BEFORE INSERT ON work_metadata_pending_download
+                    BEGIN SELECT RAISE(ABORT, 'receipt write failed'); END""",
+            )
+            assertThrows(SQLiteException::class.java) { store.putDownload(receipt, "metadata", 1, "downloads") }
+            assertNull(store.read(key))
+            assertTrue(store.pins("downloads", null, 8).isEmpty())
+            assertTrue(store.pendingDownloads(null, 8).isEmpty())
+
+            db.execSQL("DROP TRIGGER fail_receipt")
+            store.putDownload(receipt, "metadata", 1, "downloads")
+        }
+        assertEquals("metadata", store.read(key))
+        assertEquals(listOf(receipt), store.pendingDownloads(null, 8))
     }
 
     private fun <T> concurrently(count: Int, action: (Int) -> T): List<T> {

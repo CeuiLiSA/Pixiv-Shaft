@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.download.DownloadMetadata
@@ -37,6 +38,10 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         val dependencies = EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java)
         val task = currentCoroutineContext()
         try {
+            val downloads = dependencies.downloadMetadata()
+            if (downloads.recoverPendingDownloads(applicationContext) { task.ensureActive() } > 0) {
+                ManagerReactive.pokeDoneTable()
+            }
             val store = dependencies.workMetadataStore()
             val now = System.currentTimeMillis()
             val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
@@ -46,7 +51,7 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
                 if (SystemClock.elapsedRealtime() >= deadline) return@withContext Result.retry()
             }
             dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
-            dependencies.downloadMetadata().reconcilePins { task.ensureActive() }
+            downloads.reconcilePins { task.ensureActive() }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -53,6 +53,7 @@ import ceui.lisa.utils.Params;
 import ceui.lisa.utils.PixivOperate;
 import ceui.pixiv.download.DownloadsRegistry;
 import ceui.pixiv.api.model.Illust;
+import ceui.pixiv.download.DownloadMetadata;
 import ceui.pixiv.download.RecordedPageProbe;
 import ceui.pixiv.download.StageStore;
 import ceui.pixiv.download.StorageSpaceGuard;
@@ -297,6 +298,13 @@ public class Manager {
         IO.execute(() -> {
             boolean failed = false;
             try {
+                try {
+                    if (DownloadMetadata.from(mContext).recoverPendingDownloads(mContext) > 0) {
+                        ManagerReactive.pokeDoneTable();
+                    }
+                } catch (Exception failure) {
+                    Timber.w(failure, "Download metadata journal replay deferred");
+                }
                 List<DownloadItem> restored = readRestoredDownloads(
                         AppDatabase.getAppDatabase(mContext).downloadDao(), Shaft.sGson);
                 if (restored.isEmpty()) return;
@@ -479,6 +487,10 @@ public class Manager {
      * 注意：content 列表修改不在此方法中，由调用方在主线程统一处理。
      */
     private void complete(DownloadItem item, boolean isDownloadSuccess) {
+        complete(item, isDownloadSuccess, true);
+    }
+
+    private void complete(DownloadItem item, boolean isDownloadSuccess, boolean clearPersistedTask) {
         // 任务有了终态，"正在派发"窗口随之关闭。派发中途失败（工厂建不出、命中跳过、
         // 空间不足等）根本没建句柄，靠这一行把 uuid 从 dispatching 摘掉，否则它会一直
         // 留在集合里，让这条 item 之后再也无法被 resurrectIfStranded 复位。
@@ -487,19 +499,18 @@ public class Manager {
             item.setState(DownloadItem.DownloadState.SUCCESS);
             setCallback(uuid, null);
 
-            final String fileName = item.getName() != null ? item.getName() : "";
-            final String itemUuid = item.getUuid();
-            final Context dbCtx = mContext;
-            DB_IO.execute(() -> {
-                try {
-                    DownloadingEntity entity = new DownloadingEntity();
-                    entity.setFileName(fileName);
-                    entity.setUuid(itemUuid);
-                    AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteDownloading(entity);
-                } catch (Throwable t) {
-                    Common.showLog("complete deleteDownloading failed: " + t.getMessage());
-                }
-            });
+            if (clearPersistedTask) {
+                final String fileName = item.getName() != null ? item.getName() : "";
+                final String itemUuid = item.getUuid();
+                final Context dbCtx = mContext;
+                DB_IO.execute(() -> {
+                    try {
+                        AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteCompletedDownloadTask(fileName, itemUuid);
+                    } catch (Throwable t) {
+                        Common.showLog("complete deleteDownloading failed: " + t.getMessage());
+                    }
+                });
+            }
         } else {
             item.setNonius(0);
             item.setState(DownloadItem.DownloadState.FAILED);
@@ -1389,10 +1400,43 @@ public class Manager {
         s -> {
             Common.showLog("downloadOne " + s);
 
-            // 字节写完还不等于发布成功。取消后 DownloadTask 可能跳过 onError，
-            // 发布失败必须在这里清理目标；完整 stage 留给重试，异常继续向外传播。
+            DownloadEntity downloadEntity = null;
             try {
-                factory.finishWrite();
+                if (downloadItem.getIllust().isGif()) {
+                    // 动图 zip 是中间产物，成品落盘时由 UgoiraDownloadRecord 记账。
+                    factory.finishWrite();
+                } else {
+                    try {
+                        Uri preexisting = RecordedPageProbe.findUsableUri(
+                                context, downloadItem.getIllust().getId(), downloadItem.getIndex());
+                        if (preexisting != null) {
+                            Common.showLog("[DL-DUP] page already recorded illust=" + downloadItem.getIllust().getId()
+                                    + " page=" + downloadItem.getIndex() + " old=" + preexisting
+                                    + " new=" + factory.getFileUri() + " name=" + downloadItem.getName());
+                        }
+                    } catch (Throwable t) {
+                        Common.showLog("[DL-DUP] probe failed: " + t);
+                    }
+
+                    DownloadEntity record = new DownloadEntity();
+                    record.setIllustGson(ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(downloadItem.getIllust()));
+                    record.setFileName(downloadItem.getName());
+                    record.setDownloadTime(System.currentTimeMillis());
+                    record.setFilePath(factory.getFileUri().toString());
+                    record.setIllustId(downloadItem.getIllust().getId());
+                    record.setPage(downloadItem.getIndex());
+
+                    // The receipt survives process death after publication, even if the Room write fails.
+                    if (DownloadMetadata.from(context).publish(record, downloadItem.getUuid(), factory::finishWrite)) {
+                        downloadEntity = record;
+                        ManagerReactive.pokeDoneTable();
+                    }
+                }
+            } catch (DownloadMetadata.RecordWriteException failure) {
+                // The file is already published. Keep the task and its stage for recovery.
+                Timber.w(failure, "Could not persist completed download %s", downloadItem.getName());
+                complete(downloadItem, false);
+                return;
             } catch (Throwable failure) {
                 try {
                     factory.abandonWrite();
@@ -1406,8 +1450,6 @@ public class Manager {
                 StagedDownloadEdge.clearSlices(stageFile);
             }
 
-            // 发布成功后立即安排移除。后续 DB / 元数据等附加动作独立容错，
-            // 避免成品已发布却因附加动作失败而卡住批量队列。
             postMain(() -> {
                 int sizeBefore;
                 boolean removed;
@@ -1422,64 +1464,10 @@ public class Manager {
                         + " sizeAfter=" + sizeAfter + " name=" + downloadItem.getName());
             });
 
-            if(downloadItem.getIllust().isGif()){
+            if (downloadItem.getIllust().isGif()) {
                 Shaft.getMMKV().encode(Params.ILLUST_ID + "_" + downloadItem.getIllust().getId(), true);
                 postMain(() ->
                     PixivOperate.unzipAndPlay(context, downloadItem.getIllust(), downloadItem.isAutoSave()));
-            }
-
-            // 下面各块独立 try/catch：单条失败别牵连其它。最关键的 content.remove
-            // 已经在上面发出去了，这里都是"附加完成动作"，断了任意一条都不至于让
-            // 整个 illust 的下载流程卡死。
-            DownloadEntity downloadEntity = null;
-            // 动图这条 DownloadItem 下的是 app cache 里的中间 zip
-            // （Android10DownloadFactory22 → LegacyFile.gifZipFile），不是用户拿到的成品。
-            // 把它记进「已完成」，卡片的 filePath 就指着一个压缩包，点开等于拿 zip 当图片
-            // 解码 —— 一片黑（issue #920）。成品 GIF 由 UgoiraDownloadRecord 在真正编完
-            // 落盘后自己记一行；zip 这里不写库、也不发完成广播。
-            if (downloadItem.getIllust().isGif()) {
-                Common.showLog("[DL] ugoira zip is an intermediate artefact, no 已完成 record");
-            } else {
-                // 重复下检测：写「已完成」之前先看这一页是不是早就有一条**文件还在**的记录。
-                // 命中就说明同一张图被下了不止一次（重试路径重派、冷启动残留重派、或用户
-                // 手动再下一次）。用 findUsableUri 而不是 hasUsableRecord，是为了把旧文件
-                // 路径一起打出来，好判断到底是"重下覆盖"还是"多出一份 (1)"。
-                // 探测是阻塞 DB + fd 校验，跑在 IO worker 上（本回调本来就在 IO 线程）。
-                try {
-                    Uri preexisting = RecordedPageProbe.findUsableUri(
-                            Shaft.getContext(),
-                            downloadItem.getIllust().getId(),
-                            downloadItem.getIndex());
-                    if (preexisting != null) {
-                        Common.showLog("[DL-DUP] 落盘前已存在同 (illust,page) 的可用记录，疑似重复下载"
-                                + " illust=" + downloadItem.getIllust().getId()
-                                + " page=" + downloadItem.getIndex()
-                                + " 旧=" + preexisting
-                                + " 新=" + factory.getFileUri()
-                                + " name=" + downloadItem.getName());
-                    }
-                } catch (Throwable t) {
-                    Common.showLog("[DL-DUP] probe failed: " + t);
-                }
-                try {
-                    downloadEntity = new DownloadEntity();
-                    downloadEntity.setIllustGson(ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(downloadItem.getIllust()));
-                    downloadEntity.setFileName(downloadItem.getName());
-                    downloadEntity.setDownloadTime(System.currentTimeMillis());
-                    downloadEntity.setFilePath(factory.getFileUri().toString());
-                    // 已知 illust id，直接 set，insertDownload 就不必再解析 illustGson。
-                    downloadEntity.setIllustId(downloadItem.getIllust().getId());
-                    // v41 的 page 列：DownloadItem.index 就是 0 基页码。让「已存在则跳过」和
-                    // 详情页复用本地文件能按 (illustId, page) 查，不依赖文件叫什么名字。
-                    downloadEntity.setPage(downloadItem.getIndex());
-                    ceui.pixiv.download.DownloadMetadata.from(Shaft.getContext()).insert(downloadEntity);
-                    Common.showLog("[DL-CACHE] db inserted DownloadEntity fileName=" + downloadEntity.getFileName()
-                            + " filePath=" + downloadEntity.getFilePath());
-                    ManagerReactive.pokeDoneTable();
-                } catch (Throwable t) {
-                    Common.showLog("[DL] DownloadEntity insert failed (file already on disk, skipping 已完成 tab record): " + t);
-                    downloadEntity = null;
-                }
             }
 
             // 可选:把作品标签写进 JPEG 的 XMP 关键词(issue #938)。开关默认关,只处理 JPEG,
@@ -1495,7 +1483,10 @@ public class Manager {
                             Shaft.getContext(), factory.getFileUri(), downloadItem.getName(), exifTags);
                 }
             } catch (Throwable t) { Common.showLog("[DL] exif keyword write failed: " + t); }
-            try { complete(downloadItem, true); } catch (Throwable t) { Common.showLog("[DL] complete(success) failed: " + t); }
+            try {
+                // Published pages retire their exact task in the same Room transaction, including on replay.
+                complete(downloadItem, true, downloadItem.getIllust().isGif());
+            } catch (Throwable t) { Common.showLog("[DL] complete(success) failed: " + t); }
 
             // 广播放第二个 Runnable，跟 content.remove 顺序保留（main thread FIFO）。
             final DownloadEntity finalEntity = downloadEntity;

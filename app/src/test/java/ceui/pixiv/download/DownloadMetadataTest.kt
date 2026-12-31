@@ -1,9 +1,11 @@
 package ceui.pixiv.download
 
 import android.app.Application
+import android.net.Uri
 import androidx.room.Room
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
+import ceui.lisa.database.DownloadingEntity
 import ceui.lisa.utils.Params
 import ceui.pixiv.download.config.ConfigPresets
 import ceui.pixiv.download.config.StorageChoice
@@ -11,17 +13,24 @@ import ceui.pixiv.download.importer.DownloadImporter
 import ceui.pixiv.download.maintenance.RenameSweeper
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.SECONDS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.io.FileNotFoundException
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -241,6 +250,80 @@ class DownloadMetadataTest {
         assertEquals(sharedJson, store.read(shared))
         assertEquals(repinnedJson, store.read(repinned))
         assertEquals(historicalJson, store.read(historical, oldHistory.revision))
+    }
+
+    @Test fun distinctDownloadsCanWaitForFilePublicationAtTheSameTime() {
+        val count = 12
+        val entered = CountDownLatch(count)
+        val release = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(count)
+        try {
+            val downloads = (1L..count).map { id ->
+                pool.submit(Callable {
+                    metadata.publish(record("$id.png", id, """{"id":$id,"title":"Work $id"}""")) {
+                        entered.countDown()
+                        check(release.await(15, SECONDS))
+                    }
+                })
+            }
+            assertTrue(entered.await(15, SECONDS))
+            assertEquals(count, store.pendingDownloads(null, count).size)
+            assertNull(dao.getDownloadByFileName("1.png"))
+            release.countDown()
+            assertTrue(downloads.all { it.get(15, SECONDS) })
+            assertEquals("""{"id":12,"title":"Work 12"}""", metadata.read(dao.getDownloadByFileName("12.png")))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun coldReplayRestoresPublishedWorkAndPreservesNewerOrRenamedRows() {
+        val context = RuntimeEnvironment.getApplication()
+        val published = Uri.parse("content://download-test/published")
+        val missing = Uri.parse("content://download-test/missing")
+        val resolver = shadowOf(context.contentResolver)
+        resolver.registerInputStreamSupplier(published) { "published bytes".byteInputStream() }
+        resolver.registerInputStreamSupplier(missing) { throw FileNotFoundException() }
+        val path = published.toString()
+        val expected = """{"id":81,"title":"Recoverable"}"""
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 81)
+        dao.insertDownloading(DownloadingEntity().apply {
+            fileName = "81.png"
+            uuid = "finished-task"
+        })
+        dao.insertDownloading(DownloadingEntity().apply {
+            fileName = "old.png"
+            uuid = "new-task"
+        })
+        store.putDownload(WorkMetadataStore.PendingDownload(key, "first", "81.png", path, 0, 81, "Recoverable", "finished-task"),
+            expected, 1, "downloads")
+        store.putDownload(WorkMetadataStore.PendingDownload(key, "old", "old.png", path, 1, 82, "Recoverable", "old-task"),
+            expected, 1, "downloads")
+        store.putDownload(WorkMetadataStore.PendingDownload(key, "moved", "before-rename.png", path, 2, 84, "Recoverable"),
+            expected, 1, "downloads")
+        store.putDownload(WorkMetadataStore.PendingDownload(
+            key, "missing", "missing.png", missing.toString(), 3, 85, "Recoverable",
+        ), expected, 1, "downloads")
+
+        val newer = """{"id":81,"title":"Newer local record"}"""
+        dao.insertDownload(record("old.png", 81, newer).apply { page = 1; downloadTime = 83 })
+        dao.insertDownload(record("after-rename.png", 81, newer).apply { page = 2; downloadTime = 84 })
+        metadata.reconcilePins()
+        assertEquals(0, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000).deleted)
+
+        val reopenedStore = WorkMetadataStore(context)
+        val recovered = DownloadMetadata(reopenedStore, dao)
+        assertEquals(1, recovered.recoverPendingDownloads(context))
+        dao.getDownloadingBatch(0, dao.downloadingHighWaterMark, 16).use { cursor ->
+            assertEquals(1, cursor.count)
+        }
+        assertEquals(expected, recovered.read(dao.getDownloadByFileName("81.png")))
+        assertEquals(newer, recovered.read(dao.getDownloadByFileName("old.png")))
+        assertNull(dao.getDownloadByFileName("before-rename.png"))
+        assertNull(dao.getDownloadByFileName("missing.png"))
+        assertTrue(reopenedStore.pendingDownloads(null, 16).isEmpty())
+        assertEquals(0, recovered.recoverPendingDownloads(context))
     }
 
     private fun record(name: String, id: Long, json: String?) = DownloadEntity().apply {

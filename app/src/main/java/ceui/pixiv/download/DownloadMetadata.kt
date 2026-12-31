@@ -1,7 +1,10 @@
 package ceui.pixiv.download
 
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
+import android.provider.MediaStore
 import androidx.annotation.WorkerThread
 import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.DownloadEntity
@@ -16,6 +19,13 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import java.io.FileNotFoundException
+import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.withLock
+import kotlin.concurrent.write
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,25 +36,122 @@ class DownloadMetadata @Inject constructor(
     private val store: WorkMetadataStore,
     private val dao: DownloadDao,
 ) {
-    @Synchronized
-    fun insert(record: DownloadEntity) {
-        val json = record.illustGson
-        if (!json.isNullOrBlank()) {
+    private val publications = ReentrantReadWriteLock(true)
+    private val fileLocks = Array(64) { ReentrantLock() }
+
+    class RecordWriteException(error: Exception) : IllegalStateException("Could not persist the completed download", error)
+
+    fun insert(record: DownloadEntity): Boolean = persist(record, null, null)
+
+    /** Run the file publication after the journal commit, then project the completed row. */
+    @JvmOverloads
+    fun publish(record: DownloadEntity, taskId: String? = null, finishWrite: Runnable): Boolean =
+        persist(record, finishWrite, taskId)
+
+    private fun persist(record: DownloadEntity, finishWrite: Runnable?, taskId: String?): Boolean = publications.read {
+        val fileLock = fileLocks[(record.fileName.hashCode() and Int.MAX_VALUE) % fileLocks.size]
+        fileLock.withLock {
+            val pending = prepareDownload(record, taskId)
             try {
-                val key = key(record) ?: error("Missing work ID")
-                val summary = summarize(json, key.id)
-                store.putCurrent(key, json, summary.completeness, record.downloadTime, CONSUMER)
-                record.illustId = key.id
-                record.metadataRevision = WorkMetadataStore.CURRENT
-                record.metadataSearchText = summary.searchText
-                record.illustGson = null
-            } catch (error: Exception) {
-                Timber.w(error, "Could not separate download metadata; using the record payload")
-            } catch (error: LinkageError) {
-                Timber.w(error, "Download metadata codec unavailable; using the record payload")
+                finishWrite?.run()
+            } catch (error: Throwable) {
+                if (pending != null) runCatching { store.forgetDownloads(listOf(pending)) }
+                    .onFailure { Timber.w(it, "Could not cancel unpublished download metadata") }
+                throw error
             }
+            if (pending != null) applyMetadataReference(record, pending)
+            try {
+                if (taskId == null) dao.insertDownload(record) else dao.finishDownloadRecord(record, taskId)
+            } catch (error: Exception) {
+                if (pending == null) throw RecordWriteException(error)
+                Timber.w(error, "Download record remains in the metadata journal for replay")
+                return@withLock false
+            }
+            if (pending != null) store.acknowledgeDownload(pending)
+            true
         }
-        dao.insertDownload(record)
+    }
+
+    private fun prepareDownload(record: DownloadEntity, taskId: String?): WorkMetadataStore.PendingDownload? {
+        val json = record.illustGson?.takeIf(String::isNotBlank) ?: return null
+        return try {
+            val key = key(record) ?: error("Missing work ID")
+            val summary = summarize(json, key.id)
+            val pending = WorkMetadataStore.PendingDownload(key, UUID.randomUUID().toString(), record.fileName,
+                record.filePath ?: error("Missing destination"), record.page, record.downloadTime, summary.searchText, taskId)
+            store.putDownload(pending, json, summary.completeness, CONSUMER)
+            pending
+        } catch (error: Exception) {
+            Timber.w(error, "Could not separate download metadata; using the record payload")
+            null
+        } catch (error: LinkageError) {
+            Timber.w(error, "Download metadata codec unavailable; using the record payload")
+            null
+        }
+    }
+
+    private fun applyMetadataReference(record: DownloadEntity, pending: WorkMetadataStore.PendingDownload) {
+        record.illustId = pending.key.id
+        record.metadataRevision = WorkMetadataStore.CURRENT
+        record.metadataSearchText = pending.searchText
+        record.illustGson = null
+    }
+
+    fun recoverPendingDownloads(context: Context): Int = recoverPendingDownloads(context) {}
+
+    internal fun recoverPendingDownloads(context: Context, checkActive: () -> Unit): Int {
+        var after: String? = null
+        var restored = 0
+        while (true) {
+            checkActive()
+            val batch = publications.write {
+                val pending = store.pendingDownloads(after, 64)
+                val records = mutableListOf<DownloadEntity>()
+                val taskIds = mutableMapOf<String, String>()
+                val settled = mutableListOf<WorkMetadataStore.PendingDownload>()
+                for (download in pending) {
+                    val published = isPublished(context, download.filePath) ?: continue
+                    if (published) {
+                        download.taskId?.let { taskIds[download.fileName] = it }
+                        records.add(DownloadEntity().apply {
+                            fileName = download.fileName
+                            filePath = download.filePath
+                            page = download.page
+                            downloadTime = download.downloadTime
+                            applyMetadataReference(this, download)
+                        })
+                    }
+                    settled.add(download)
+                }
+                if (records.isNotEmpty()) restored += dao.restoreDownloadRecords(records, taskIds)
+                store.forgetDownloads(settled)
+                pending
+            }
+            if (batch.size < 64) return restored
+            after = batch.last().fileName
+        }
+    }
+
+    // A file can have all its bytes in a MediaStore row and still be pending publication.
+    private fun isPublished(context: Context, filePath: String): Boolean? {
+        val uri = Uri.parse(filePath)
+        val resolver = context.contentResolver
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.authority == MediaStore.AUTHORITY) {
+                val pending = resolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null, null, null)
+                    ?.use { cursor ->
+                        if (!cursor.moveToFirst()) return false
+                        cursor.getInt(0) != 0
+                    } ?: return null
+                if (pending) return false
+            }
+            resolver.openInputStream(uri)?.use { it.read() != -1 }
+        } catch (_: FileNotFoundException) {
+            false
+        } catch (error: Exception) {
+            Timber.w(error, "Could not verify a journaled download destination")
+            null
+        }
     }
 
     fun read(record: DownloadEntity): String? = read(record, null)
@@ -81,14 +188,12 @@ class DownloadMetadata @Inject constructor(
         return ReadSource(WorkMetadataStore.Reference(key, revision), legacy)
     }
 
-    @Synchronized
-    fun insertImported(records: List<DownloadEntity>) {
+    fun insertImported(records: List<DownloadEntity>) = publications.write {
         records.forEach { it.metadataRevision = IMPORTED }
         dao.insertIgnoreAll(records)
     }
 
-    @Synchronized
-    fun enrichImported(illustId: Long, json: String) {
+    fun enrichImported(illustId: Long, json: String) = publications.write {
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, illustId)
         val summary = summarize(json, key.id)
         store.putCurrent(key, json, summary.completeness, System.currentTimeMillis(), CONSUMER)
@@ -96,10 +201,9 @@ class DownloadMetadata @Inject constructor(
     }
 
     /** Only called from the explicit deep-slim operation. Keep old bytes until read-back succeeds. */
-    @Synchronized
-    fun migrate(record: DownloadEntity): Long? {
-        val original = record.illustGson?.takeIf(String::isNotBlank) ?: return null
-        val key = key(record) ?: return null
+    fun migrate(record: DownloadEntity): Long? = publications.write {
+        val original = record.illustGson?.takeIf(String::isNotBlank) ?: return@write null
+        val key = key(record) ?: return@write null
         val payload = read(record) ?: original
         val summary = summarize(payload, key.id)
         val snapshot = store.putSnapshot(key, payload, CONSUMER)
@@ -109,8 +213,8 @@ class DownloadMetadata @Inject constructor(
             record.fileName, original, record.downloadTime, record.metadataRevision, key.id,
             DownloadDao.computeCardKey(record.fileName, key.id), snapshot.revision, summary.searchText,
         )
-        if (detached != 1) return null
-        return original.toByteArray(Charsets.UTF_8).size.toLong() - snapshot.addedBytes -
+        if (detached != 1) return@write null
+        original.toByteArray(Charsets.UTF_8).size.toLong() - snapshot.addedBytes -
             snapshot.revision.length - summary.searchText.toByteArray(Charsets.UTF_8).size
     }
 
@@ -125,37 +229,39 @@ class DownloadMetadata @Inject constructor(
         store.forEachPinBatch(CONSUMER, checkActive) { pins ->
             val downloads = pins.filter { it.consumer == CONSUMER }
             if (downloads.isEmpty()) return@forEachPinBatch
-            // Share the same lock as publishing a download reference across the two databases.
-            synchronized(this) {
+            publications.write {
                 val ids = downloads.map { it.reference.key.id }.distinct()
                 val held = dao.downloadMetadataReferences(ids, Params.NOVEL_KEY).mapTo(hashSetOf()) { row ->
                     val kind = if (row.novel) WorkMetadataKey.Kind.NOVEL else WorkMetadataKey.Kind.ILLUST
                     val revision = if (row.revision == IMPORTED) WorkMetadataStore.CURRENT else row.revision
                     WorkMetadataStore.Reference(WorkMetadataKey(kind, row.illustId), revision)
                 }
-                store.release(downloads.filterNot { it.reference in held })
+                val pending = store.pendingDownloadKeys(ids)
+                store.release(downloads.filterNot { (reference) ->
+                    reference in held || (reference.revision == WorkMetadataStore.CURRENT && reference.key in pending)
+                })
             }
         }
     }
 
 
-    @Synchronized
-    fun delete(record: DownloadEntity, groupedIllustId: Long?) {
+    fun delete(record: DownloadEntity, groupedIllustId: Long?): Unit = publications.write {
+        store.cancelPendingDownloads(record.fileName, groupedIllustId)
         if (groupedIllustId == null) {
             dao.delete(record)
         } else {
             dao.deleteDoneIllust(groupedIllustId, Params.NOVEL_KEY)
         }
 
-        val key = key(record) ?: return
+        val key = key(record) ?: return@write
         val novel = key.kind == WorkMetadataKey.Kind.NOVEL
         if (!dao.hasDownloadMetadataReference(key.id, Params.NOVEL_KEY, novel)) {
             store.removeConsumer(CONSUMER, key)
         }
     }
 
-    @Synchronized
-    fun clearAll() {
+    fun clearAll() = publications.write {
+        store.cancelPendingDownloads(null)
         dao.deleteAllDownload()
         store.removeConsumer(CONSUMER)
     }

@@ -7,8 +7,10 @@ import androidx.room.Delete;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
+import androidx.room.Transaction;
 
 import java.util.List;
+import java.util.Map;
 
 import ceui.lisa.feature.FeatureEntity;
 import ceui.pixiv.download.DownloadMetadata;
@@ -121,6 +123,15 @@ public abstract class DownloadDao {
 
     @Delete
     public abstract void deleteDownloading(DownloadingEntity entity);
+
+    @Query("DELETE FROM illust_downloading_table WHERE fileName = :fileName AND uuid = :taskId")
+    public abstract void deleteCompletedDownloadTask(String fileName, String taskId);
+
+    @Transaction
+    public void finishDownloadRecord(DownloadEntity record, String taskId) {
+        insertDownload(record);
+        deleteCompletedDownloadTask(record.getFileName(), taskId);
+    }
 
     /**
      * 删除一条下载记录
@@ -313,6 +324,31 @@ public abstract class DownloadDao {
      */
     @Query("SELECT * FROM illust_download_table WHERE fileName = :fileName LIMIT 1")
     public abstract DownloadEntity getDownloadByFileName(String fileName);
+
+    @Query("SELECT EXISTS(SELECT 1 FROM illust_download_table WHERE fileName = :fileName " +
+            "AND downloadTime >= :time UNION ALL SELECT 1 FROM illust_download_table " +
+            "WHERE illustId = :illustId AND page = :page AND downloadTime = :time " +
+            "AND (instr(fileName, :novelKey) > 0) = :novel)")
+    abstract boolean hasPublishedDownload(String fileName, long time, long illustId, int page,
+            String novelKey, boolean novel);
+
+    /** An already applied receipt can survive process death, including after a file rename. */
+    @Transaction
+    public int restoreDownloadRecords(List<DownloadEntity> records, Map<String, String> taskIds) {
+        int restored = 0;
+        String novelKey = ceui.lisa.utils.Params.NOVEL_KEY;
+        for (DownloadEntity record : records) {
+            String name = record.getFileName();
+            if (!hasPublishedDownload(name, record.getDownloadTime(), record.getIllustId(),
+                    record.getPage(), novelKey, name.contains(novelKey))) {
+                insertDownload(record);
+                restored++;
+            }
+            String taskId = taskIds.get(name);
+            if (taskId != null) deleteCompletedDownloadTask(name, taskId);
+        }
+        return restored;
+    }
 
     /**
      * 详情页一次取回本作品所有候选页。fileName 是主键，IN 查询仍走主键索引；相比逐页调用
