@@ -309,7 +309,7 @@
     <string name="download_cache_action_wipe">清空全部</string>
     <string name="download_cache_slim_progress">正在對下載關聯資料進行深度瘦身…</string>
     <string name="download_cache_slim_success">瘦身完成！優化了 %1$d 條記錄，釋放約 %2$s 空間</string>
-    <string name="download_cache_manage_message">已下載記錄：%1$d 條（約 %2$s）\n已完成佇列殘留載荷：%3$d 條（約 %4$s）\n暫存快取：約 %5$s\n\n【深度瘦身】：保留全部下載記錄與歷史，壓縮冗餘資料並清空無用快照，隨後整理回收資料庫空間。\n【清空全部】：重置下載管理（本機已下載的檔案不會被刪除）。</string>
+    <string name="download_cache_manage_message">已完成下載：%1$d 筆（舊版內嵌 JSON 約 %2$s）\n\nwork_metadata 庫\n下載獨占：%3$s\n非下載獨占（共享）：%4$s\n\n已完成佇列殘留：%5$d 筆（約 %6$s）\n下載暫存：約 %7$s\n\n【深度瘦身】壓縮舊中繼資料並整理主資料庫空間。\n【清空全部】刪除主資料庫中的已完成下載紀錄，並在背景清理 work_metadata 庫中僅供下載使用的資料。清除的是 App 內的作品紀錄，已儲存的圖片和小說檔案會保留。</string>
     <string name="db_stall_title">資料庫發生死鎖/長排隊</string>
     <string name="db_stall_message">本機資料庫現在回應很慢，讀寫都在排隊。這段時間裡，清單可能空白、按鈕點了沒反應、下載進度不更新。已經下載到本機的檔案不受影響，也不會遺失資料。\n\n先等一下——資料庫恢復正常後這個提示會自動關閉。如果一直不恢復，點「複製日誌」把現場資訊傳給開發者。</string>
     <string name="db_stall_copy_log">複製日誌</string>

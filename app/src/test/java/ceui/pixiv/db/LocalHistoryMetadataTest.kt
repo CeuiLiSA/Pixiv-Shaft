@@ -1,0 +1,192 @@
+package ceui.pixiv.db
+
+import android.app.Application
+import androidx.room.Room
+import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadEntity
+import ceui.pixiv.download.DownloadMetadata
+import ceui.pixiv.workmeta.WorkMetadataKey
+import ceui.pixiv.workmeta.WorkMetadataStore
+import com.google.gson.JsonParser
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class LocalHistoryMetadataTest {
+    private lateinit var db: AppDatabase
+    private lateinit var store: WorkMetadataStore
+    private lateinit var metadata: LocalHistoryMetadata
+    private val local get() = db.localHistoryDao()
+    private val cloud get() = db.cloudHistoryDao()
+    private val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 42)
+    private val publicJson = """{"id":42,"title":"Work","user":{"id":7,"name":"Author"}}"""
+    private val firstJson =
+        """{"id":42,"title":"Work","user":{"id":7,"name":"Author","is_followed":true},"is_bookmarked":true}"""
+    private val secondJson =
+        """{"id":42,"title":"Work","user":{"id":7,"name":"Author","is_followed":false},"is_bookmarked":false}"""
+
+    @Before fun setUp() {
+        val app = RuntimeEnvironment.getApplication()
+        app.deleteDatabase(WorkMetadataStore.DATABASE_NAME)
+        db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        store = WorkMetadataStore(app)
+        metadata = LocalHistoryMetadata(store)
+    }
+
+    @After fun tearDown() {
+        db.close()
+    }
+
+    @Test fun downloadAccountsAndPendingVisitKeepIndependentPinsUntilCooled() {
+        val downloads = DownloadMetadata(store, db.downloadDao())
+        val file = DownloadEntity().apply {
+            fileName = "42_p0.png"
+            filePath = "/42_p0.png"
+            illustId = 42
+            illustGson = publicJson
+        }
+        db.downloadDao().insertDownload(file)
+        assertNotNull(downloads.migrate(db.downloadDao().getDownloadByFileName(file.fileName)))
+        val download = db.downloadDao().getDownloadByFileName(file.fileName)
+        val revision = requireNotNull(download.metadataRevision)
+        cloud.seedMutationBaseline(11, "cloud-generation", "base", 1)
+        assertTrue(metadata.record(db, row(11, firstJson), operation(11, firstJson)))
+        assertTrue(metadata.record(db, row(22, secondJson), null))
+        assertEquals(revision, local.metadataRevision(11, "illust", 42))
+        assertEquals(revision, local.metadataRevision(22, "illust", 42))
+        assertEquals(publicJson, store.read(key, revision))
+        assertEquals("", page(11).single().payload)
+        assertJson(firstJson, metadata.restore(page(11)).single().payload)
+        assertJson(secondJson, metadata.restore(page(22)).single().payload)
+
+        local.clear(11)
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertJson(secondJson, metadata.restore(page(22)).single().payload)
+        assertEquals(publicJson, downloads.read(download))
+
+        downloads.clearAll()
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertJson(secondJson, metadata.restore(page(22)).single().payload)
+
+        local.clear(22)
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        val pending = (cloud.inspectNextOperation(11, 0) as HistoryQueueHead.NeedsPrecheck).operation
+        assertJson(firstJson, checkNotNull(metadata.operationPayload(pending)))
+        assertFalse(pending.payload.orEmpty().contains("title"))
+        assertTrue(cloud.discardOperation(11, pending.operationId, pending.orderId) > 0)
+
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled())
+        assertEquals(publicJson, store.read(key, revision))
+        assertEquals(1, store.reclaimCooled(afterCooldown()))
+        assertNull(store.read(key, revision))
+    }
+
+    @Test fun acknowledgedVisitPassesItsPinToPendingWorkMetadataAndKeepsLegacyRowsReadable() {
+        cloud.seedMutationBaseline(11, "cloud-generation", "base", 1)
+        assertTrue(metadata.record(db, row(11, firstJson), operation(11, firstJson)))
+        val legacy = row(22, secondJson).copy(targetId = 43, payload = secondJson.replace("42", "43"))
+        assertTrue(local.record(legacy, null))
+        val ready = cloud.prepareNextOperation(11, 0) as HistoryOperationPreparation.Ready
+        val pending = ready.operation
+        val revision = requireNotNull(pending.metadataRevision)
+        assertJson(firstJson, checkNotNull(metadata.operationPayload(pending)))
+        db.runInTransaction {
+            assertEquals(revision, metadata.storeWorkMeta(pending, publicJson))
+            assertTrue(cloud.finishOperation(11, pending.operationId, pending.orderId,
+                ready.generation, 2, "next", accepted = true, workMetaPayload = "", workMetaRevision = revision))
+        }
+
+        local.clear(11)
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        val task = requireNotNull(cloud.nextWorkMeta(11))
+        assertEquals("", task.payload)
+        assertEquals(publicJson, metadata.workMetaPayload(task))
+        assertEquals(legacy, metadata.restore(page(22)).single())
+
+        assertTrue(cloud.discardWorkMeta(11, task.orderId) > 0)
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled())
+        // A new visit in the cooling window cancels retirement.
+        assertTrue(metadata.record(db, row(33, firstJson), null))
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertJson(firstJson, metadata.restore(page(33)).single().payload)
+    }
+
+    @Test fun cloudDetailsKeepAccountStateAndDoNotRefetchLocalSharedValues() {
+        assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
+        assertTrue(cloud.applyWindow(
+            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
+            true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
+        ))
+        val targets = listOf(HistoryTarget("illust", 42))
+        assertEquals(targets, cloud.missingSnapshots(11, targets))
+        assertTrue(metadata.record(db, row(11, firstJson), null))
+        assertTrue(cloud.missingSnapshots(11, targets).isEmpty())
+        assertEquals(1, metadata.applyCloudDetails(
+            db, 11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
+        ))
+        val revision = requireNotNull(local.cloudMetadataRevision(11, "illust", 42))
+        assertEquals(revision, local.metadataRevision(11, "illust", 42))
+        assertJson(firstJson, metadata.restore(page(11)).single().payload)
+
+        local.clear(11)
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(revision, local.cloudMetadataRevision(11, "illust", 42))
+        assertEquals(publicJson, store.read(key, revision))
+        val cloudRow = page(11).single()
+        assertEquals(cloudRow.toString(), revision, cloudRow.metadataRevision)
+        assertJson(secondJson, metadata.restore(listOf(cloudRow)).single().payload)
+        assertTrue(cloud.missingSnapshots(11, targets).isEmpty())
+        cloud.eraseCloudAccount(11)
+        metadata.reconcilePins(db)
+        assertEquals(1, store.reclaimCooled(afterCooldown()))
+    }
+
+    @Test fun rolledBackPublicationLeavesOnlyAnOrphanPinAndOldProjectionFallsBack() {
+        val original = row(11, firstJson)
+        assertTrue(local.record(original, null))
+        val failed = runCatching {
+            db.runInTransaction {
+                assertTrue(metadata.record(db, original.copy(viewedAt = 2), null))
+                error("cancel publication")
+            }
+        }
+        assertTrue(failed.isFailure)
+        assertEquals(original, metadata.restore(page(11)).single())
+        val revision = store.pins("history:", null, 8).single().reference.revision
+        metadata.reconcilePins(db)
+        assertEquals(0, store.reclaimCooled())
+        assertEquals(1, store.reclaimCooled(afterCooldown()))
+        assertNull(store.read(key, revision))
+    }
+
+    private fun row(uid: Long, json: String) = HistoryRecord(uid, "illust", 42, 1, "Work", json)
+
+    private fun operation(uid: Long, json: String) =
+        HistoryOperation("visit-$uid", uid, "viewer", 1, "upsert", "illust", 42, 1, json)
+
+    private fun page(uid: Long) = local.accountPage(uid, listOf("illust"), null, null, null, null, 10)
+
+    private fun afterCooldown() = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000
+
+    private fun assertJson(expected: String, actual: String) {
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(actual))
+    }
+}

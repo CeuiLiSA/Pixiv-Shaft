@@ -1,6 +1,7 @@
 package ceui.pixiv.transfer
 
 import android.app.Application
+import ceui.pixiv.testing.HistoryBackupTestApplication
 import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
@@ -37,7 +38,7 @@ import java.io.File
 import java.util.zip.GZIPOutputStream
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = HistoryBackupTestApplication::class)
 class DeviceTransferBackupTest {
     private lateinit var app: Application
     private lateinit var db: AppDatabase
@@ -84,7 +85,9 @@ class DeviceTransferBackupTest {
         assertEquals(0L, Shaft.sSettings.cloudHistoryBackfillDoneUid)
         assertEquals(
             listOf(portableHistory, summary),
-            db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+            ceui.pixiv.db.LocalHistoryMetadata.from(app).restore(
+                db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+            ),
         )
         assertEquals(
             emptyList<HistoryRecord>(),

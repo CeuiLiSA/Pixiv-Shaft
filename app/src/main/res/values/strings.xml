@@ -333,7 +333,7 @@
     <string name="download_cache_action_wipe">清空全部</string>
     <string name="download_cache_slim_progress">正在深度瘦身下载数据…</string>
     <string name="download_cache_slim_success">瘦身完成！优化了 %1$d 条记录，释放约 %2$s 空间</string>
-    <string name="download_cache_manage_message">已下载记录：%1$d 条（约 %2$s）\n已完成队列残留载荷：%3$d 条（约 %4$s）\n临时缓存：约 %5$s\n\n【深度瘦身】：保留全部下载记录与历史，压缩冗余数据并清空无用快照，随后整理回收数据库空间。\n【清空全部】：重置下载管理（本地已下载的文件不会被删除）。</string>
+    <string name="download_cache_manage_message">已完成下载：%1$d 条（旧版内联 JSON 约 %2$s）\n\nwork_metadata 库\n下载独占：%3$s\n非下载独占（共享）：%4$s\n\n已完成队列残留：%5$d 条（约 %6$s）\n下载暂存：约 %7$s\n\n【深度瘦身】压缩旧元数据并整理主库空间。\n【清空全部】删除主库中的已完成下载记录，并在后台清理 work_metadata 库中仅供下载使用的数据。清除的是 App 内的作品记录，已保存的图片和小说文件会保留。</string>
     <string name="db_stall_title">数据库发生死锁/长排队</string>
     <string name="db_stall_message">本地数据库现在响应很慢，读写都在排队。这段时间里，列表可能空白、按钮点了没反应、下载进度不更新。已经下载到本机的文件不受影响，也不会丢数据。\n\n先等一会儿——库恢复正常后这个提示会自动关闭。如果一直不恢复，点「复制日志」把现场信息发给开发者。</string>
     <string name="db_stall_copy_log">复制日志</string>

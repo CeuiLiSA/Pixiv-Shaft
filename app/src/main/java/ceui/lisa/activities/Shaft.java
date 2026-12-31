@@ -859,6 +859,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
                     } else if (hasWorkDb) {
                         androidx.work.WorkManager.getInstance(this);
                     }
+                    ceui.pixiv.workmeta.WorkMetadataMaintenance.schedule(this);
                 } catch (Throwable t) {
                     Timber.w(t, "Failed to run deferred WorkManager maintenance");
                 }

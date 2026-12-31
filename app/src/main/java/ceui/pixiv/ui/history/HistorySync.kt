@@ -415,7 +415,9 @@ class HistorySync @Inject constructor(
                             HistoryCloudDetail(item.targetType, id, time, version, item.payload.toString())
                         }
                         val observed = details.observedThrough.toLongOrNull() ?: return@withLock HistorySyncOutcome.Retry
-                        if (dao.applyDetails(viewer.uid, state.generation, observed, rows) > 0) {
+                        val updatedDetails = history.metadata?.applyCloudDetails(database.get(), viewer.uid, state.generation, observed, rows)
+                            ?: dao.applyDetails(viewer.uid, state.generation, observed, rows)
+                        if (updatedDetails > 0) {
                             updated = true
                             if (current(viewer)) _changed.tryEmit(viewer)
                         }
@@ -581,7 +583,7 @@ class HistorySync @Inject constructor(
                 is HistoryQueueHead.NeedsPrecheck -> {
                     val op = head.operation
                     if (!history.syncRequested()) return
-                    val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+                    val payload = operationPayload(op)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
                     val targetType = op.targetType
                     val targetIdStr = op.targetId?.toString()
                     val precheck = when {
@@ -609,6 +611,9 @@ class HistorySync @Inject constructor(
         }
         retryQueue(viewer, 1_000)
     }
+
+    private fun operationPayload(op: HistoryOperation): String? =
+        if (op.metadataRevision == null) op.payload else checkNotNull(history.metadata).operationPayload(op)
 
     private enum class PrecheckOutcome { SkipMeta, NeedSubmit, Unsupported, Fallback }
 
@@ -650,7 +655,7 @@ class HistorySync @Inject constructor(
         if (!current(viewer)) return false
         val op = next.operation
         if (!history.syncRequested() && op.op !in setOf("sync_pref", "clear_cloud")) return false
-        val payload = op.payload?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
+        val payload = operationPayload(op)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() }
         val sent = network {
             transport.mutate(
                 viewer,
@@ -717,21 +722,25 @@ class HistorySync @Inject constructor(
             op.op == "upsert" &&
             history.syncRequested()
         val workMetaPayload = if (enqueueWorkMeta) {
-            HistoryWorkMetadata.snapshot(op.targetType, op.targetId, op.payload)
+            HistoryWorkMetadata.snapshot(op.targetType, op.targetId, payload?.toString())
         } else {
             null
         }
-        val finished = dao.finishOperation(
-            viewer.uid,
-            op.operationId,
-            op.orderId,
-            next.generation,
-            through,
-            base,
-            accepted,
-            workMetaPayload,
-            workMetaNeedsSubmit = precheck == PrecheckOutcome.NeedSubmit,
-        )
+        val finished = database.get().runInTransaction<Boolean> {
+            val revision = workMetaPayload?.let { history.metadata?.storeWorkMeta(op, it) }
+            dao.finishOperation(
+                viewer.uid,
+                op.operationId,
+                op.orderId,
+                next.generation,
+                through,
+                base,
+                accepted,
+                if (revision == null) workMetaPayload else "",
+                workMetaNeedsSubmit = precheck == PrecheckOutcome.NeedSubmit,
+                workMetaRevision = revision,
+            )
+        }
         if (finished && workMetaPayload != null) workMetaWake.tryEmit(viewer)
         if (finished && accepted && op.op in setOf("delete_one", "clear_type", "clear_all", "clear_cloud") &&
             current(viewer)
@@ -766,7 +775,8 @@ class HistorySync @Inject constructor(
     }
 
     private suspend fun uploadWorkMeta(viewer: HistoryViewer, task: HistoryWorkMetaTask): Long? {
-        val payload = runCatching { JsonParser.parseString(task.payload).asJsonObject }.getOrNull()
+        val raw = if (task.metadataRevision == null) task.payload else checkNotNull(history.metadata).workMetaPayload(task)
+        val payload = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
         if (payload == null) {
             dao.quarantineWorkMeta(task, "work_meta_prepare", "invalid_payload")
             return null

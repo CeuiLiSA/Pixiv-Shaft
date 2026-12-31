@@ -1472,7 +1472,7 @@ public class Manager {
                     // v41 的 page 列：DownloadItem.index 就是 0 基页码。让「已存在则跳过」和
                     // 详情页复用本地文件能按 (illustId, page) 查，不依赖文件叫什么名字。
                     downloadEntity.setPage(downloadItem.getIndex());
-                    AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownload(downloadEntity);
+                    ceui.pixiv.download.DownloadMetadata.from(Shaft.getContext()).insert(downloadEntity);
                     Common.showLog("[DL-CACHE] db inserted DownloadEntity fileName=" + downloadEntity.getFileName()
                             + " filePath=" + downloadEntity.getFilePath());
                     ManagerReactive.pokeDoneTable();

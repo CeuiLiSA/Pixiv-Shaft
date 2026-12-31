@@ -10,8 +10,9 @@ import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.db.queue.QueueStatus
-import ceui.pixiv.download.model.DownloadRecordSlim
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.services.appServices
+import ceui.pixiv.workmeta.WorkMetadataStore
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 import java.io.File
@@ -21,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 管理和清理下载相关的持久化数据。
  *
  * 提供两种管理策略：
- * 1. 深度瘦身（推荐）：在完整保留全部历史下载记录与列表视图的前提下，对记录中的冗余字段进行轻量化压缩
- *    （如精简文案、压缩多页作品路径）、清空已完成队列的残留载荷以及废弃列，并通过 VACUUM 释放底层磁盘物理空间。
+ * 1. 深度瘦身（推荐）：把旧作品 JSON 压缩移入独立值库，清空已完成队列的残留载荷和废弃列，
+ *    并通过 VACUUM 释放主库的空闲页。
  * 2. 清空全部：将下载记录与队列全部清空，恢复初始状态。
  *
  * 两者均绝不触碰本地已保存的真实图片或小说文件。
@@ -40,8 +41,13 @@ object BulkDownloadCacheCleaner {
         val queuePayloadBytes: Long = 0L,
         val queueSuccessCount: Int = 0,
         val stagingBytes: Long = 0L,
-        val totalBytes: Long = 0L
-    )
+        val metadataUsage: WorkMetadataStore.PayloadUsage = WorkMetadataStore.PayloadUsage(),
+    ) {
+        val metadataExclusiveBytes: Long get() = metadataUsage.exclusiveBytes
+        val metadataSharedAllocatedBytes: Long get() = metadataUsage.sharedAllocatedBytes
+        val totalBytes: Long get() = downloadRecordsBytes + queuePayloadBytes + stagingBytes +
+            metadataExclusiveBytes + metadataSharedAllocatedBytes
+    }
 
     data class SlimResult(
         val rowsProcessed: Int = 0,
@@ -84,7 +90,7 @@ object BulkDownloadCacheCleaner {
     }
 
     /**
-     * 统计当前下载相关持久化数据的空间占用详情（点进管理弹窗时精确统计用，抑制长耗时误报）。
+     * 统计管理弹窗的分项占用。大表复用有界采样，避免全表读取载荷。
      */
     @JvmStatic
     @WorkerThread
@@ -93,62 +99,9 @@ object BulkDownloadCacheCleaner {
         context: Context,
         cancellationSignal: CancellationSignal? = null,
     ): StorageStats {
-        cancellationSignal?.throwIfCanceled()
         DbCallTracker.beginLongOperation()
         try {
-            var recordsBytes = 0L
-            var recordsCount = 0
-            var queueBytes = 0L
-            var queueCount = 0
-            var stagingBytes = 0L
-
-            runCatching {
-                val db = AppDatabase.getAppDatabase(context)
-                cancellationSignal?.throwIfCanceled()
-                val raw = db.openHelper.writableDatabase
-                cancellationSignal?.throwIfCanceled()
-                raw.query(
-                    SimpleSQLiteQuery("SELECT IFNULL(SUM(LENGTH(CAST(illustGson AS BLOB))), 0), COUNT(*) FROM illust_download_table"),
-                    cancellationSignal
-                ).use { c ->
-                    if (c.moveToFirst()) {
-                        recordsBytes = c.getLong(0)
-                        recordsCount = c.getInt(1)
-                    }
-                }
-                cancellationSignal?.throwIfCanceled()
-                raw.query(
-                    SimpleSQLiteQuery("SELECT IFNULL(SUM(LENGTH(CAST(illustGson AS BLOB))), 0), COUNT(*) FROM download_queue WHERE status = '${QueueStatus.SUCCESS}' AND (illustGson IS NOT NULL OR errorMsg IS NOT NULL)"),
-                    cancellationSignal
-                ).use { c ->
-                    if (c.moveToFirst()) {
-                        queueBytes = c.getLong(0)
-                        queueCount = c.getInt(1)
-                    }
-                }
-            }.onFailure {
-                if (it is OperationCanceledException) throw it
-                Timber.tag(TAG).w(it, "computeStorageStats db query failed")
-            }
-
-            cancellationSignal?.throwIfCanceled()
-
-            runCatching {
-                stagingBytes = dirSize(File(context.cacheDir, "staging_dl"), cancellationSignal)
-            }.onFailure {
-                if (it is OperationCanceledException) throw it
-                Timber.tag(TAG).w(it, "computeStorageStats staging_dl failed")
-            }
-
-            val total = recordsBytes + queueBytes + stagingBytes
-            return StorageStats(
-                downloadRecordsBytes = recordsBytes,
-                downloadRecordsCount = recordsCount,
-                queuePayloadBytes = queueBytes,
-                queueSuccessCount = queueCount,
-                stagingBytes = stagingBytes,
-                totalBytes = total
-            )
+            return estimateStorageStats(context, cancellationSignal)
         } finally {
             DbCallTracker.endLongOperation()
         }
@@ -208,11 +161,11 @@ object BulkDownloadCacheCleaner {
                     val sampleSql = """
                         SELECT IFNULL(AVG(len), 0) FROM (
                             SELECT len FROM (
-                                SELECT LENGTH(CAST(illustGson AS BLOB)) AS len FROM illust_download_table ORDER BY rowid ASC LIMIT 50
+                                SELECT COALESCE(LENGTH(CAST(illustGson AS BLOB)), 0) AS len FROM illust_download_table ORDER BY rowid ASC LIMIT 50
                             )
                             UNION ALL
                             SELECT len FROM (
-                                SELECT LENGTH(CAST(illustGson AS BLOB)) AS len FROM illust_download_table ORDER BY rowid DESC LIMIT 50
+                                SELECT COALESCE(LENGTH(CAST(illustGson AS BLOB)), 0) AS len FROM illust_download_table ORDER BY rowid DESC LIMIT 50
                             )
                         )
                     """.trimIndent()
@@ -254,11 +207,11 @@ object BulkDownloadCacheCleaner {
                     val queueSampleSql = """
                         SELECT IFNULL(AVG(len), 0) FROM (
                             SELECT len FROM (
-                                SELECT LENGTH(CAST(illustGson AS BLOB)) AS len FROM download_queue WHERE status = '${QueueStatus.SUCCESS}' AND (illustGson IS NOT NULL OR errorMsg IS NOT NULL) ORDER BY rowid ASC LIMIT 25
+                                SELECT COALESCE(LENGTH(CAST(illustGson AS BLOB)), 0) AS len FROM download_queue WHERE status = '${QueueStatus.SUCCESS}' AND (illustGson IS NOT NULL OR errorMsg IS NOT NULL) ORDER BY rowid ASC LIMIT 25
                             )
                             UNION ALL
                             SELECT len FROM (
-                                SELECT LENGTH(CAST(illustGson AS BLOB)) AS len FROM download_queue WHERE status = '${QueueStatus.SUCCESS}' AND (illustGson IS NOT NULL OR errorMsg IS NOT NULL) ORDER BY rowid DESC LIMIT 25
+                                SELECT COALESCE(LENGTH(CAST(illustGson AS BLOB)), 0) AS len FROM download_queue WHERE status = '${QueueStatus.SUCCESS}' AND (illustGson IS NOT NULL OR errorMsg IS NOT NULL) ORDER BY rowid DESC LIMIT 25
                             )
                         )
                     """.trimIndent()
@@ -303,34 +256,27 @@ object BulkDownloadCacheCleaner {
             Timber.tag(TAG).w(it, "estimateStorageStats staging_dl failed")
         }
 
-        val total = recordsBytes + queueBytes + stagingBytes
+        val metadataUsage = runCatching { DownloadMetadata.from(context).storageUsage(cancellationSignal) }
+            .onFailure {
+                if (it is OperationCanceledException) throw it
+                Timber.tag(TAG).w(it, "Could not measure download metadata")
+            }
+            .getOrDefault(WorkMetadataStore.PayloadUsage())
         return StorageStats(
             downloadRecordsBytes = recordsBytes,
             downloadRecordsCount = recordsCount,
             queuePayloadBytes = queueBytes,
             queueSuccessCount = queueCount,
             stagingBytes = stagingBytes,
-            totalBytes = total
+            metadataUsage = metadataUsage,
         )
     }
 
-    /**
-     * 估算当前关联数据的总大小（用于 Settings 列表右侧的摘要提示，采用双端采样估算法）。
-     */
+    /** 设置页摘要与管理弹窗共用同一套占用口径。 */
     @JvmStatic
     @WorkerThread
     @JvmOverloads
-    fun computeReclaimableBytes(
-        context: Context,
-        cancellationSignal: CancellationSignal? = null,
-    ): Long {
-        return estimateStorageStats(context, cancellationSignal).totalBytes
-    }
-
-    @JvmStatic
-    @WorkerThread
-    @JvmOverloads
-    fun estimateReclaimableBytes(
+    fun estimateAssociatedBytes(
         context: Context,
         cancellationSignal: CancellationSignal? = null,
     ): Long {
@@ -341,7 +287,7 @@ object BulkDownloadCacheCleaner {
      * 在保留所有下载记录的前提下执行深度瘦身：
      * 1. 清空废弃列 taskGson；
      * 2. 清空 download_queue 中 SUCCESS 状态行的残留载荷；
-     * 3. 逐批轻量化 illust_download_table 中的历史 JSON；
+     * 3. 逐批迁移并回读核对 illust_download_table 中的历史 JSON；
      * 4. 清理 staging_dl 临时文件；
      * 5. 执行 WAL Checkpoint 与 VACUUM 回收磁盘物理碎片。
      */
@@ -391,61 +337,30 @@ object BulkDownloadCacheCleaner {
                 Timber.tag(TAG).w(it, "Clear download_queue payload failed")
             }
 
-            // 3. 按主键索引流式逐批瘦身历史记录
+            // 3. 仅在用户主动瘦身时迁移旧记录。每行先持久化值、回读，再清主库正文。
             runCatching {
+                val metadata = DownloadMetadata.from(context)
+                val dao = db.downloadDao()
                 var lastFileName = ""
-                val batchSize = 300
-
                 while (true) {
-                    val batch = mutableListOf<Pair<String, String>>()
-                    raw.query(
-                        "SELECT fileName, illustGson FROM illust_download_table WHERE fileName > ? AND illustGson IS NOT NULL ORDER BY fileName ASC LIMIT ?",
-                        arrayOf(lastFileName, batchSize.toString())
-                    ).use { cursor ->
-                        val nameIdx = cursor.getColumnIndexOrThrow("fileName")
-                        val gsonIdx = cursor.getColumnIndexOrThrow("illustGson")
-                        while (cursor.moveToNext()) {
-                            val name = cursor.getString(nameIdx)
-                            val gson = cursor.getString(gsonIdx)
-                            if (name != null && gson != null) {
-                                batch.add(name to gson)
-                            }
-                        }
-                    }
-
+                    val batch = dao.legacyMetadataBatch(lastFileName, 32)
                     if (batch.isEmpty()) break
-
-                    val updates = mutableListOf<Pair<String, String>>()
-                    for ((name, original) in batch) {
+                    for (record in batch) {
                         rowsProcessed++
-                        val slimmed = DownloadRecordSlim.slimDownloadJson(name, original)
-                        if (slimmed != null && slimmed.length < original.length) {
-                            bytesSaved += (original.length - slimmed.length)
-                            updates.add(name to slimmed)
-                        }
-                    }
-
-                    if (updates.isNotEmpty()) {
-                        raw.beginTransaction()
                         try {
-                            val stmt = raw.compileStatement("UPDATE illust_download_table SET illustGson = ? WHERE fileName = ?")
-                            for ((name, slimmed) in updates) {
-                                stmt.bindString(1, slimmed)
-                                stmt.bindString(2, name)
-                                stmt.executeUpdateDelete()
-                            }
-                            raw.setTransactionSuccessful()
-                        } finally {
-                            raw.endTransaction()
+                            val saved = metadata.migrate(record) ?: continue
+                            rowsSlimmed++
+                            bytesSaved += saved
+                        } catch (error: Exception) {
+                            complete = false
+                            Timber.tag(TAG).w(error, "Could not migrate download metadata")
                         }
-                        rowsSlimmed += updates.size
                     }
-
-                    lastFileName = batch.last().first
+                    lastFileName = batch.last().fileName
                 }
             }.onFailure {
                 complete = false
-                Timber.tag(TAG).w(it, "Batch slimming illust_download_table failed")
+                Timber.tag(TAG).w(it, "Batch migration of download metadata failed")
             }
 
             // 4. 清除临时 stage 文件夹
@@ -473,7 +388,7 @@ object BulkDownloadCacheCleaner {
             runCatching { queue.queueListInvalidations.tryEmit(Unit) }
 
             Timber.tag(TAG).i("deepSlim() done: processed=$rowsProcessed, slimmed=$rowsSlimmed, queueCleared=$queueRowsCleared, bytesSaved=$bytesSaved")
-            return SlimResult(rowsProcessed, rowsSlimmed, queueRowsCleared, bytesSaved, complete)
+            return SlimResult(rowsProcessed, rowsSlimmed, queueRowsCleared, bytesSaved.coerceAtLeast(0), complete)
         } finally {
             DbCallTracker.endLongOperation()
             busy.set(false)
@@ -509,7 +424,7 @@ object BulkDownloadCacheCleaner {
                 }
 
             val db = AppDatabase.getAppDatabase(context)
-            runCatching { db.downloadDao().deleteAllDownload() }
+            runCatching { DownloadMetadata.from(context).clearAll() }
                 .onFailure {
                     dbOk = false
                     Timber.tag(TAG).e(it, "deleteAllDownload failed")

@@ -31,6 +31,10 @@ public final class DownloadEntity implements Serializable {
     @Deprecated
     private String taskGson;
     private String illustGson;
+
+    /** Null for legacy rows, empty for the current value, or an immutable revision. */
+    private String metadataRevision;
+    private String metadataSearchText;
     private long downloadTime;
 
     /**
@@ -112,6 +116,22 @@ public final class DownloadEntity implements Serializable {
 
     public void setIllustGson(String illustGson) {
         this.illustGson = illustGson;
+    }
+
+    public String getMetadataRevision() {
+        return metadataRevision;
+    }
+
+    public void setMetadataRevision(String metadataRevision) {
+        this.metadataRevision = metadataRevision;
+    }
+
+    public String getMetadataSearchText() {
+        return metadataSearchText;
+    }
+
+    public void setMetadataSearchText(String metadataSearchText) {
+        this.metadataSearchText = metadataSearchText;
     }
 
     public long getDownloadTime() {

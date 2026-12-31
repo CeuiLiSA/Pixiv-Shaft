@@ -26,6 +26,32 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
+    fun migrate55To56PreservesInlineHistoryAndPendingPayloads() {
+        val name = "history-shared-values-migration"
+        val payload = """{"id":42,"title":"Legacy"}"""
+        helper.createDatabase(name, 55).use { old ->
+            old.execSQL(
+                "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
+                    "VALUES (12, 'illust', 42, 3, ?)", arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history_operation " +
+                    "(operation_id, viewer_uid, captured_generation, created_at, op, target_type, target_id, viewed_at, payload) " +
+                    "VALUES ('legacy-op', 12, 'session', 3, 'upsert', 'illust', 42, 3, ?)", arrayOf(payload),
+            )
+        }
+        helper.runMigrationsAndValidate(name, 56, true, *AppDatabase.migrations()).use { updated ->
+            for (table in listOf("browse_history", "browse_history_operation")) {
+                updated.query("SELECT payload, metadata_revision FROM $table WHERE viewer_uid = 12").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(payload, cursor.getString(0))
+                    assertNull(cursor.getString(1))
+                }
+            }
+        }
+    }
+
+    @Test
     fun migrateEarliestCommittedSchemaToLatest() {
         helper.createDatabase(DB_NAME, EARLIEST_SCHEMA_VERSION).use { db ->
             db.execSQL(
@@ -60,11 +86,14 @@ class AppDatabaseMigrationTest {
         }
 
         db.query(
-            "SELECT downloadTime FROM illust_download_table " +
+            "SELECT downloadTime, illustGson, metadataRevision, metadataSearchText FROM illust_download_table " +
                 "WHERE fileName = 'migration-sentinel.png'",
         ).use { cursor ->
-            assertTrue("v44 不该动数据，但下载记录没了", cursor.moveToFirst())
+            assertTrue("下载记录在 schema 升级后仍然存在", cursor.moveToFirst())
             assertEquals(5678L, cursor.getLong(0))
+            assertEquals("{}", cursor.getString(1))
+            assertNull(cursor.getString(2))
+            assertNull(cursor.getString(3))
         }
 
         // v44 的六条索引必须真的建出来了。Room 的 onValidateSchema 也会查一遍，但那条失败信息

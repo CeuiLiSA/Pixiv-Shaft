@@ -5,6 +5,7 @@ import android.net.Uri
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
+import ceui.pixiv.download.DownloadMetadata
 import ceui.lisa.database.DownloadEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -205,18 +206,14 @@ object DownloadImporter {
     /**
      * 写库。只在用户确认后调。
      *
-     * illustGson 写的是 `{"id":123,"shaft_imported":true}` 这样的最小 JSON —— 下游全部
-     * 能降级：
-     *  - `hasDownloadRecord` 只查 illustId 索引；
-     *  - `DoneListV3Fragment.groupByIllust` 靠 `"id":(\d+)` 分组；
-     *  - 卡片缩略图本来就优先读 filePath 指的本地文件，标题拿不到会回退成文件名。
+     * 导入只写文件位置、作品 ID 和占位标记。卡片没有作品元数据时用本地封面和文件名，
      * 真实的标题 / 作者 / 封面由 [ImportMetadataEnricher] 事后按需补。
      */
     suspend fun commit(context: Context, plan: ImportPlan): ImportResult = withContext(Dispatchers.IO) {
         require(plan.ambiguousPageRows == 0) {
             "仍有 ${plan.ambiguousPageRows} 条记录未选择页码基准"
         }
-        val dao = AppDatabase.getAppDatabase(context.applicationContext).downloadDao()
+        val metadata = DownloadMetadata.from(context)
         var inserted = 0
         try {
             for (chunk in plan.rows.chunked(INSERT_CHUNK)) {
@@ -228,10 +225,9 @@ object DownloadImporter {
                         illustId = row.illustId
                         page = row.zeroBasedPage
                         downloadTime = row.lastModified.takeIf { it > 0L } ?: System.currentTimeMillis()
-                        illustGson = minimalIllustGson(row.illustId)
                     }
                 }
-                runCatching { dao.insertIgnoreAll(entities) }
+                runCatching { metadata.insertImported(entities) }
                     .onSuccess { inserted += chunk.size }
                     .onFailure { error ->
                         // Cancellation is control flow, not a failed chunk: callers rely on it

@@ -30,6 +30,8 @@ data class HistoryCloudDetail(
     val viewedAt: Long,
     val rowVersion: Long,
     val payload: String,
+    val metadataRevision: String? = null,
+    val metadataViewerState: String? = null,
 )
 
 data class HistoryCloudChange(
@@ -61,6 +63,8 @@ data class HistoryCloudMember(
     val payload: String?,
     @ColumnInfo(name = "row_version") val rowVersion: Long,
     @ColumnInfo(name = "observed_through") val observedThrough: Long,
+    @ColumnInfo(name = "metadata_revision") val metadataRevision: String? = null,
+    @ColumnInfo(name = "metadata_viewer_state") val metadataViewerState: String? = null,
 )
 
 @Entity(tableName = "browse_history_cloud_coverage", primaryKeys = ["viewer_uid", "scope_types"])
@@ -147,6 +151,7 @@ data class HistoryWorkMetaTask(
     @ColumnInfo(name = "viewed_at") val viewedAt: Long,
     val payload: String,
     @ColumnInfo(name = "needs_submit") val needsSubmit: Boolean = false,
+    @ColumnInfo(name = "metadata_revision") val metadataRevision: String? = null,
 )
 
 sealed interface HistoryOperationPreparation {
@@ -253,8 +258,8 @@ abstract class HistoryCloudDao {
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND order_id = :orderId AND operation_id = :operationId")
     abstract fun discardOperation(uid: Long, operationId: String, orderId: Long): Int
 
-    @Query("UPDATE browse_history_operation SET payload = :payload WHERE order_id = :orderId")
-    protected abstract fun updateUnsentPayload(orderId: Long, payload: String?)
+    @Query("UPDATE browse_history_operation SET payload = :payload, metadata_revision = CASE WHEN :clearMetadata THEN NULL ELSE metadata_revision END WHERE order_id = :orderId")
+    protected abstract fun updateUnsentPayload(orderId: Long, payload: String?, clearMetadata: Boolean = false)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract fun insertDeadLetter(deadLetter: HistoryDeadLetter)
@@ -416,11 +421,11 @@ abstract class HistoryCloudDao {
         """
         SELECT c.target_type, c.target_id FROM browse_history_cloud_member c
         WHERE c.viewer_uid = :uid AND c.target_type IN (:types) AND c.target_id IN (:ids)
-          AND (c.payload IS NULL OR trim(c.payload) IN ('', 'null', '{}'))
+          AND c.metadata_revision IS NULL AND (c.payload IS NULL OR trim(c.payload) IN ('', 'null', '{}'))
           AND NOT EXISTS (
               SELECT 1 FROM browse_history p
               WHERE p.viewer_uid = c.viewer_uid AND p.target_type = c.target_type AND p.target_id = c.target_id
-                AND trim(p.payload) NOT IN ('', 'null', '{}')
+                AND (p.metadata_revision IS NOT NULL OR trim(p.payload) NOT IN ('', 'null', '{}'))
           )
           AND """ + CLOUD_KEY_VISIBLE
     )
@@ -551,11 +556,12 @@ abstract class HistoryCloudDao {
             if (!isCloudVisible(uid, item.targetType, item.targetId, item.rowVersion)) continue
             val old = member(uid, item.targetType, item.targetId)
             if (old != null && old.observedThrough > observedThrough) continue
-            val payload = old?.takeIf { it.rowVersion == item.rowVersion && it.viewedAt == item.viewedAt }?.payload
+            val previousDetail = old?.takeIf { it.rowVersion == item.rowVersion && it.viewedAt == item.viewedAt }
             putMember(
                 HistoryCloudMember(
                     uid, item.targetType, item.targetId, item.viewedAt, item.title, item.name, item.thumbUrl,
-                    payload, item.rowVersion, observedThrough,
+                    previousDetail?.payload, item.rowVersion, observedThrough,
+                    previousDetail?.metadataRevision, previousDetail?.metadataViewerState,
                 ),
             )
         }
@@ -573,14 +579,18 @@ abstract class HistoryCloudDao {
         if (!canRead(uid, generation, observedThrough)) return 0
         var updated = 0
         for (detail in items) {
-            if (!isUsablePayload(detail.payload) || !isCloudVisible(uid, detail.targetType, detail.targetId, detail.rowVersion)) continue
+            if (detail.metadataRevision == null && !isUsablePayload(detail.payload)) continue
+            if (!isCloudVisible(uid, detail.targetType, detail.targetId, detail.rowVersion)) continue
             val existing = member(uid, detail.targetType, detail.targetId) ?: continue
             if (existing.observedThrough > observedThrough || existing.viewedAt != detail.viewedAt ||
-                existing.rowVersion != detail.rowVersion || existing.payload == detail.payload
+                existing.rowVersion != detail.rowVersion ||
+                (existing.payload == detail.payload && existing.metadataRevision == detail.metadataRevision &&
+                    existing.metadataViewerState == detail.metadataViewerState)
             ) {
                 continue
             }
-            putMember(existing.copy(payload = detail.payload))
+            putMember(existing.copy(payload = detail.payload, metadataRevision = detail.metadataRevision,
+                metadataViewerState = detail.metadataViewerState))
             updated++
         }
         return updated
@@ -651,8 +661,10 @@ abstract class HistoryCloudDao {
             return HistoryOperationPreparation.Ready(operation, baseline.base, baseline.generation, baseline.payloadMode)
         }
         val finalOperation = if (useViewerState) {
-            if (viewerStatePayload != operation.payload) updateUnsentPayload(orderId, viewerStatePayload)
-            operation.copy(payload = viewerStatePayload)
+            if (viewerStatePayload != operation.payload || operation.metadataRevision != null) {
+                updateUnsentPayload(orderId, viewerStatePayload, clearMetadata = true)
+            }
+            operation.copy(payload = viewerStatePayload, metadataRevision = null)
         } else {
             operation
         }
@@ -691,6 +703,7 @@ abstract class HistoryCloudDao {
         accepted: Boolean,
         workMetaPayload: String? = null,
         workMetaNeedsSubmit: Boolean = false,
+        workMetaRevision: String? = null,
     ): Boolean {
         val operation = matchingOperation(uid, operationId, orderId) ?: return false
         if (attempt(orderId)?.takeIf { it.attempted }?.generation != generation) return false
@@ -723,6 +736,7 @@ abstract class HistoryCloudDao {
                                 viewedAt = viewedAt,
                                 payload = workMetaPayload,
                                 needsSubmit = workMetaNeedsSubmit,
+                                metadataRevision = workMetaRevision,
                             ),
                         )
                     }

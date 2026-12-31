@@ -37,6 +37,8 @@ data class HistoryRecord(
     val payload: String,
     @ColumnInfo(name = "thumbnail_url") val thumbnailUrl: String? = null,
     val name: String? = null,
+    @ColumnInfo(name = "metadata_revision") val metadataRevision: String? = null,
+    @ColumnInfo(name = "metadata_viewer_state") val metadataViewerState: String? = null,
 ) {
     val target: HistoryTarget get() = HistoryTarget(targetType, targetId)
 }
@@ -60,6 +62,7 @@ data class HistoryOperation(
     val payload: String? = null,
     val enabled: Boolean? = null,
     @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "order_id") val orderId: Long = 0,
+    @ColumnInfo(name = "metadata_revision") val metadataRevision: String? = null,
 )
 
 @Entity(tableName = "browse_history_dead_letter", primaryKeys = ["viewer_uid", "operation_id"])
@@ -95,10 +98,11 @@ internal const val LEGACY_WORK_TYPE = """
 
 private const val LEGACY_RECORDS = """
     SELECT 0 AS viewer_uid, """ + LEGACY_WORK_TYPE + """ AS target_type, illustID AS target_id,
-           time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name
+           time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name,
+           NULL AS metadata_revision, NULL AS metadata_viewer_state
     FROM illust_table WHERE :uid = 0 AND illustJson IS NOT NULL
     UNION ALL
-    SELECT 0, 'user', id, updatedTime, NULL, json, NULL, NULL
+    SELECT 0, 'user', id, updatedTime, NULL, json, NULL, NULL, NULL, NULL
     FROM general_table WHERE :uid = 0 AND recordType = 3
 """
 
@@ -133,6 +137,12 @@ private const val FIXED_TYPE_PAGE_ORDER = """
     ORDER BY viewed_at DESC, target_id DESC LIMIT :limit
 """
 
+internal const val MERGED_HISTORY_KEY_TIMES = """
+    SELECT target_type, target_id, MAX(viewed_at) AS viewed_at
+    FROM browse_history INDEXED BY index_browse_history_viewer_uid_viewed_at_target_type_target_id
+    GROUP BY target_type, target_id
+"""
+
 @Dao
 abstract class LocalHistoryDao {
     @Query(
@@ -146,14 +156,23 @@ abstract class LocalHistoryDao {
                 SELECT 1 FROM cloud c WHERE c.target_type = l.target_type AND c.target_id = l.target_id
             )
             UNION ALL
-            SELECT c.viewer_uid, c.target_type, c.target_id, MAX(c.viewed_at, COALESCE(l.viewed_at, c.viewed_at)) AS viewed_at,
-                   COALESCE(l.title, c.title) AS title,
-                   CASE WHEN trim(l.payload) NOT IN ('', 'null', '{}') THEN l.payload ELSE COALESCE(c.payload, '') END AS payload,
-                   COALESCE(l.thumbnail_url, c.thumb_url) AS thumbnail_url, COALESCE(l.name, c.name) AS name
+            SELECT c.viewer_uid, c.target_type, c.target_id, MAX(c.viewed_at, l.viewed_at) AS viewed_at,
+                   COALESCE(l.title, c.title) AS title, l.payload,
+                   COALESCE(l.thumbnail_url, c.thumb_url) AS thumbnail_url, COALESCE(l.name, c.name) AS name,
+                   l.metadata_revision, l.metadata_viewer_state
+            FROM cloud c JOIN browse_history l ON l.viewer_uid = c.viewer_uid
+              AND l.target_type = c.target_type AND l.target_id = c.target_id
+            WHERE l.metadata_revision IS NOT NULL OR trim(l.payload) NOT IN ('', 'null', '{}')
+            UNION ALL
+            SELECT c.viewer_uid, c.target_type, c.target_id, MAX(c.viewed_at, COALESCE(l.viewed_at, c.viewed_at)),
+                   COALESCE(l.title, c.title), COALESCE(c.payload, ''),
+                   COALESCE(l.thumbnail_url, c.thumb_url), COALESCE(l.name, c.name),
+                   c.metadata_revision, c.metadata_viewer_state
             FROM cloud c LEFT JOIN browse_history l ON l.viewer_uid = c.viewer_uid
               AND l.target_type = c.target_type AND l.target_id = c.target_id
+            WHERE l.metadata_revision IS NULL AND trim(COALESCE(l.payload, '')) IN ('', 'null', '{}')
         )
-        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name
+        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name, metadata_revision, metadata_viewer_state
         FROM account WHERE """ + PAGE_FILTER
     )
     abstract fun accountPage(
@@ -180,7 +199,7 @@ abstract class LocalHistoryDao {
                   AND h.target_id = l.target_id
             )
         )
-        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name FROM device
+        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name, metadata_revision, metadata_viewer_state FROM device
         WHERE """ + PAGE_FILTER
     )
     protected abstract fun deviceSearchPage(
@@ -221,17 +240,20 @@ abstract class LocalHistoryDao {
             FROM recent
         ), legacy_art AS (
             SELECT 0 AS viewer_uid, """ + LEGACY_WORK_TYPE + """ AS target_type, illustID AS target_id,
-                   time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name
+                   time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name,
+           NULL AS metadata_revision, NULL AS metadata_viewer_state
             FROM illust_table
             WHERE :uid = 0 AND type <> 1 AND illustJson IS NOT NULL
               AND ('illust' IN (:types) OR 'manga' IN (:types))
         ), legacy_novel AS (
             SELECT 0 AS viewer_uid, 'novel' AS target_type, illustID AS target_id,
-                   time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name
+                   time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name,
+           NULL AS metadata_revision, NULL AS metadata_viewer_state
             FROM illust_table WHERE :uid = 0 AND type = 1 AND illustJson IS NOT NULL
         ), legacy_user AS (
             SELECT 0 AS viewer_uid, 'user' AS target_type, id AS target_id,
-                   updatedTime AS viewed_at, NULL AS title, json AS payload, NULL AS thumbnail_url, NULL AS name
+                   updatedTime AS viewed_at, NULL AS title, json AS payload, NULL AS thumbnail_url, NULL AS name,
+           NULL AS metadata_revision, NULL AS metadata_viewer_state
             FROM general_table WHERE :uid = 0 AND recordType = 3
         )
         SELECT * FROM (
@@ -330,16 +352,30 @@ abstract class LocalHistoryDao {
     @Query("DELETE FROM browse_history_operation WHERE viewer_uid = :uid AND op = 'upsert'")
     abstract fun removePendingVisits(uid: Long)
 
+    @Query("SELECT metadata_revision FROM browse_history_cloud_member WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
+    abstract fun cloudMetadataRevision(uid: Long, type: String, id: Long): String?
+
+    @Query("SELECT metadata_revision FROM browse_history WHERE viewer_uid = :uid AND target_type = :type AND target_id = :id")
+    abstract fun metadataRevision(uid: Long, type: String, id: Long): String?
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM browse_history_operation
+          WHERE viewer_uid = :uid AND operation_id = :operationId AND metadata_revision = :revision
+            AND target_type IN (:types) AND target_id = :id)
+    """)
+    abstract fun hasOperationMetadata(uid: Long, operationId: String, revision: String, types: List<String>, id: Long): Boolean
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM browse_history_work_meta_queue
+          WHERE viewer_uid = :uid AND operation_id = :operationId AND metadata_revision = :revision
+            AND target_type IN (:types) AND target_id = :id)
+    """)
+    abstract fun hasWorkMetaMetadata(uid: Long, operationId: String, revision: String, types: List<String>, id: Long): Boolean
+
     @Query("SELECT COUNT(*) FROM browse_history WHERE viewer_uid = :uid")
     abstract fun countByUid(uid: Long): Int
 
-    @Query(
-        """
-        SELECT target_type, target_id, MAX(viewed_at) AS viewed_at
-        FROM browse_history
-        GROUP BY target_type, target_id
-        """
-    )
+    @Query(MERGED_HISTORY_KEY_TIMES)
     abstract fun mergedKeyTimes(): List<HistoryKeyTime>
 
     @Query("SELECT DISTINCT viewer_uid FROM browse_history ORDER BY viewer_uid ASC")
@@ -347,7 +383,7 @@ abstract class LocalHistoryDao {
 
     @Query(
         """
-        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name
+        SELECT viewer_uid, target_type, target_id, viewed_at, title, payload, thumbnail_url, name, metadata_revision, metadata_viewer_state
         FROM browse_history
         WHERE viewer_uid = :uid
           AND """ + PAGE_CURSOR_FILTER + PAGE_ORDER

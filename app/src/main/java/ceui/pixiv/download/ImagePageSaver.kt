@@ -6,7 +6,6 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
-import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.download.FileCreator
 import ceui.lisa.utils.Common
@@ -53,7 +52,10 @@ import timber.log.Timber
  * 与批量下载的互斥:写盘前拿 [Manager] 的同 url 单主锁(见 [saveOriginal])。
  */
 @Singleton
-class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
+class ImagePageSaver @Inject constructor(
+    @ApplicationContext context: Context,
+    private val downloadMetadata: DownloadMetadata,
+) {
 
     private val app: Context = context.applicationContext
 
@@ -415,7 +417,7 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                             this.page = page
                         }
                     // insertDownload 会从 illustGson 顶层 id 补上 illustId（走 v38 索引）。
-                    AppDatabase.getAppDatabase(app).downloadDao().insertDownload(entity)
+                    downloadMetadata.insert(entity)
                     ManagerReactive.pokeDoneTable()
                     true
                 }

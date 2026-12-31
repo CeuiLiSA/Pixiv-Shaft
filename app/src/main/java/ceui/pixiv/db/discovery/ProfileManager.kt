@@ -3,6 +3,8 @@ package ceui.pixiv.db.discovery
 import android.content.Context
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.DownloadEntity
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.api.Client
 import kotlinx.coroutines.runBlocking
 import ceui.pixiv.api.model.Illust
@@ -28,15 +30,21 @@ import javax.inject.Singleton
 @Singleton
 class ProfileManager internal constructor(
     app: Context,
+
     private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
+    private val readDownloadMetadata: (DownloadEntity) -> String?,
 ) {
     @Inject
     constructor(
         @ApplicationContext app: Context,
-        readyPublisher: EventPublisher<DiscoveryProfileReady>,
-    ) : this(app, { readyPublisher })
 
-    internal constructor(app: Context) : this(app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher })
+        readyPublisher: EventPublisher<DiscoveryProfileReady>,
+        downloadMetadata: DownloadMetadata,
+    ) : this(app, { readyPublisher }, downloadMetadata::read)
+
+    internal constructor(app: Context) : this(
+        app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, { it.illustGson },
+    )
 
     private val app: Context = app.applicationContext
 
@@ -206,15 +214,17 @@ class ProfileManager internal constructor(
         for (entity in downloads) {
             try {
                 // 同一作品的多页下载复用首次解析结果；旧记录若没有 illustId 仍走 JSON。
+
+                if (entity.fileName.contains(ceui.lisa.utils.Params.NOVEL_KEY)) continue
                 val indexedId = entity.illustId
-                if (indexedId > 0L && !entity.illustGson.isNullOrEmpty()) {
+                if (indexedId > 0L) {
                     val existing = likedIllusts[indexedId]
                     if (existing != null) {
                         likedIllusts[indexedId] = existing.copy(weight = existing.weight + 5f)
                         continue
                     }
                 }
-                val illust = gson.fromJson(entity.illustGson, Illust::class.java) ?: continue
+                val illust = gson.fromJson(readDownloadMetadata(entity), Illust::class.java) ?: continue
                 if (illust.id <= 0) continue
                 val existing = likedIllusts[illust.id]
                 if (existing != null) likedIllusts[illust.id] = existing.copy(weight = existing.weight + 5f)

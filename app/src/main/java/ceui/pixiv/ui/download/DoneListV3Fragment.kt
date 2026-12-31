@@ -36,6 +36,7 @@ import ceui.lisa.core.ManagerReactive
 import ceui.lisa.core.PageData
 import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.DownloadEntity
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Local
@@ -97,6 +98,8 @@ class DoneListV3Fragment : Fragment() {
 
     @Inject
     lateinit var queueDaoLazy: dagger.Lazy<DownloadQueueDao>
+
+    @Inject lateinit var downloadMetadata: DownloadMetadata
 
     private val dao: DownloadDao get() = daoLazy.get()
     private val queueDao: DownloadQueueDao get() = queueDaoLazy.get()
@@ -178,7 +181,7 @@ class DoneListV3Fragment : Fragment() {
                 // 用户因恐慌而不敢清理记录。
                 showDeleteConfirmDialog(R.string.dlmgr_clear_done_title) {
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { dao.deleteAllDownload() }
+                        runCatching { downloadMetadata.clearAll() }
                         ManagerReactive.pokeDoneTable()
                         // 顺手清掉 download_queue 里的 SUCCESS 行 —— 数字已经不依赖
                         // 这张表了(改为 illust_download_table 分组数),但 SUCCESS 行
@@ -245,13 +248,16 @@ class DoneListV3Fragment : Fragment() {
         val entities = cards.map { it.fileName }.chunked(900)
             .flatMap { dao.getDownloadsByFileNames(it) }
             .associateBy { it.fileName }
+        val metadataByFileName = downloadMetadata.readPage(entities.values)
         val groups = cards.mapNotNull { card ->
             val latest = entities[card.fileName] ?: return@mapNotNull null
             DownloadGroup(
                 key = card.cardKey,
                 latest = latest,
                 pageCount = card.pageCount,
+
                 isNovel = card.cardKey.startsWith("novel:"),
+                metadataJson = metadataByFileName[card.fileName],
             )
         }
         return DonePage(groups, cards.size, dao.countDoneCards(Params.NOVEL_KEY, query))
@@ -382,7 +388,8 @@ class DoneListV3Fragment : Fragment() {
                 val rows = runCatching { dao.getAll(EXPORT_HARD_CAP, 0) }.getOrDefault(emptyList())
                 groupByIllust(rows).flatMap { g ->
                     if (g.isNovel) return@flatMap emptyList()
-                    g.parsedIllust?.let { originalUrlsOf(it) } ?: emptyList()
+                    g.copy(metadataJson = downloadMetadata.read(g.latest)).parsedIllust
+                        ?.let { originalUrlsOf(it) } ?: emptyList()
                 }
             }
             DownloadExportLinks.present(this@DoneListV3Fragment, urls)
@@ -506,12 +513,10 @@ class DoneListV3Fragment : Fragment() {
     private fun deleteOne(group: DownloadGroup) {
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
-                val illustId = group.key.removePrefix("illust:").toLongOrNull()
-                if (illustId != null && group.key.startsWith("illust:")) {
-                    dao.deleteDoneIllust(illustId, Params.NOVEL_KEY)
-                } else {
-                    dao.delete(group.latest)
-                }
+
+                val groupedIllustId = group.key.takeIf { it.startsWith("illust:") }
+                    ?.removePrefix("illust:")?.toLongOrNull()
+                downloadMetadata.delete(group.latest, groupedIllustId)
             }
             ManagerReactive.pokeDoneTable()
         }
@@ -619,26 +624,28 @@ private fun extractNovelId(entity: DownloadEntity): Long {
         val tail = name.substring(idx + Params.NOVEL_KEY.length)
         tail.toLongOrNull()?.let { return it }
     }
-    return extractIllustId(entity.illustGson).takeIf { it > 0 } ?: -1L
+    return entity.illustId.takeIf { it > 0 } ?: extractIllustId(entity.illustGson)
 }
 
 internal data class DownloadGroup(
     val key: String,            // illustId 或 fileName（小说时）
     val latest: DownloadEntity, // 代表 entity（含 illustGson + 时间）
     val pageCount: Int,
+
     val isNovel: Boolean = false,
+    val metadataJson: String? = latest.illustGson,
 ) {
     /** 惰性解析的 Illust —— 避免全量 fromJson 占用 CPU 并在首屏触发连续 GC */
     val parsedIllust: Illust? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         if (isNovel) null else runCatching {
-            Shaft.sGson.fromJson(latest.illustGson, Illust::class.java)
+            Shaft.sGson.fromJson(metadataJson, Illust::class.java)
         }.getOrNull()
     }
 
     /** 惰性解析的 Novel —— 同 [parsedIllust]，仅小说行需要 */
     val parsedNovel: Novel? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         if (isNovel) runCatching {
-            Shaft.sGson.fromJson(latest.illustGson, Novel::class.java)
+            Shaft.sGson.fromJson(metadataJson, Novel::class.java)
         }.getOrNull() else null
     }
 }
@@ -702,7 +709,7 @@ private object DoneDiff : DiffUtil.ItemCallback<DownloadGroup>() {
             a.latest.downloadTime == b.latest.downloadTime &&
             a.latest.fileName == b.latest.fileName &&
             a.latest.filePath == b.latest.filePath &&
-            a.latest.illustGson == b.latest.illustGson
+            a.metadataJson == b.metadataJson
 }
 
 private class DoneAdapterV3(

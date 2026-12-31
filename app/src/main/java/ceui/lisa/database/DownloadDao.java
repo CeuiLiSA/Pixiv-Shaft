@@ -29,6 +29,8 @@ public abstract class DownloadDao {
     private static final String DONE_KEY_INDEXED = "CASE WHEN instr(fileName, :novelKey) > 0 " +
             "THEN 'novel:' || fileName WHEN illustId > 0 " +
             "THEN 'illust:' || illustId ELSE 'anon:' || fileName END";
+    private static final String DONE_SEARCH = "fileName LIKE '%' || :keyword || '%' OR " +
+            "metadataSearchText LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%'";
     private static final String DONE_KEY = "CASE WHEN instr(fileName, :novelKey) > 0 " +
             "THEN 'novel:' || fileName WHEN (" + DONE_ID + ") > 0 " +
             "THEN 'illust:' || (" + DONE_ID + ") ELSE 'anon:' || fileName END";
@@ -96,13 +98,22 @@ public abstract class DownloadDao {
     @Query("SELECT fileName FROM illust_download_table WHERE fileName IN (:fileNames)")
     public abstract List<String> filterExistingFileNames(List<String> fileNames);
 
-    /**
-     * 把某个作品所有下载行的 illustGson 换成完整版。导入时先写的是
-     * {@code {"id":123}} 这种最小 JSON，{@code ImportMetadataEnricher} 回
-     * v1/illust/detail 拉到真数据后用这个覆盖，卡片上就有标题 / 作者 / 封面了。
-     */
-    @Query("UPDATE illust_download_table SET illustGson = :illustGson WHERE illustId = :illustId")
-    public abstract void updateIllustGsonByIllustId(long illustId, String illustGson);
+
+    @Query("UPDATE illust_download_table SET metadataRevision = '', metadataSearchText = :searchText " +
+            "WHERE illustId = :illustId AND instr(fileName, :novelKey) = 0 " +
+            "AND (metadataRevision = 'imported' OR (metadataRevision IS NULL AND instr(illustGson, '\"shaft_imported\"') > 0))")
+    public abstract void markDownloadMetadataEnriched(long illustId, String novelKey, String searchText);
+
+    @Query("SELECT * FROM illust_download_table WHERE fileName > :after " +
+            "AND illustGson IS NOT NULL ORDER BY fileName LIMIT :limit")
+    public abstract List<DownloadEntity> legacyMetadataBatch(String after, int limit);
+
+    @Query("UPDATE illust_download_table SET illustGson = NULL, metadataRevision = :revision, " +
+            "metadataSearchText = :searchText, illustId = :illustId, cardKey = :cardKey " +
+            "WHERE fileName = :fileName AND illustGson = :original AND downloadTime = :downloadTime " +
+            "AND metadataRevision IS :previousRevision")
+    public abstract int detachDownloadMetadata(String fileName, String original, long downloadTime,
+            String previousRevision, long illustId, String cardKey, String revision, String searchText);
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     public abstract void insertDownloading(DownloadingEntity entity);
@@ -158,7 +169,7 @@ public abstract class DownloadDao {
             "MAX(downloadTime) AS downloadTime FROM illust_download_table " +
             "WHERE cardKey IN (" +
             "SELECT cardKey FROM illust_download_table " +
-            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
+            "WHERE " + DONE_SEARCH + ") " +
             "GROUP BY cardKey ORDER BY downloadTime DESC, cardKey DESC LIMIT :limit OFFSET :offset")
     abstract List<DoneDownloadCard> searchDoneCardsIndexed(String keyword, int limit, int offset);
 
@@ -171,7 +182,7 @@ public abstract class DownloadDao {
             "MAX(downloadTime) AS downloadTime FROM illust_download_table " +
             "WHERE (" + DONE_KEY_INDEXED + ") IN (" +
             "SELECT " + DONE_KEY_INDEXED + " FROM illust_download_table " +
-            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
+            "WHERE " + DONE_SEARCH + ") " +
             "GROUP BY (" + DONE_KEY_INDEXED + ") ORDER BY downloadTime DESC, (" + DONE_KEY_INDEXED + ") DESC LIMIT :limit OFFSET :offset")
     abstract List<DoneDownloadCard> searchDoneCardsByIllustId(String novelKey, String keyword, int limit, int offset);
 
@@ -184,7 +195,7 @@ public abstract class DownloadDao {
             "MAX(downloadTime) AS downloadTime FROM illust_download_table " +
             "WHERE (" + DONE_KEY + ") IN (" +
             "SELECT " + DONE_KEY + " FROM illust_download_table " +
-            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%') " +
+            "WHERE " + DONE_SEARCH + ") " +
             "GROUP BY (" + DONE_KEY + ") ORDER BY downloadTime DESC, (" + DONE_KEY + ") DESC LIMIT :limit OFFSET :offset")
     abstract List<DoneDownloadCard> searchDoneCardsLegacy(String novelKey, String keyword, int limit, int offset);
 
@@ -212,14 +223,14 @@ public abstract class DownloadDao {
     abstract int countDoneCardsIndexed(String novelKey);
 
     @Query("SELECT COUNT(DISTINCT " + DONE_KEY_INDEXED + ") FROM illust_download_table " +
-            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%'")
+            "WHERE " + DONE_SEARCH)
     abstract int countSearchDoneCardsIndexed(String novelKey, String keyword);
 
     @Query("SELECT COUNT(DISTINCT " + DONE_KEY + ") FROM illust_download_table")
     abstract int countDoneCardsLegacy(String novelKey);
 
     @Query("SELECT COUNT(DISTINCT " + DONE_KEY + ") FROM illust_download_table " +
-            "WHERE fileName LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%'")
+            "WHERE " + DONE_SEARCH)
     abstract int countSearchDoneCardsLegacy(String novelKey, String keyword);
 
     /** 只投影路径与页码，不重复读取每一页的巨大 illustGson。 */
@@ -232,6 +243,10 @@ public abstract class DownloadDao {
     @Query("DELETE FROM illust_download_table WHERE instr(fileName, :novelKey) = 0 AND " +
             "(illustId = :illustId OR (illustId = 0 AND (" + DONE_ID + ") = :illustId))")
     public abstract void deleteDoneIllust(long illustId, String novelKey);
+
+    @Query("SELECT EXISTS(SELECT 1 FROM illust_download_table WHERE illustId = :illustId " +
+            "AND (instr(fileName, :novelKey) > 0) = :novel AND metadataRevision IS NOT NULL)")
+    public abstract boolean hasDownloadMetadataReference(long illustId, String novelKey, boolean novel);
 
     /**
      * 判断是否存在指定插画 id 的下载记录（通过 illustGson 中的 "id":xxx 片段匹配）。

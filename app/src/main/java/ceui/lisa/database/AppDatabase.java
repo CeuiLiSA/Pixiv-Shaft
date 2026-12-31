@@ -110,7 +110,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 54;
+    public static final int VERSION = 56;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -1046,6 +1046,32 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_54_55 = new Migration(54, 55) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            addMetadataColumn(db, "illust_download_table", "metadataRevision");
+            addMetadataColumn(db, "illust_download_table", "metadataSearchText");
+        }
+    };
+
+    static final Migration MIGRATION_55_56 = new Migration(55, 56) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            addMetadataColumn(db, "browse_history", "metadata_revision");
+            addMetadataColumn(db, "browse_history", "metadata_viewer_state");
+            addMetadataColumn(db, "browse_history_operation", "metadata_revision");
+            addMetadataColumn(db, "browse_history_work_meta_queue", "metadata_revision");
+            addMetadataColumn(db, "browse_history_cloud_member", "metadata_revision");
+            addMetadataColumn(db, "browse_history_cloud_member", "metadata_viewer_state");
+        }
+    };
+
+    private static void addMetadataColumn(SupportSQLiteDatabase db, String table, String column) {
+        if (!hasColumn(db, table, column)) {
+            db.execSQL("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` TEXT");
+        }
+    }
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -1078,6 +1104,8 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_51_52,
             MIGRATION_52_53,
             MIGRATION_53_54,
+            MIGRATION_54_55,
+            MIGRATION_55_56,
     };
 
     /**

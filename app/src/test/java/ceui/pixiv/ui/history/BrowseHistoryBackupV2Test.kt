@@ -11,7 +11,9 @@ import ceui.lisa.utils.Settings
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.MERGED_HISTORY_KEY_TIMES
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.testing.HistoryBackupTestApplication
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.File
@@ -30,7 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = HistoryBackupTestApplication::class)
 class BrowseHistoryBackupV2Test {
 
     private lateinit var db: AppDatabase
@@ -324,8 +326,7 @@ class BrowseHistoryBackupV2Test {
     fun `mergedKeyTimes query uses covering index without reading payload blobs`() {
         val details = mutableListOf<String>()
         db.openHelper.readableDatabase.query(
-            "EXPLAIN QUERY PLAN SELECT target_type, target_id, MAX(viewed_at) AS viewed_at " +
-                "FROM browse_history GROUP BY target_type, target_id",
+            "EXPLAIN QUERY PLAN " + MERGED_HISTORY_KEY_TIMES,
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 details += cursor.getString(cursor.getColumnIndexOrThrow("detail"))

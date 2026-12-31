@@ -41,13 +41,15 @@ data class HistoryImportSkip(
 
 private const val WORK_SOURCE = """
     (SELECT 0 AS viewer_uid, """ + LEGACY_WORK_TYPE + """ AS target_type, illustID AS target_id,
-            time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name
+            time AS viewed_at, NULL AS title, illustJson AS payload, NULL AS thumbnail_url, NULL AS name,
+            NULL AS metadata_revision, NULL AS metadata_viewer_state
      FROM illust_table WHERE illustID > 0 AND illustJson IS NOT NULL)
 """
 
 private const val USER_SOURCE_ROWS = """
     (SELECT 0 AS viewer_uid, 'user' AS target_type, id AS target_id, updatedTime AS viewed_at,
-            NULL AS title, json AS payload, NULL AS thumbnail_url, NULL AS name
+            NULL AS title, json AS payload, NULL AS thumbnail_url, NULL AS name,
+            NULL AS metadata_revision, NULL AS metadata_viewer_state
      FROM general_table WHERE id > 0 AND
 """
 private const val USER_SOURCE = USER_SOURCE_ROWS + "recordType = 3)"

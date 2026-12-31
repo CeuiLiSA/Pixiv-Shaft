@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
-import ceui.lisa.database.AppDatabase
+import ceui.pixiv.download.DownloadMetadata
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Params
 import ceui.loxia.Novel
@@ -143,7 +143,7 @@ object NovelExportManager {
                 filePath = uri.toString()
                 illustGson = ceui.pixiv.download.model.DownloadRecordSlim.createNovelJson(novel)
             }
-            AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownload(entity)
+            DownloadMetadata.from(Shaft.getContext()).insert(entity)
             ManagerReactive.pokeDoneTable()
         }.onFailure { Timber.e(it, "recordDownload failed for novel $id") }
     }
