@@ -1,0 +1,103 @@
+@import url('../v3-design-system/tokens.css');
+@import url('../v3-design-system/fonts.css');
+
+/*
+ * Extended V3 tokens for User Profile A/B Prototype Studio.
+ * Inherits Light/Dark + Violet/Rose/Teal from mockup/v3-design-system/tokens.css,
+ * adds Amber (bright-yellow contrast test from Android V3Palette) and optical glass tokens.
+ */
+:root {
+  --bg-elevated: #ffffff;
+  --surface-tint: color-mix(in srgb, var(--primary) 6%, var(--surface));
+  --surface-tint-strong: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  --hairline: rgba(38, 35, 49, 0.085);
+  --hairline-strong: rgba(38, 35, 49, 0.14);
+  --glass-chrome: rgba(248, 247, 252, 0.90);
+  --glass-pill: rgba(255, 255, 255, 0.78);
+  --glass-pill-border: rgba(255, 255, 255, 0.72);
+  --glass-on-photo: rgba(18, 17, 26, 0.44);
+  --glass-on-photo-border: rgba(255, 255, 255, 0.24);
+  --scrim-photo-top: linear-gradient(180deg, rgba(12, 11, 20, 0.46) 0%, rgba(12, 11, 20, 0.12) 60%, transparent 100%);
+  --gold: #d99300;
+  --gold-soft: #fff4d6;
+  --gold-ink: #7d5300;
+  --gold-ring: linear-gradient(135deg, #ffd466 0%, #f59e0b 52%, #ffe394 100%);
+  --official: #0077d6;
+  --official-bg: #e2f1ff;
+  --official-ink: #0058a3;
+  --heart: #e63b60;
+  --shadow-float: 0 12px 32px -12px rgba(32, 24, 60, 0.16), 0 2px 8px -2px rgba(32, 24, 60, 0.08);
+  --shadow-card: 0 1px 2px rgba(32, 24, 60, 0.04);
+  --shadow-sheet: 0 -10px 40px -12px rgba(24, 18, 48, 0.14);
+  --ambient-hue: 224;
+  --ambient-wash-a: color-mix(in srgb, var(--primary) 13%, var(--bg));
+  --ambient-wash-b: color-mix(in srgb, var(--primary) 5%, var(--bg));
+}
+
+[data-theme="dark"] {
+  --bg-elevated: #1b1a20;
+  --surface-tint: color-mix(in srgb, var(--primary) 9%, var(--surface));
+  --surface-tint-strong: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  --hairline: rgba(243, 239, 250, 0.09);
+  --hairline-strong: rgba(243, 239, 250, 0.16);
+  --glass-chrome: rgba(16, 16, 20, 0.88);
+  --glass-pill: rgba(34, 32, 44, 0.78);
+  --glass-pill-border: rgba(255, 255, 255, 0.13);
+  --glass-on-photo: rgba(12, 12, 18, 0.50);
+  --glass-on-photo-border: rgba(255, 255, 255, 0.18);
+  --scrim-photo-top: linear-gradient(180deg, rgba(6, 6, 12, 0.58) 0%, rgba(6, 6, 12, 0.18) 60%, transparent 100%);
+  --gold: #ffc845;
+  --gold-soft: rgba(255, 200, 69, 0.16);
+  --gold-ink: #ffe08a;
+  --official: #4ea8ff;
+  --official-bg: rgba(78, 168, 255, 0.16);
+  --official-ink: #9bd0ff;
+  --heart: #ff4d79;
+  --shadow-float: 0 16px 38px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-sheet: 0 -14px 44px -10px rgba(0, 0, 0, 0.65);
+  --ambient-wash-a: color-mix(in srgb, var(--primary) 16%, var(--bg));
+  --ambient-wash-b: color-mix(in srgb, var(--primary) 6%, var(--bg));
+}
+
+/* Bright-yellow / Amber theme accent — WCAG >= 4.5:1 verified pair (like Android V3Palette contrast guard) */
+[data-accent="amber"] {
+  --primary: #9c6500;
+  --primary-ink: #ffffff;
+  --tint: #fcedc9;
+  --on-tint: #6b4500;
+  --hero: #f7eed7;
+  --on-hero: #5f4b25;
+}
+
+[data-accent="amber"][data-theme="dark"] {
+  --primary: #f6c95b;
+  --primary-ink: #2b1d00;
+  --tint: #453516;
+  --on-tint: #fce29d;
+  --hero: #2d2517;
+  --on-hero: #d3c29c;
+}
+
+/* Large font accessibility mode */
+[data-font-scale="large"] .phone-viewport {
+  font-size: 16.5px;
+}
+
+[data-font-scale="large"] .phone-viewport .scale-text-sm {
+  font-size: 14px !important;
+}
+
+[data-font-scale="large"] .phone-viewport .scale-text-xs {
+  font-size: 13px !important;
+}
+
+/* Reduced motion toggle */
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
