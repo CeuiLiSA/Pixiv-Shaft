@@ -5,10 +5,10 @@ import android.view.View
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.WatchLaterRepository
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -16,6 +16,8 @@ import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.NovelFeedFragment
 import ceui.pixiv.ui.common.NovelFeedItem
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,12 +29,14 @@ import kotlinx.coroutines.withContext
  * 本页是纯列表（fragment_feed，无自带 toolbar），工具栏由宿主出；「清空」也只清小说
  *（clearNovelWatchLater 只删 WATCH_LATER_NOVEL，插画 tab 不受影响）。
  */
+@AndroidEntryPoint
 class NovelWatchLaterFeedFragment : NovelFeedFragment() {
+    @Inject lateinit var watchLater: WatchLaterRepository
 
     override val trustItemFollowState: Boolean get() = false
 
     override val feedViewModel by feedViewModels {
-        NovelWatchLaterFeedSource()
+        NovelWatchLaterFeedSource(watchLater)
     }
 
     // 裸 fragment_feed + 宿主底部没有 BottomNavigation：不补 systemBars inset 的话，
@@ -62,12 +66,11 @@ class NovelWatchLaterFeedFragment : NovelFeedFragment() {
  *（nextCursor 恒为 null）。存的是 Novel JSON，还原时不过全局过滤
  *（[NovelFeedItem.rawFromNovel]）。
  */
-class NovelWatchLaterFeedSource : FeedSource<String> {
+class NovelWatchLaterFeedSource(private val watchLater: WatchLaterRepository) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
         val items: List<FeedItem> = withContext(Dispatchers.IO) {
-            AppDatabase.getAppDatabase(Shaft.getContext()).generalDao()
-                .getByRecordType(RecordType.WATCH_LATER_NOVEL, 0, Int.MAX_VALUE)
+            watchLater.list(RecordType.WATCH_LATER_NOVEL)
                 .mapNotNull { entity ->
                     val novel = runCatching {
                         Shaft.sGson.fromJson(entity.json, Novel::class.java)

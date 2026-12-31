@@ -34,6 +34,12 @@ interface GeneralDao {
     @Query("DELETE FROM general_table WHERE recordType = :recordType AND id = :id")
     fun deleteByRecordTypeAndId(recordType: Int, id: Long)
 
+    @Query("SELECT * FROM general_table WHERE recordType = :recordType AND id > :after ORDER BY id LIMIT :limit")
+    fun getWatchLaterAfter(recordType: Int, after: Long, limit: Int): List<GeneralEntity>
+
+    @Query("SELECT metadataRevision FROM general_table WHERE recordType = :recordType AND id = :id")
+    fun getWatchLaterRevision(recordType: Int, id: Long): String?
+
     // 整段清空某个 recordType 的记录,用于浏览历史一键清空 (#886)。
     @Query("DELETE FROM general_table WHERE recordType = :recordType")
     fun deleteAllByRecordType(recordType: Int)

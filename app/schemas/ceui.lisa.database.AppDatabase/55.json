@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "2eb6d08f70e30e99e54e6ee1c0ddb9da",
+    "identityHash": "3d630f841a7e9f7602d4609c0fa5660a",
     "entities": [
       {
         "tableName": "illust_table",
@@ -493,7 +493,7 @@
       },
       {
         "tableName": "general_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `json` TEXT NOT NULL, `entityType` INTEGER NOT NULL, `recordType` INTEGER NOT NULL, `updatedTime` INTEGER NOT NULL, PRIMARY KEY(`id`, `recordType`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `json` TEXT NOT NULL, `entityType` INTEGER NOT NULL, `recordType` INTEGER NOT NULL, `updatedTime` INTEGER NOT NULL, `metadataRevision` TEXT, PRIMARY KEY(`id`, `recordType`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -524,6 +524,11 @@
             "columnName": "updatedTime",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadataRevision",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3251,7 +3256,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2eb6d08f70e30e99e54e6ee1c0ddb9da')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3d630f841a7e9f7602d4609c0fa5660a')"
     ]
   }
 }

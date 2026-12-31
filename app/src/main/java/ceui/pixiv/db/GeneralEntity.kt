@@ -30,7 +30,8 @@ data class GeneralEntity(
     val json: String,
     val entityType: Int,
     val recordType: Int,
-    val updatedTime: Long = System.currentTimeMillis()
+    val updatedTime: Long = System.currentTimeMillis(),
+    val metadataRevision: String? = null,
 ) {
     inline fun <reified T> typedObject(): T {
         val obj = Shaft.sGson.fromJson(json, T::class.java)

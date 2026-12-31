@@ -26,7 +26,11 @@ class EntityWrapper @JvmOverloads constructor(
     private val context: Context,
     private val serialDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     exceptionHandler: CoroutineExceptionHandler = defaultExceptionHandler,
+    private val watchLater: dagger.Lazy<WatchLaterRepository>? = null,
 ) {
+    constructor(context: Context, watchLater: dagger.Lazy<WatchLaterRepository>) :
+        this(context, Dispatchers.IO.limitedParallelism(1), defaultExceptionHandler, watchLater)
+
 
     // 单一进程级串行 IO 作用域：
     // - SupervisorJob() 隔离单次任务失败，避免连坐取消后续操作；
@@ -183,10 +187,33 @@ class EntityWrapper @JvmOverloads constructor(
 
     // ---- 稍后再看 ----
 
+    private fun saveWatchLater(context: Context, row: GeneralEntity, fetchedAt: Long = 0): Boolean {
+        val repository = watchLater?.get() ?: return insertEntity(context, row)
+        repository.save(row, fetchedAt)
+        cacheFor(row.recordType)?.addId(row.id)
+        return true
+    }
+
+    private fun removeWatchLater(context: Context, recordType: Int, id: Long): Boolean {
+        val repository = watchLater?.get() ?: return deleteEntity(context, recordType, id)
+        repository.remove(recordType, id)
+        cacheFor(recordType)?.removeId(id)
+        return true
+    }
+
+    private fun clearWatchLater(context: Context, recordType: Int) {
+        val repository = watchLater?.get()
+        if (repository != null) repository.clear(recordType)
+        else AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(recordType)
+        cacheFor(recordType)?.set(emptySet())
+    }
+
     fun addToWatchLater(context: Context, illust: Illust) {
         val json = Shaft.sGson.toJson(illust)
         scope.launch {
-            if (insertEntity(context, GeneralEntity(illust.id, json, EntityType.ILLUST, RecordType.WATCH_LATER))) {
+            if (saveWatchLater(context,
+                    GeneralEntity(illust.id, json, EntityType.ILLUST, RecordType.WATCH_LATER), illust.metadataFetchedAt)
+            ) {
                 notifyWatchLaterChanged(EntityType.ILLUST)
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
@@ -196,7 +223,7 @@ class EntityWrapper @JvmOverloads constructor(
     fun addNovelToWatchLater(context: Context, novel: Novel) {
         val json = Shaft.sGson.toJson(novel)
         scope.launch {
-            if (insertEntity(context, GeneralEntity(novel.id, json, EntityType.NOVEL, RecordType.WATCH_LATER_NOVEL))) {
+            if (saveWatchLater(context, GeneralEntity(novel.id, json, EntityType.NOVEL, RecordType.WATCH_LATER_NOVEL))) {
                 notifyWatchLaterChanged(EntityType.NOVEL)
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
@@ -205,7 +232,7 @@ class EntityWrapper @JvmOverloads constructor(
 
     fun removeFromWatchLater(context: Context, illustId: Long) {
         scope.launch {
-            if (deleteEntity(context, RecordType.WATCH_LATER, illustId)) {
+            if (removeWatchLater(context, RecordType.WATCH_LATER, illustId)) {
                 notifyWatchLaterChanged(EntityType.ILLUST)
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
@@ -214,7 +241,7 @@ class EntityWrapper @JvmOverloads constructor(
 
     fun removeNovelFromWatchLater(context: Context, novelId: Long) {
         scope.launch {
-            if (deleteEntity(context, RecordType.WATCH_LATER_NOVEL, novelId)) {
+            if (removeWatchLater(context, RecordType.WATCH_LATER_NOVEL, novelId)) {
                 notifyWatchLaterChanged(EntityType.NOVEL)
                 ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
             }
@@ -223,8 +250,7 @@ class EntityWrapper @JvmOverloads constructor(
 
     fun clearIllustWatchLater(context: Context) {
         scope.launch {
-            AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(RecordType.WATCH_LATER)
-            _watchLaterIllustIds.set(emptySet())
+            clearWatchLater(context, RecordType.WATCH_LATER)
             notifyWatchLaterChanged(EntityType.ILLUST)
             ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
         }
@@ -232,8 +258,7 @@ class EntityWrapper @JvmOverloads constructor(
 
     fun clearNovelWatchLater(context: Context) {
         scope.launch {
-            AppDatabase.getAppDatabase(context).generalDao().deleteAllByRecordType(RecordType.WATCH_LATER_NOVEL)
-            _watchLaterNovelIds.set(emptySet())
+            clearWatchLater(context, RecordType.WATCH_LATER_NOVEL)
             notifyWatchLaterChanged(EntityType.NOVEL)
             ceui.pixiv.sync.notifyCloudSyncChanged(context, ceui.pixiv.sync.SyncCollections.WATCH_LATER)
         }

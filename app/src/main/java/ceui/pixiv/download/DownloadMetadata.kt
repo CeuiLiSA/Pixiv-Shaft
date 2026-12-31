@@ -63,7 +63,7 @@ class DownloadMetadata @Inject constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Timber.w(error, "Could not share history metadata with downloads")
+                    Timber.w(error, "Could not share work metadata with downloads")
                 }
             }
         }
@@ -112,7 +112,7 @@ class DownloadMetadata @Inject constructor(
             val key = key(record) ?: error("Missing work ID")
             val work = JsonParser.parseString(json).asJsonObject
             val summary = summarize(work, key.id)
-            val candidates = runCatching { store.historySnapshots(key) }.getOrElse {
+            val candidates = runCatching { store.sharedSnapshots(key) }.getOrElse {
                 Timber.w(it, "Could not look up a shared download snapshot")
                 emptyList()
             }
@@ -302,7 +302,7 @@ class DownloadMetadata @Inject constructor(
         val targetFields = readSnapshotFields(target) ?: return 0
         val novel = key.kind == WorkMetadataKey.Kind.NOVEL
         val sources = dao.metadataShareSources(key.id, Params.NOVEL_KEY, novel)
-        val fixedHistory = store.historySnapshots(key).mapTo(hashSetOf(), WorkMetadataStore.Reference::revision)
+        val fixedSnapshots = store.sharedSnapshots(key).mapTo(hashSetOf(), WorkMetadataStore.Reference::revision)
         val compatible = sources.mapNotNull { source ->
             val raw = source.inlineJson?.takeIf { it.isNotBlank() && !isImportStub(it) }
                 ?: source.revision?.let { readValue(key, resolvedRevision(it), null) }
@@ -319,10 +319,10 @@ class DownloadMetadata @Inject constructor(
             }
             if (stable.isEmpty()) return@write 0
             val toRepoint = stable.filterNot { (source, _) ->
-                source.revision == target.revision || source.revision in fixedHistory
+                source.revision == target.revision || source.revision in fixedSnapshots
             }
             val shared = if (toRepoint.isEmpty()) {
-                // Another compatible history revision already owns the downloads. Keep that pin and hydrate its counts.
+                // The download already uses a compatible fixed revision. Keep its pin and hydrate the counts.
                 WorkMetadataStore.Reference(key, requireNotNull(stable.first().first.revision))
             } else target
             val observations = buildList {

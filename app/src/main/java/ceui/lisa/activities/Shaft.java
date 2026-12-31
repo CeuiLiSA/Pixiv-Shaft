@@ -104,6 +104,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
     @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
     @Inject dagger.Lazy<ceui.pixiv.sync.CloudSyncManager> cloudSyncManager;
     @Inject ceui.pixiv.db.BrowseHistoryImport browseHistoryImport;
+    @Inject dagger.Lazy<ceui.pixiv.db.WatchLaterRepository> watchLaterRepository;
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
@@ -561,7 +562,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
         ceui.pixiv.ui.interpolate.RifePrefs.migrateLegacy(
                 sPreferences.getString(Local.SETTINGS, ""), this);
 
-        entityWrapper = new EntityWrapper(this);
+        entityWrapper = new EntityWrapper(this, watchLaterRepository);
         entityWrapper.initialize();
 
         SessionManager.INSTANCE.initialize();

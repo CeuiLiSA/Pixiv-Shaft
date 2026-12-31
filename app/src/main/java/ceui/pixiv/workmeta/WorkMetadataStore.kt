@@ -54,7 +54,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     // Cache only committed state. All data mutations and cache invalidations run on writer.
     private val knownVersions = LruCache<Reference, Version>(512)
     private val knownPins = LruCache<Pin, Unit>(1024)
-    private val historyCandidates = LruCache<WorkMetadataKey, List<Reference>>(512)
+    private val sharedCandidates = LruCache<WorkMetadataKey, List<Reference>>(512)
     private val publishedDownloads = ConcurrentLinkedQueue<String>()
     private val decodedValues = object : LruCache<Reference, String>(READ_CACHE_BYTES) {
         override fun sizeOf(key: Reference, value: String): Int = value.length * 2 + 128
@@ -294,21 +294,22 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         engagement: EngagementObservation? = null,
     ): Snapshot = put(key, json, 0, observedAt, consumers, snapshot = true, engagement = engagement)
 
-    internal fun historySnapshots(key: WorkMetadataKey): List<Reference> {
+    internal fun sharedSnapshots(key: WorkMetadataKey): List<Reference> {
         if (!databaseFile.isFile) return emptyList()
         val db = readDatabase()
-        return synchronized(historyCandidates) {
-            historyCandidates.get(key) ?: db.rawQuery(
+        return synchronized(sharedCandidates) {
+            sharedCandidates.get(key) ?: db.rawQuery(
                 """SELECT revision FROM $TABLE v
                     WHERE kind = ? AND work_id = ? AND revision <> ''
                     AND EXISTS (SELECT 1 FROM work_metadata_consumer c
                         WHERE c.kind = v.kind AND c.work_id = v.work_id AND c.revision = v.revision
-                          AND (c.consumer GLOB 'history:row:*' OR c.consumer GLOB 'history:cloud:*'))
+                          AND (c.consumer GLOB 'history:row:*' OR c.consumer GLOB 'history:cloud:*'
+                            OR c.consumer GLOB 'watch_later:*'))
                     ORDER BY observed_at DESC, revision LIMIT 8""",
                 arrayOf(key.kind.storageName, key.id.toString()),
             ).use { cursor ->
                 buildList { while (cursor.moveToNext()) add(Reference(key, cursor.getString(0))) }
-            }.also { historyCandidates.put(key, it) }
+            }.also { sharedCandidates.put(key, it) }
         }
     }
 
@@ -345,6 +346,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             observations.forEach { db.writeWorkEngagement(reference.key, it) }
         }
         knownPins.put(pin, Unit)
+        invalidateSharedCandidates(listOf(pin))
         true
     }
 
@@ -388,7 +390,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val scope = if (key == null) "" else " AND kind = ? AND work_id = ?"
         db.delete("work_metadata_consumer", "consumer = ?$scope", arrayOf(consumer) + keyArgs)
         knownPins.evictAll()
-        if (consumer.startsWith("history:")) synchronized(historyCandidates) { historyCandidates.evictAll() }
+        if (isSharedCandidateOwner(consumer)) synchronized(sharedCandidates) { sharedCandidates.evictAll() }
     }
 
     internal data class Pin(val reference: Reference, val consumer: String)
@@ -449,14 +451,18 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 }
             }
             pins.forEach { knownPins.remove(it) }
-            invalidateHistoryCandidates(pins)
+            invalidateSharedCandidates(pins)
         }
     }
 
-    private fun invalidateHistoryCandidates(pins: Iterable<Pin>) {
+    private fun isSharedCandidateOwner(consumer: String): Boolean =
+        consumer.startsWith("history:row:") || consumer.startsWith("history:cloud:") ||
+            consumer.startsWith("watch_later:")
+
+    private fun invalidateSharedCandidates(pins: Iterable<Pin>) {
         for (pin in pins) {
-            if (pin.consumer.startsWith("history:")) synchronized(historyCandidates) {
-                historyCandidates.remove(pin.reference.key)
+            if (isSharedCandidateOwner(pin.consumer)) synchronized(sharedCandidates) {
+                sharedCandidates.remove(pin.reference.key)
             }
         }
     }
@@ -764,7 +770,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         if (writes.isNotEmpty()) invalidateDecoded(writes.keys)
         writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
         uncachedPins.forEach { knownPins.put(it, Unit) }
-        invalidateHistoryCandidates(uncachedPins)
+        invalidateSharedCandidates(uncachedPins)
         return batch.mapIndexed { index, request -> Snapshot(references[index].revision, payloads[request]?.size ?: 0) }
     }
 

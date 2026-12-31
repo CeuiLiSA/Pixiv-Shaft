@@ -15,6 +15,8 @@ import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Params
 import ceui.pixiv.db.LocalHistoryMetadata
+import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.WatchLaterRepository
 import ceui.pixiv.download.DownloadMetadata
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -35,6 +37,7 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         fun appDatabase(): AppDatabase
         fun downloadMetadata(): DownloadMetadata
         fun localHistoryMetadata(): LocalHistoryMetadata
+        fun watchLater(): WatchLaterRepository
         fun workMetadataStore(): WorkMetadataStore
     }
 
@@ -43,8 +46,12 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         val task = currentCoroutineContext()
         try {
             val downloads = dependencies.downloadMetadata()
-            val initialSharing = inputData.getBoolean(INITIAL_SHARING, false)
-            if (initialSharing) {
+            if (inputData.getBoolean(INITIAL_WATCH_LATER, false)) {
+                if (!adoptWatchLater(dependencies.watchLater()) { task.ensureActive() }) return@withContext Result.retry()
+                sharingProgress(applicationContext).edit().putBoolean(WATCH_LATER_COMPLETE, true).apply()
+                return@withContext Result.success()
+            }
+            if (inputData.getBoolean(INITIAL_SHARING, false)) {
                 if (!shareHistory(dependencies, initial = true) { task.ensureActive() }) return@withContext Result.retry()
                 downloads.reconcilePins { task.ensureActive() }
                 return@withContext Result.success()
@@ -62,6 +69,11 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             }
             dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
             downloads.reconcilePins { task.ensureActive() }
+            val watchLater = dependencies.watchLater()
+            watchLater.reconcilePins { task.ensureActive() }
+            if (sharingProgress(applicationContext).getBoolean(WATCH_LATER_COMPLETE, false) &&
+                !adoptWatchLater(watchLater) { task.ensureActive() }
+            ) return@withContext Result.retry()
             if (sharingProgress(applicationContext).getBoolean(SHARING_COMPLETE, false) &&
                 !shareHistory(dependencies, initial = false) { task.ensureActive() }
             ) return@withContext Result.retry()
@@ -111,11 +123,33 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         }
     }
 
+    private fun adoptWatchLater(repository: WatchLaterRepository, checkActive: () -> Unit): Boolean {
+        val progress = sharingProgress(applicationContext)
+        val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
+        val types = listOf(RecordType.WATCH_LATER, RecordType.WATCH_LATER_NOVEL)
+        for (type in types) {
+            val key = "watch_later_cursor_$type"
+            var after = progress.getLong(key, 0)
+            while (after != FINISHED_PAGE) {
+                checkActive()
+                after = repository.adoptPage(type, after, checkActive) ?: FINISHED_PAGE
+                progress.edit().putLong(key, after).apply()
+                if (SystemClock.elapsedRealtime() >= deadline) return false
+            }
+        }
+        val editor = progress.edit()
+        types.forEach { editor.remove("watch_later_cursor_$it") }
+        editor.apply()
+        return true
+    }
+
     companion object {
         private const val RECLAIM_BUDGET_MS = 10_000L
         private const val SHARE_BATCH_SIZE = 32
         private const val FINISHED_PAGE = -1L
         private const val INITIAL_SHARING = "initial_sharing"
+        private const val INITIAL_WATCH_LATER = "initial_watch_later"
+        private const val WATCH_LATER_COMPLETE = "watch_later_complete"
         private const val SHARING_COMPLETE = "sharing_complete"
 
         private fun sharingProgress(context: Context) =
@@ -132,7 +166,16 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
                 .build()
             val manager = WorkManager.getInstance(context)
             manager.enqueueUniquePeriodicWork("work_metadata_maintenance", ExistingPeriodicWorkPolicy.KEEP, request)
-            if (!sharingProgress(context).getBoolean(SHARING_COMPLETE, false)) {
+            val progress = sharingProgress(context)
+            if (!progress.getBoolean(WATCH_LATER_COMPLETE, false)) {
+                val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
+                    .setInputData(workDataOf(INITIAL_WATCH_LATER to true))
+                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+                    .setInitialDelay(10, TimeUnit.SECONDS)
+                    .build()
+                manager.enqueueUniqueWork("work_metadata_watch_later", ExistingWorkPolicy.KEEP, adoption)
+            }
+            if (!progress.getBoolean(SHARING_COMPLETE, false)) {
                 val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
                     .setInputData(workDataOf(INITIAL_SHARING to true))
                     .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())

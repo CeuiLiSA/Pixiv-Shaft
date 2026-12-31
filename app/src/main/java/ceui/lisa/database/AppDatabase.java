@@ -1049,6 +1049,7 @@ public abstract class AppDatabase extends RoomDatabase {
     static final Migration MIGRATION_54_55 = new Migration(54, 55) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase db) {
+            addMetadataColumn(db, "general_table", "metadataRevision");
             addMetadataColumn(db, "illust_download_table", "metadataRevision");
             addMetadataColumn(db, "illust_download_table", "metadataSearchText");
             addMetadataColumn(db, "browse_history", "metadata_revision");

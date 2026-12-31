@@ -26,7 +26,7 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
-    fun migrate54To55PreservesDownloadAndHistoryPayloads() {
+    fun migrate54To55PreservesDownloadHistoryAndWatchLaterPayloads() {
         val name = "history-shared-values-migration"
         val payload = """{"id":42,"title":"Legacy"}"""
         helper.createDatabase(name, 54).use { old ->
@@ -34,6 +34,12 @@ class AppDatabaseMigrationTest {
                 "INSERT INTO illust_download_table (fileName, downloadTime, illustGson) VALUES ('legacy.png', 3, ?)",
                 arrayOf(payload),
             )
+            for ((entityType, recordType) in listOf(1 to 7, 3 to 8)) {
+                old.execSQL(
+                    "INSERT INTO general_table (id, json, entityType, recordType, updatedTime) VALUES (42, ?, ?, ?, 3)",
+                    arrayOf(payload, entityType, recordType),
+                )
+            }
             old.execSQL(
                 "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
                     "VALUES (12, 'illust', 42, 3, ?)", arrayOf(payload),
@@ -62,6 +68,16 @@ class AppDatabaseMigrationTest {
                 assertEquals(payload, cursor.getString(0))
                 assertNull(cursor.getString(1))
                 assertNull(cursor.getString(2))
+            }
+            updated.query(
+                "SELECT json, updatedTime, metadataRevision FROM general_table WHERE id = 42 ORDER BY recordType",
+            ).use { cursor ->
+                assertEquals(2, cursor.count)
+                while (cursor.moveToNext()) {
+                    assertEquals(payload, cursor.getString(0))
+                    assertEquals(3L, cursor.getLong(1))
+                    assertNull(cursor.getString(2))
+                }
             }
             for (table in listOf(
                 "browse_history", "browse_history_operation", "browse_history_work_meta_queue", "browse_history_cloud_member",
