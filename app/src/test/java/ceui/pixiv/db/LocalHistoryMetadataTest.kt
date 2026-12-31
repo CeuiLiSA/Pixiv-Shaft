@@ -1,6 +1,8 @@
 package ceui.pixiv.db
 
 import android.app.Application
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
@@ -18,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,6 +76,49 @@ class LocalHistoryMetadataTest {
         uid = 22L
         assertNull(history.offlineArtwork(owner, 42))
         assertEquals("Other account", metadata.artworkSnapshot(local, 22L, 42L, false)?.title)
+    }
+
+    @Test fun offlineArtworkFallsBackToTheSameAccountsInlineSnapshot() = runBlocking {
+        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
+            { 11L }, emptyFlow(), metadata)
+        val owner = history.viewer.value
+        val inline = row(11, firstJson.replace("\"is_bookmarked\"", "\"is_muted\":true,\"is_bookmarked\"")
+            .replace("Work", "Inline")).copy(viewedAt = 10)
+        val manga = row(11, firstJson.replace("Work", "Shared")).copy(targetType = "manga")
+        assertTrue(local.record(row(22, firstJson.replace("Work", "Other account")), null))
+        assertTrue(local.record(inline, null))
+        assertTrue(metadata.record(db, manga, null))
+        assertEquals("Shared", history.offlineArtwork(owner, 42)?.title)
+
+        val existing = requireNotNull(local.metadataRevision(11, "manga", 42))
+        assertTrue(local.record(manga.copy(viewedAt = 20, payload = "", metadataRevision = "missing-$existing"), null))
+        val offline = requireNotNull(history.offlineArtwork(owner, 42))
+        assertEquals("Inline", offline.title)
+        assertNull(offline.is_bookmarked)
+        assertNull(offline.is_muted)
+        assertNull(offline.user?.is_followed)
+        assertEquals(inline, page(11).single())
+
+        assertTrue(local.record(inline.copy(viewedAt = 11, payload = firstJson.replace("42", "99")), null))
+        assertNull(history.offlineArtwork(owner, 42))
+    }
+
+    @Test fun offlineArtworkFallsBackToVisibleInlineCloudDetails() {
+        assertTrue(cloud.applyChanges(11, "cloud-generation", null, "cursor", 2, "base", true, emptyList()))
+        assertTrue(cloud.applyWindow(
+            11, "cloud-generation", "illust", listOf("illust"), null, null, null, 2,
+            true, listOf(HistoryCloudSummary("illust", 42, 5, title = "Work", rowVersion = 2)), 1,
+        ))
+        assertEquals(1, cloud.applyDetails(
+            11, "cloud-generation", 2, listOf(HistoryCloudDetail("illust", 42, 5, 2, secondJson)),
+        ))
+
+        assertNull(metadata.artworkSnapshot(local, 11, 42, false))
+        assertNull(metadata.artworkSnapshot(local, 22, 42, true))
+        val offline = requireNotNull(metadata.artworkSnapshot(local, 11, 42, true))
+        assertEquals("Work", offline.title)
+        assertNull(offline.is_bookmarked)
+        assertNull(local.cloudMetadataRevision(11, "illust", 42))
     }
 
     @Test fun deviceArtworkHistoryMergesLegacyRowsWithoutPublishingThem() {
@@ -277,6 +323,33 @@ class LocalHistoryMetadataTest {
         downloads.reclaimRetiredDownloads()
         assertNull(store.read(key))
         assertJson(full, metadata.restore(page(11)).single().payload)
+    }
+
+    @Test fun backfillPropagatesSnapshotWriteFailureAndKeepsTheInlineRowForRetry() {
+        val app = RuntimeEnvironment.getApplication()
+        val original = row(11, firstJson)
+        db.downloadDao().insertDownload(download("42.png", publicJson, 1))
+        assertTrue(local.record(original, null))
+        val candidate = local.localSharingPage(0, 32, Params.NOVEL_KEY).single()
+        assertNull(store.read(key))
+
+        SQLiteDatabase.openDatabase(
+            app.getDatabasePath(WorkMetadataStore.DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
+        ).use { values ->
+            values.execSQL(
+                """CREATE TRIGGER fail_history_pin BEFORE INSERT ON work_metadata_consumer
+                    BEGIN SELECT RAISE(ABORT, 'temporary history write failure'); END""",
+            )
+            assertNull(metadata.prepareSharingRow(db, candidate.copy(record = original.copy(payload = "{}")), cloud = false))
+            assertThrows(SQLiteException::class.java) { metadata.prepareSharingRow(db, candidate, cloud = false) }
+            assertEquals(original, page(11).single())
+            assertTrue(store.pins("history:", null, 8).isEmpty())
+
+            values.execSQL("DROP TRIGGER fail_history_pin")
+            val retried = requireNotNull(metadata.prepareSharingRow(db, candidate, cloud = false))
+            assertEquals(retried.reference.revision, local.metadataRevision(11, "illust", 42))
+            assertJson(original.payload, metadata.restore(page(11)).single().payload)
+        }
     }
 
     @Test fun originalUrlMismatchKeepsDownloadValueAndTrustedCountWinsOverVisitTime() {

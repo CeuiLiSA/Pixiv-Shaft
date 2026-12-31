@@ -3,6 +3,7 @@ package ceui.pixiv.db
 import android.content.Context
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.withoutViewerState
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
@@ -104,11 +105,12 @@ class LocalHistoryMetadata private constructor(
         val row = candidate.record
         sharingSnapshot(row)?.let { return it }
         val split = split(row.targetType, row.targetId, row.payload) ?: return null
+        if (!store.canStoreSnapshot(split.shared)) return null
         return db.runInTransaction<DownloadMetadata.HistorySnapshot?> {
             val dao = db.localHistoryDao()
             val ownerType = if (cloud) "cloud" else "row"
             val revision = storeSnapshot(split.key, split.shared, setOf("history:$ownerType:${row.viewerUid}:${row.targetType}"),
-                row.viewedAt) ?: return@runInTransaction null
+                row.viewedAt, keepInlineOnWriteFailure = false) ?: return@runInTransaction null
             val changed = if (cloud) {
                 dao.detachCloudSharingRow(candidate.storageRowId, row.viewerUid, row.targetType, row.targetId,
                     row.viewedAt, row.payload, revision, split.viewerState)
@@ -134,6 +136,7 @@ class LocalHistoryMetadata private constructor(
     private fun storeSnapshot(
         key: WorkMetadataKey, json: String, owners: Set<String>, observedAt: Long = 0, fetchedAt: Long = 0,
         trackEngagement: Boolean = true,
+        keepInlineOnWriteFailure: Boolean = true,
     ): String? =
         try {
             val engagement = if (trackEngagement && observedAt > 0) {
@@ -141,6 +144,7 @@ class LocalHistoryMetadata private constructor(
             } else null
             store.putSnapshot(key, json, owners, observedAt, engagement).revision
         } catch (error: Exception) {
+            if (!keepInlineOnWriteFailure) throw error
             Timber.w(error, "Could not store local history snapshot")
             null
         } catch (error: LinkageError) {
@@ -155,16 +159,17 @@ class LocalHistoryMetadata private constructor(
         val refs = dao.artworkSnapshotRevisions(uid, id, includeCloud)
             .mapTo(linkedSetOf()) { WorkMetadataStore.Reference(key, it) }
         val snapshots = store.readAll(refs)
-        for (ref in refs) {
-            val raw = snapshots[ref] ?: continue
-            try {
-                val artwork = gson.fromJson(raw, Illust::class.java)
-                if (artwork?.id == id) return artwork
-            } catch (error: JsonParseException) {
-                Timber.w(error, "Invalid artwork history snapshot")
-            }
+        return refs.firstNotNullOfOrNull { ref -> snapshots[ref]?.let { decodeArtwork(it, id) } }
+            ?: dao.inlineArtworkSnapshots(uid, id, includeCloud).firstNotNullOfOrNull { decodeArtwork(it, id) }
+    }
+
+    private fun decodeArtwork(raw: String, id: Long): Illust? = try {
+        gson.fromJson(raw, Illust::class.java)?.takeIf { it.id == id }?.let { artwork ->
+            artwork.copy(is_bookmarked = null, is_muted = null, user = artwork.user?.withoutViewerState())
         }
-        return null
+    } catch (error: JsonParseException) {
+        Timber.w(error, "Invalid artwork history snapshot")
+        null
     }
 
     internal fun restore(rows: List<HistoryRecord>): List<HistoryRecord> {

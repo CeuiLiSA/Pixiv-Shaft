@@ -146,6 +146,14 @@ internal const val MERGED_HISTORY_KEY_TIMES = """
     GROUP BY target_type, target_id
 """
 
+private const val ARTWORK_SNAPSHOT_ROWS = """
+    SELECT metadata_revision, payload, viewed_at, 0 AS source FROM browse_history
+    WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga') AND target_id = :id
+    UNION ALL
+    SELECT c.metadata_revision, c.payload, c.viewed_at, 1 AS source FROM browse_history_cloud_member c
+    WHERE :includeCloud AND c.viewer_uid = :uid AND c.target_type IN ('illust', 'manga')
+      AND c.target_id = :id AND """ + CLOUD_KEY_VISIBLE
+
 @Dao
 abstract class LocalHistoryDao {
     @Query(
@@ -431,18 +439,18 @@ abstract class LocalHistoryDao {
     internal abstract fun viewedArtIds(uid: Long): List<Long>
 
     @Query("""
-        SELECT metadata_revision FROM (
-            SELECT metadata_revision, viewed_at, 0 AS source FROM browse_history
-            WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga') AND target_id = :id
-              AND metadata_revision IS NOT NULL
-            UNION ALL
-            SELECT c.metadata_revision, c.viewed_at, 1 AS source FROM browse_history_cloud_member c
-            WHERE :includeCloud AND c.viewer_uid = :uid AND c.target_type IN ('illust', 'manga')
-              AND c.target_id = :id AND c.metadata_revision IS NOT NULL AND """ + CLOUD_KEY_VISIBLE + """
-        )
+        SELECT metadata_revision FROM (""" + ARTWORK_SNAPSHOT_ROWS + """)
+        WHERE metadata_revision IS NOT NULL
         ORDER BY source, viewed_at DESC
     """)
     internal abstract fun artworkSnapshotRevisions(uid: Long, id: Long, includeCloud: Boolean): List<String>
+
+    @Query("""
+        SELECT payload FROM (""" + ARTWORK_SNAPSHOT_ROWS + """)
+        WHERE payload NOT IN ('', 'null', '{}')
+        ORDER BY source, viewed_at DESC
+    """)
+    internal abstract fun inlineArtworkSnapshots(uid: Long, id: Long, includeCloud: Boolean): List<String>
 
     @Query("SELECT COUNT(*) FROM browse_history WHERE viewer_uid = :uid")
     abstract fun countByUid(uid: Long): Int

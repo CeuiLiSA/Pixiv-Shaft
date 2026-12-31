@@ -12,6 +12,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.withoutViewerState
 import ceui.pixiv.auth.HistoryV2Credentials
 import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.db.HistoryQueueHead
@@ -63,6 +64,27 @@ class HistoryMetadataDeviceTest {
         }
         assertTrue("Expected existing signed-in history samples", checked > 0)
         instrumentation.sendStatus(2, Bundle().apply { putInt("verifiedInlineHistoryRows", checked) })
+    }
+
+    @Test fun upgradedInlineArtworkRemainsAvailableForOfflineDetails() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("historyMetadataLive") == "true")
+        val dao = AppDatabase.getAppDatabase(app).localHistoryDao()
+        val metadata = LocalHistoryMetadata.from(app)
+        val gson = Gson()
+        var checked = 0
+        for (uid in dao.allUids().filter { it > 0 }) {
+            val rows = dao.recentViewedArt(uid, 200, 0).distinctBy(HistoryRecord::targetId)
+            for (original in rows) {
+                if (dao.artworkSnapshotRevisions(uid, original.targetId, false).isNotEmpty()) continue
+                val artwork = runCatching { gson.fromJson(original.payload, Illust::class.java) }.getOrNull()
+                    ?.takeIf { it.id == original.targetId } ?: continue
+                assertEquals(artwork.withoutViewerState().copy(is_muted = null),
+                    metadata.artworkSnapshot(dao, uid, original.targetId, false))
+                checked++
+            }
+        }
+        assertTrue("Expected upgraded artwork with inline snapshots", checked > 0)
+        instrumentation.sendStatus(2, Bundle().apply { putInt("verifiedOfflineArtworkSnapshots", checked) })
     }
 
     @Test fun switchingAndClearingOneAccountPreservesOtherOwners() = runBlocking<Unit> {
