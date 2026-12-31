@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_v3_metric_works">Karya</string>
+    <string name="user_v3_uid_format">UID %1$d</string>
+    <string name="user_v3_premium_chip">★ Premium</string>
+    <string name="user_v3_bio_original">Asli</string>
+    <string name="user_v3_muted_banner_text">Karya kreator ini sedang dibisukan</string>
+    <string name="user_v3_muted_banner_action">Batal</string>
+    <string name="user_v3_self_profile_cta">Lihat profil lengkap</string>
+    <string name="user_v3_novel_banner_badge">Sampul dari novel terbaru</string>
+    <string name="user_v3_search_tags_cd">Cari tag kreator</string>
+    <string name="user_v3_mute_subtitle">Sembunyikan karya di rekomendasi, pencarian, dan peringkat</string>
+    <string name="user_v3_request_open_short">Menerima request</string>
+    <string name="user_v3_request_closed_short">Tutup</string>
+    <string name="user_v3_request_status_label">Status request</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_v3_metric_works">作品</string>
+    <string name="user_v3_uid_format">UID %1$d</string>
+    <string name="user_v3_premium_chip">★ Premium</string>
+    <string name="user_v3_bio_original">原文</string>
+    <string name="user_v3_muted_banner_text">已屏蔽该画师的作品</string>
+    <string name="user_v3_muted_banner_action">解除</string>
+    <string name="user_v3_self_profile_cta">查看完整个人资料</string>
+    <string name="user_v3_novel_banner_badge">封面取自最新小说</string>
+    <string name="user_v3_search_tags_cd">搜索画师标签</string>
+    <string name="user_v3_mute_subtitle">在推荐、搜索与榜单中隐藏其作品</string>
+    <string name="user_v3_request_open_short">约稿开放中</string>
+    <string name="user_v3_request_closed_short">未开放</string>
+    <string name="user_v3_request_status_label">约稿状态</string>
+</resources>

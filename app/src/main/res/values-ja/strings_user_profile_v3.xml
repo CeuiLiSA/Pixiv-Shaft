@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_v3_metric_works">作品</string>
+    <string name="user_v3_uid_format">UID %1$d</string>
+    <string name="user_v3_premium_chip">★ プレミアム</string>
+    <string name="user_v3_bio_original">原文</string>
+    <string name="user_v3_muted_banner_text">このユーザーの作品をミュート中</string>
+    <string name="user_v3_muted_banner_action">解除</string>
+    <string name="user_v3_self_profile_cta">プロフィール詳細を見る</string>
+    <string name="user_v3_novel_banner_badge">最新小説の表紙を使用</string>
+    <string name="user_v3_search_tags_cd">ユーザーのタグを検索</string>
+    <string name="user_v3_mute_subtitle">おすすめ・検索・ランキングで作品を非表示にします</string>
+    <string name="user_v3_request_open_short">リクエスト募集中</string>
+    <string name="user_v3_request_closed_short">募集停止</string>
+    <string name="user_v3_request_status_label">リクエスト</string>
+</resources>

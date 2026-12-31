@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_v3_metric_works">Works</string>
+    <string name="user_v3_uid_format">UID %1$d</string>
+    <string name="user_v3_premium_chip">★ Premium</string>
+    <string name="user_v3_bio_original">Original</string>
+    <string name="user_v3_muted_banner_text">This artist\'s works are muted</string>
+    <string name="user_v3_muted_banner_action">Unmute</string>
+    <string name="user_v3_self_profile_cta">View full profile</string>
+    <string name="user_v3_novel_banner_badge">Cover from latest novel</string>
+    <string name="user_v3_search_tags_cd">Search artist tags</string>
+    <string name="user_v3_mute_subtitle">Hide works in recommendations, search, and rankings</string>
+    <string name="user_v3_request_open_short">Requests open</string>
+    <string name="user_v3_request_closed_short">Closed</string>
+    <string name="user_v3_request_status_label">Requests</string>
+</resources>

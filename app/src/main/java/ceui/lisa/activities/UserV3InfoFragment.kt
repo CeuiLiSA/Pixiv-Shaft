@@ -1,61 +1,89 @@
 package ceui.lisa.activities
 
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
+import android.text.method.LinkMovementMethod
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.core.JavaAsync
 import ceui.lisa.databinding.FragmentUserV3InfoBinding
-import ceui.lisa.helper.formatWebLinks
 import ceui.lisa.databinding.ItemV3ProfileChipBinding
+import ceui.lisa.helper.WebLinkHelper
+import ceui.lisa.helper.formatWebLinks
 import ceui.lisa.models.UserDetailResponse
 import ceui.lisa.models.WorkspaceBean
+import ceui.lisa.utils.Common
 import ceui.lisa.utils.LocalRuleDb
 import ceui.lisa.utils.PixivOperate
 import ceui.lisa.viewmodel.UserViewModel
-import ceui.pixiv.db.DbCallTracker
-import ceui.pixiv.utils.Event
 import ceui.pixiv.api.model.WebUserDetail
-import ceui.pixiv.ui.comments.translateComment
+import ceui.pixiv.db.DbCallTracker
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.notification.ZeroPaddingInsetDrawable
+import ceui.pixiv.ui.translate.appTranslateTargetLang
+import ceui.pixiv.ui.translate.currentTranslator
+import ceui.pixiv.ui.translate.onceThinkingPhase
+import ceui.pixiv.ui.translate.promptTranslateFailedIfPossible
+import ceui.pixiv.utils.Event
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.color
+import ceui.pixiv.witstudio.theme.dp
+import ceui.pixiv.witstudio.theme.dpF
+import ceui.pixiv.witstudio.theme.hairlinePx
+import ceui.pixiv.witstudio.theme.pressScale
+import ceui.pixiv.witstudio.theme.ripple
+import ceui.pixiv.witstudio.theme.rowSurface
+import ceui.pixiv.witstudio.theme.shape
+import ceui.pixiv.witstudio.theme.v3Font
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /** 作者简介折叠阈值，与 V3 详情页简介一致。 */
 private const val BIO_COLLAPSED_LINES = 5
+private const val INFO_MAX_COLUMN_DP = 720
 
 /**
- * V3 用户主页右侧 Tab —— 资料 / 工作环境 / 社交链接 / 简介 / 屏蔽。
+ * V3 用户主页「资料」Tab（方案 A 模块化 V3 卡片 + 20/5 连通社交外链行 + 720dp 平板限宽）。
  *
- * 共享宿主 UserActivityV3 的 UserViewModel,自身只负责把数据渲染进卡片。
+ * 共享宿主 UserActivityV3 的 UserViewModel，简介译文、屏蔽开关与首屏浮岛实时双向同步。
  */
 class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
-    private var _binding: FragmentUserV3InfoBinding? = null
-    private val binding get() = _binding!!
+    private var bindingRef: FragmentUserV3InfoBinding? = null
+    private val binding get() = bindingRef!!
     private val userViewModel: UserViewModel by activityViewModels()
+    private lateinit var palette: V3Palette
     private var hostTopInsetPx = 0
 
-    /** 作者简介展开态（对齐 V3 详情页简介折叠）。 */
     private var bioExpanded = false
-    private var bioFullText: CharSequence? = null
+    private var bioOriginal: CharSequence? = null
+    private var bioTranslating = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        _binding = FragmentUserV3InfoBinding.inflate(inflater, container, false)
+        bindingRef = FragmentUserV3InfoBinding.inflate(inflater, container, false)
         if (hostTopInsetPx > 0) {
             binding.root.updatePadding(top = hostTopInsetPx)
         }
@@ -64,9 +92,9 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
     override fun setUserTopInset(topInsetPx: Int) {
         val clamped = topInsetPx.coerceAtLeast(0)
-        if (hostTopInsetPx == clamped && _binding?.root?.paddingTop == clamped) return
+        if (hostTopInsetPx == clamped && bindingRef?.root?.paddingTop == clamped) return
         hostTopInsetPx = clamped
-        _binding?.root?.updatePadding(top = clamped)
+        bindingRef?.root?.updatePadding(top = clamped)
     }
 
     private var muteToggleGeneration = 0
@@ -91,11 +119,11 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
                 }
                 if (generation != muteToggleGeneration) return@launch
                 if (success) {
-                    viewModel.isUserMuted.value = desired
-                    viewModel.refreshEvent.value = Event(100, 0L)
+                    viewModel.isUserMuted.postValue(desired)
+                    viewModel.refreshEvent.postValue(Event(100, 0L))
                 } else {
                     val current = viewModel.isUserMuted.value == true
-                    val switch = _binding?.muteSwitch ?: return@launch
+                    val switch = bindingRef?.muteSwitch ?: return@launch
                     if (switch.isChecked != current) {
                         switch.setOnCheckedChangeListener(null)
                         switch.isChecked = current
@@ -107,13 +135,27 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val ctx = requireContext()
+        palette = V3Palette.from(ctx)
+        applyV3CardSurfaces()
+
+        binding.root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val w = right - left
+            if (w > 0 && w != (oldRight - oldLeft)) {
+                val basePad = ctx.dp(16)
+                val sidePad = maxOf(basePad, (w - ctx.dp(INFO_MAX_COLUMN_DP)) / 2 + basePad)
+                if (binding.infoContentColumn.paddingStart != sidePad) {
+                    binding.infoContentColumn.updatePadding(left = sidePad, right = sidePad)
+                }
+            }
+        }
+
         userViewModel.user.observe(viewLifecycleOwner) { data ->
             if (data != null) bindUserDetail(data)
         }
         userViewModel.webUserDetail.observe(viewLifecycleOwner) { detail ->
             if (detail != null) bindWebUserDetail(detail)
         }
-        // 宿主菜单里也能改 mute,这里同步 switch 状态,临时摘掉 listener 避免回调里再写回 LiveData 导致循环。
         userViewModel.isUserMuted.observe(viewLifecycleOwner) { isMuted ->
             val checked = isMuted == true
             if (binding.muteSwitch.isChecked != checked) {
@@ -122,7 +164,11 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
                 binding.muteSwitch.setOnCheckedChangeListener(muteSwitchListener)
             }
         }
-        binding.bioTranslate.setOnClickListener { translateBio() }
+        userViewModel.isBioTranslated.observe(viewLifecycleOwner) {
+            renderBioDisplay()
+        }
+
+        binding.bioTranslate.setOnClickListener { onBioTranslateClick() }
         binding.bioToggle.setOnClickListener {
             bioExpanded = !bioExpanded
             applyBioCollapseState()
@@ -131,43 +177,139 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
     override fun onDestroyView() {
         clearPendingBioPreDraw()
-        bioFullText = null
+        bioOriginal = null
         super.onDestroyView()
-        _binding = null
+        bindingRef = null
+    }
+
+    private fun applyV3CardSurfaces() {
+        val ctx = requireContext()
+        val stroke = ctx.hairlinePx()
+        val cardRadius = ctx.dpF(22f)
+
+        binding.bioSection.background = palette.settingsCardBg(cardRadius, stroke)
+        binding.profileCard.background = palette.settingsCardBg(cardRadius, stroke)
+        binding.workspaceCard.background = palette.settingsCardBg(cardRadius, stroke)
+        binding.muteStrip.background = palette.settingsCardBg(ctx.dpF(20f), stroke)
+
+        val accentBar = { UserProfileV3Helper.sectionAccentBar(ctx, palette) }
+        binding.bioAccentBar.background = accentBar()
+        binding.socialsAccentBar.background = accentBar()
+        binding.profileAccentBar.background = accentBar()
+        binding.workspaceAccentBar.background = accentBar()
+
+        binding.bioToggle.setTextColor(palette.textAccent)
+        val translateIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_baseline_translate_24)?.mutate()?.apply {
+            setBounds(0, 0, ctx.dp(14), ctx.dp(14))
+            setTint(ctx.color(R.color.v3_text_2))
+        }
+        binding.bioTranslate.setCompoundDrawablesRelative(translateIcon, null, null, null)
+        binding.bioTranslate.compoundDrawablePadding = ctx.dp(5)
+        binding.bioTranslate.pressScale(0.96f)
+        styleBioTranslatePill(active = false)
+    }
+
+    private fun styleBioTranslatePill(active: Boolean) {
+        val ctx = requireContext()
+        val fill = if (active) palette.alpha20 else ctx.color(R.color.v3_surface_2)
+        val stroke = if (active) palette.alpha30 else Color.TRANSPARENT
+        val fg = if (active) palette.textAccent else ctx.color(R.color.v3_text_2)
+        val bg = UserProfileV3Helper.pillDrawable(
+            ctx.dpF(999f),
+            fill,
+            stroke,
+            if (active) ctx.hairlinePx() else 0,
+        )
+        binding.bioTranslate.background = ZeroPaddingInsetDrawable(
+            ctx.ripple(bg, shape(ctx.dpF(999f), Color.WHITE)),
+            0,
+            ctx.dp(5),
+            0,
+            ctx.dp(5),
+        )
+        binding.bioTranslate.setTextColor(fg)
+        binding.bioTranslate.compoundDrawablesRelative[0]?.mutate()?.setTint(fg)
     }
 
     private fun bindBio(full: CharSequence) {
-        bioFullText = full
+        bioOriginal = full
         binding.bioSection.isVisible = true
-        binding.bio.text = full
-        binding.bio.movementMethod = android.text.method.LinkMovementMethod.getInstance()
-        applyBioCollapseState()
+        binding.bio.movementMethod = LinkMovementMethod.getInstance()
+        renderBioDisplay()
     }
 
-    private fun translateBio() {
-        val plain = (bioFullText ?: binding.bio.text).toString().trim()
-        translateComment(plain)
+    private fun renderBioDisplay() {
+        val original = bioOriginal ?: return
+        val translated = userViewModel.bioTranslatedText
+        val showTranslated = userViewModel.isBioTranslated.value == true && !translated.isNullOrBlank()
+        val display: CharSequence = if (showTranslated) formatWebLinks(translated) else original
+
+        binding.bioTranslate.text = when {
+            bioTranslating -> getString(R.string.string_translating)
+            showTranslated -> getString(R.string.user_v3_bio_original)
+            else -> getString(R.string.string_translate_caption)
+        }
+        styleBioTranslatePill(active = showTranslated || bioTranslating)
+        applyBioCollapseState(display)
     }
 
-    /**
-     * 长简介折叠，对齐 V3 详情页简介区：#965/#1005 同款实现口径。
-     * 折叠态在文本层面截到第 [BIO_COLLAPSED_LINES] 行止，避免 textIsSelectable /
-     * LinkMovementMethod 把隐藏行滚出来。
-     */
-    private fun applyBioCollapseState() {
-        val full = bioFullText ?: return
+    private fun onBioTranslateClick() {
+        if (bioTranslating) return
+        val plain = bioOriginal?.toString()?.trim().orEmpty()
+        if (plain.isEmpty()) return
+
+        if (userViewModel.bioTranslatedSource == plain && !userViewModel.bioTranslatedText.isNullOrBlank()) {
+            userViewModel.isBioTranslated.value = userViewModel.isBioTranslated.value != true
+            return
+        }
+
+        bioTranslating = true
+        renderBioDisplay()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = currentTranslator().translateWithSource(
+                    plain,
+                    appTranslateTargetLang(),
+                    onPhase = onceThinkingPhase(),
+                )
+                if (result.value.isBlank()) {
+                    promptTranslateFailedIfPossible(null, activity = activity)
+                } else {
+                    userViewModel.bioTranslatedSource = plain
+                    userViewModel.bioTranslatedText = result.value
+                    userViewModel.isBioTranslated.value = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "UserV3InfoFragment bio translate failed")
+                promptTranslateFailedIfPossible(e, activity = activity)
+            } finally {
+                bioTranslating = false
+                if (bindingRef != null) {
+                    renderBioDisplay()
+                }
+            }
+        }
+    }
+
+    private fun applyBioCollapseState(displayOverride: CharSequence? = null) {
+        val full = displayOverride ?: run {
+            val original = bioOriginal ?: return
+            val translated = userViewModel.bioTranslatedText
+            val showTranslated = userViewModel.isBioTranslated.value == true && !translated.isNullOrBlank()
+            if (showTranslated) formatWebLinks(translated) else original
+        }
         binding.bio.maxLines = if (bioExpanded) Int.MAX_VALUE else BIO_COLLAPSED_LINES
         binding.bio.text = full
         binding.bio.scrollTo(0, 0)
         binding.bioToggle.setText(
-            if (bioExpanded) R.string.v3_desc_collapse else R.string.v3_desc_expand
+            if (bioExpanded) R.string.v3_desc_collapse else R.string.v3_desc_expand,
         )
         clearPendingBioPreDraw()
         lateinit var request: OneShotPreDrawListener
         request = binding.bio.doOnPreDraw {
-            if (binding.bio.getTag(R.id.v3_desc_predraw_listener) === request &&
-                bioFullText === full
-            ) {
+            if (binding.bio.getTag(R.id.v3_desc_predraw_listener) === request) {
                 binding.bio.setTag(R.id.v3_desc_predraw_listener, null)
                 val layout = binding.bio.layout
                 if (layout != null) {
@@ -191,176 +333,160 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
     private fun bindUserDetail(data: UserDetailResponse) {
         val user = data.user
-        val profile = data.profile
         val isSelf = user.id == SessionManager.loggedInUid
 
-        // Bio
-        if (!TextUtils.isEmpty(user.comment)) {
+        if (userViewModel.webUserDetail.value?.commentHtml.isNullOrEmpty() && !TextUtils.isEmpty(user.comment)) {
             bindBio(formatWebLinks(user.comment))
         }
 
-        // Social chips from app API (web API may add more later)
-        setupSocialChips(profile)
-
+        renderSocialSegmentedRows()
         setupProfileCard(data)
         setupWorkspaceCard(data.workspace)
 
         if (!isSelf) {
-            binding.muteStrip.visibility = View.VISIBLE
+            binding.muteStrip.isVisible = true
             val isMuted = userViewModel.isUserMuted.value == true
-            // 摘 listener → 设值 → 重新挂,避免初始 isChecked 写入触发 muteSwitchListener。
             binding.muteSwitch.setOnCheckedChangeListener(null)
             binding.muteSwitch.isChecked = isMuted
             binding.muteSwitch.setOnCheckedChangeListener(muteSwitchListener)
+        } else {
+            binding.muteStrip.isVisible = false
         }
     }
 
     private fun bindWebUserDetail(detail: WebUserDetail) {
-        // Web 端的 commentHtml 比 app 端的 user.comment 排版更全（有 <a> 等标签）,有就覆盖。
         if (!detail.commentHtml.isNullOrEmpty()) {
             bindBio(formatWebLinks(detail.commentHtml))
         }
-
-        // Supplement social links from Web API
-        detail.social?.forEach { (platform, link) ->
-            val url = link.url ?: return@forEach
-            addSocialChip(platform, prettySocialLabel(platform), url)
-        }
-        detail.webpage?.takeIf { it.isNotBlank() }?.let { url ->
-            addSocialChip("webpage", "Website", url)
-        }
+        renderSocialSegmentedRows()
     }
 
-    private data class SocialStyle(val iconRes: Int, val badgeColor: Int)
-
-    private fun socialStyle(platformKey: String): SocialStyle {
-        return when (platformKey.lowercase()) {
-            "instagram" -> SocialStyle(R.drawable.ic_v3_social_instagram, 0xFFFFE7FC.toInt())
-            "facebook" -> SocialStyle(R.drawable.ic_v3_social_facebook, 0xFFDBF2FE.toInt())
-            "twitter", "x" -> SocialStyle(R.drawable.ic_v3_social_twitter, 0xFFDFDFDF.toInt())
-            "youtube" -> SocialStyle(R.drawable.ic_v3_social_youtube, 0xFFFFD6CD.toInt())
-            "tiktok" -> SocialStyle(R.drawable.ic_v3_social_tiktok, 0xFFDFDFDF.toInt())
-            "linkedin" -> SocialStyle(R.drawable.ic_v3_social_linkedin, 0xFFE0EFFF.toInt())
-            "spotify" -> SocialStyle(R.drawable.ic_v3_social_spotify, 0xFFD5EDC2.toInt())
-            else -> SocialStyle(R.drawable.ic_v3_social_link, 0xFFE8DCCD.toInt())
-        }
-    }
-
-    private fun prettySocialLabel(platformKey: String): String {
-        return when (platformKey.lowercase()) {
-            "twitter", "x" -> "X (Twitter)"
-            "youtube" -> "YouTube"
-            "tiktok" -> "TikTok"
-            "linkedin" -> "LinkedIn"
-            "github" -> "GitHub"
-            "webpage" -> "Website"
-            else -> platformKey.replaceFirstChar { it.uppercase() }
-        }
-    }
-
-    private fun setupSocialChips(profile: ceui.lisa.models.ProfileBean) {
-        addSocialChip(
-            "twitter",
-            if (!TextUtils.isEmpty(profile.twitter_account)) "@${profile.twitter_account}" else "X (Twitter)",
-            profile.twitter_url
+    private fun renderSocialSegmentedRows() {
+        val links = UserProfileV3Helper.collectSocialLinks(
+            profile = userViewModel.user.value?.profile,
+            webDetail = userViewModel.webUserDetail.value,
         )
-        addSocialChip("webpage", "Website", profile.webpage)
-        addSocialChip("pawoo", "Pawoo", profile.pawoo_url)
-    }
-
-    private fun addSocialChip(platformKey: String, label: String, url: String?) {
-        if (url.isNullOrEmpty()) return
-        val dedupTag = "${platformKey.lowercase()}:${url}"
-        for (i in 0 until binding.socialsGroup.childCount) {
-            if (binding.socialsGroup.getChildAt(i).tag == dedupTag) return
+        val group = binding.socialsGroup
+        group.removeAllViews()
+        if (links.isEmpty()) {
+            binding.socialsCard.isVisible = false
+            return
         }
 
         val ctx = requireContext()
-        val dp = resources.displayMetrics.density
-        val style = socialStyle(platformKey)
-
-        if (binding.socialsGroup.childCount > 0) {
-            val divider = View(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    Math.max(1, (0.5f * dp).toInt())
-                )
-                setBackgroundColor(resources.getColor(R.color.v3_border_2, ctx.theme))
-            }
-            binding.socialsGroup.addView(divider)
-        }
-
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            tag = dedupTag
-            val typed = android.util.TypedValue()
-            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, typed, true)
-            setBackgroundResource(typed.resourceId)
-            setPadding(0, (12 * dp).toInt(), 0, (12 * dp).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            setOnClickListener { openUrl(url) }
-        }
-
-        val badge = android.widget.ImageView(ctx).apply {
-            setImageResource(style.iconRes)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(style.badgeColor)
-            }
-            val pad = (8 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
-            layoutParams = LinearLayout.LayoutParams(
-                (36 * dp).toInt(), (36 * dp).toInt()
-            )
-        }
-        row.addView(badge)
-
-        val tv = android.widget.TextView(ctx).apply {
-            text = label
-            setTextColor(resources.getColor(R.color.v3_text_1, ctx.theme))
-            textSize = 14f
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply {
-                marginStart = (12 * dp).toInt()
-                marginEnd = (12 * dp).toInt()
-            }
-        }
-        row.addView(tv)
-
-        val chevron = android.widget.ImageView(ctx).apply {
-            setImageResource(R.drawable.ic_arrow_right_little)
-            imageTintList = android.content.res.ColorStateList.valueOf(
-                resources.getColor(R.color.v3_text_3, ctx.theme)
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                (20 * dp).toInt(), (20 * dp).toInt()
-            )
-        }
-        row.addView(chevron)
-
-        binding.socialsGroup.addView(row)
         binding.socialsCard.isVisible = true
+        binding.socialsTitle.text = "${getString(R.string.v3_label_social)} (${links.size})"
+
+        val rowGap = ctx.dp(2)
+        val text1 = ctx.color(R.color.v3_text_1)
+        val text2 = ctx.color(R.color.v3_text_2)
+        val rBig = ctx.dpF(11f)
+        val rCut = ctx.dpF(4f)
+        val iconRadii = floatArrayOf(rBig, rBig, rBig, rBig, rBig, rBig, rCut, rCut)
+
+        links.forEachIndexed { index, link ->
+            val style = UserProfileV3Helper.socialStyle(link.platformKey)
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = ctx.dp(56)
+                background = ctx.rowSurface(index, links.size)
+                setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+                isClickable = true
+                isFocusable = true
+                pressScale(0.985f)
+                setOnClickListener { WebLinkHelper.openUrl(ctx, link.url) }
+            }
+
+            val badge = ImageView(ctx).apply {
+                setImageResource(style.iconRes)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadii = iconRadii
+                    setColor(style.badgeBg(palette.isDark))
+                }
+                val pad = ctx.dp(7)
+                setPadding(pad, pad, pad, pad)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(badge, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(34)))
+
+            val copyCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            val titleTv = TextView(ctx).apply {
+                text = link.label
+                typeface = ctx.v3Font(600)
+                textSize = 14f
+                setTextColor(text1)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+            }
+            val subText = if (link.hostHint.isNotBlank() && link.hostHint != link.label) {
+                "${link.platformName} · ${link.hostHint}"
+            } else {
+                link.platformName
+            }
+            val subTv = TextView(ctx).apply {
+                text = subText
+                typeface = ctx.v3Font(400)
+                textSize = 11.5f
+                setTextColor(text2)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+            }
+            copyCol.addView(titleTv)
+            copyCol.addView(
+                subTv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = ctx.dp(2) },
+            )
+            row.addView(
+                copyCol,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = ctx.dp(12)
+                    marginEnd = ctx.dp(8)
+                },
+            )
+
+            val chevron = ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_v3_chevron_24)
+                imageTintList = ColorStateList.valueOf(text2)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(chevron, LinearLayout.LayoutParams(ctx.dp(18), ctx.dp(18)))
+
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            if (index > 0) lp.topMargin = rowGap
+            group.addView(row, lp)
+        }
     }
+
+    private data class ProfileChipItem(
+        val label: String,
+        val value: String,
+        val copyable: Boolean = false,
+        val url: String? = null,
+        val isGold: Boolean = false,
+        val fullWidth: Boolean = false,
+    )
 
     private fun setupProfileCard(data: UserDetailResponse) {
         val profile = data.profile
         val user = data.user
-        binding.profileCard.visibility = View.VISIBLE
+        binding.profileCard.isVisible = true
 
-        val chips = mutableListOf<Triple<String, String, Boolean>>()
-        chips.add(Triple("User ID", user.id.toString(), true))
-        chips.add(Triple("Account", user.account.orEmpty(), false))
+        val chips = mutableListOf<ProfileChipItem>()
+        chips.add(ProfileChipItem("User ID", user.id.toString(), copyable = true))
+        chips.add(ProfileChipItem("Account", "@${user.account.orEmpty()}", copyable = !user.account.isNullOrBlank()))
 
         if (!TextUtils.isEmpty(profile.gender)) {
             val genderText = when (profile.gender) {
@@ -369,58 +495,74 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
                 "0" -> getString(R.string.unknown_gender)
                 else -> profile.gender
             }
-            chips.add(Triple("Gender", genderText, false))
+            chips.add(ProfileChipItem("Gender", genderText))
         }
         if (!TextUtils.isEmpty(profile.region)) {
-            chips.add(Triple("Region", profile.region, false))
+            chips.add(ProfileChipItem("Region", profile.region))
         }
         if (!TextUtils.isEmpty(profile.birth_day)) {
-            chips.add(Triple("Birthday", profile.birth_day, false))
+            chips.add(ProfileChipItem("Birthday", profile.birth_day))
         }
         if (!TextUtils.isEmpty(profile.job)) {
-            chips.add(Triple("Job", profile.job, false))
+            chips.add(ProfileChipItem("Job", profile.job))
         }
-        chips.add(Triple("Premium", if (user.is_premium == true) "★ Premium User" else "Standard", false))
-        chips.add(Triple("Pixiv URL", "https://www.pixiv.net/users/${user.id}", true))
+        chips.add(
+            ProfileChipItem(
+                label = "Premium",
+                value = if (user.is_premium == true) getString(R.string.user_v3_premium_chip) else "Standard",
+                isGold = user.is_premium == true,
+            ),
+        )
+        chips.add(
+            ProfileChipItem(
+                label = getString(R.string.user_v3_request_status_label),
+                value = getString(
+                    if (user.is_accept_request == true) {
+                        R.string.user_v3_request_open_short
+                    } else {
+                        R.string.user_v3_request_closed_short
+                    },
+                ),
+            ),
+        )
+        val pixivUrl = "https://www.pixiv.net/users/${user.id}"
+        chips.add(ProfileChipItem("Pixiv URL", pixivUrl, url = pixivUrl, fullWidth = true))
 
         renderChipGrid(
             binding.profileGrid,
             chips.size,
             createChip = { createProfileChip(chips[it]) },
-            isFullWidth = { chips[it].first == "Pixiv URL" }
+            isFullWidth = { chips[it].fullWidth },
         )
     }
 
-    private fun createProfileChip(data: Triple<String, String, Boolean>): View {
-        val bd = ItemV3ProfileChipBinding.inflate(LayoutInflater.from(requireContext()))
-        bd.chipLabel.text = data.first
-        bd.chipValue.text = data.second
-        if (data.second == "★ Premium User") {
-            bd.chipValue.setTextColor(0xFFFFC233.toInt())
+    private fun createProfileChip(item: ProfileChipItem): View {
+        val ctx = requireContext()
+        val bd = ItemV3ProfileChipBinding.inflate(LayoutInflater.from(ctx))
+        bd.root.background = ctx.ripple(
+            shape(ctx.dpF(14f), ctx.color(R.color.v3_surface_2)),
+            shape(ctx.dpF(14f), Color.WHITE),
+        )
+        bd.chipLabel.text = item.label
+        bd.chipValue.text = item.value
+        if (item.isGold) {
+            bd.chipValue.setTextColor(UserProfileV3Helper.premiumPillPalette(palette.isDark).text)
         }
-        if (data.second.startsWith("http://") || data.second.startsWith("https://")) {
-            // 不用 autoLinkMask/LinkMovementMethod:LinkMovementMethod 继承
-            // ScrollingMovementMethod,横拖 URL 会跟外层 ViewPager2 抢手势,整页
-            // 跟着滑(issue #917)。改成整块点击打开 + 复用 textColorLink 的链接色,
-            // 跟 addSocialChip 的 tap-to-open 一致。
-            bd.chipValue.setTextColor(bd.chipValue.linkTextColors)
-            bd.root.setOnClickListener { openUrl(data.second) }
+        when {
+            !item.url.isNullOrBlank() -> {
+                bd.chipValue.setTextColor(palette.textAccent)
+                bd.root.setOnClickListener { WebLinkHelper.openUrl(ctx, item.url) }
+            }
+            item.copyable -> {
+                bd.root.setOnClickListener { v ->
+                    WitHaptics.tick(v)
+                    Common.copy(ctx, item.value.removePrefix("@"))
+                }
+            }
         }
         return bd.root
     }
 
-    /**
-     * 子卡片先按「半行宽度」量自己的期望宽度，两个都放得下才并列，否则独占一行，而不是强行
-     * 并列截断。判断依赖 grid 的真实宽度：首次绑定时父卡片刚从 gone 切 visible，grid 还没量过，
-     * 要等这一次 measure/layout 跑完才有数，所以放到 preDraw 里摆（layout 已完成、还没画）。
-     * 不能拿屏幕宽度估算——平板双栏 / 分屏下 widthPixels 是整屏宽，估出来比实际宽一倍，长文本
-     * 照样被并列截断，等于没修。
-     *
-     * 也不能用 doOnLayout：OnLayoutChangeListener 是在 grid 自己的 layout() 里回调的，回调里
-     * addView 打上的 FORCE_LAYOUT 标记会在 layout() 收尾时被清掉，ViewRootImpl 判定「无需第二趟」，
-     * 首帧 grid 是空的，要等别的东西触发下一次 layout 才出现。preDraw 里 addView 走的是正常的
-     * requestLayout → 下一帧重排，OneShotPreDrawListener 随 view detach 自动摘除。
-     */
     private fun renderChipGrid(
         grid: LinearLayout,
         chipCount: Int,
@@ -436,19 +578,16 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
         createChip: (Int) -> View,
         isFullWidth: (Int) -> Boolean,
     ) {
+        if (bindingRef == null || !isAdded) return
         grid.removeAllViews()
-        val density = resources.displayMetrics.density
-        val rowGap = (10 * density).toInt()
-        val chipGap = (5 * density).toInt()
-
-        // 并列时 chip1 有 marginEnd、chip2 有 marginStart，一行让出两份 chipGap。
+        val ctx = requireContext()
+        val rowGap = ctx.dp(8)
+        val chipGap = ctx.dp(4)
         val halfSlotWidth = ((grid.width - chipGap * 2) / 2).coerceAtLeast(0)
 
         fun fitsHalfSlot(chip: View): Boolean {
             val bd = ItemV3ProfileChipBinding.bind(chip)
-            val labelWidth = bd.chipLabel.paint.measureText(
-                bd.chipLabel.text.toString().uppercase()
-            )
+            val labelWidth = bd.chipLabel.paint.measureText(bd.chipLabel.text.toString())
             val valueWidth = bd.chipValue.paint.measureText(bd.chipValue.text.toString())
             val desiredWidth = maxOf(labelWidth, valueWidth).toInt() +
                 bd.root.paddingLeft + bd.root.paddingRight
@@ -457,11 +596,11 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
         var i = 0
         while (i < chipCount) {
-            val row = LinearLayout(requireContext()).apply {
+            val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = rowGap }
             }
 
@@ -487,7 +626,6 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
                 row.addView(chip2View)
                 i++
             } else {
-                // 独占一行时允许文本换行，长文本不再被单行省略
                 makeChipWrappable(chip1)
                 chip1.layoutParams =
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -525,29 +663,27 @@ class UserV3InfoFragment : Fragment(), UserV3TopInsetConsumer {
 
         if (items.isEmpty()) return
 
-        binding.workspaceCard.visibility = View.VISIBLE
+        binding.workspaceCard.isVisible = true
         renderChipGrid(
             binding.workspaceGrid,
             items.size,
-            createChip = { createWorkspaceChip(items[it]) }
+            createChip = { createWorkspaceChip(items[it]) },
         )
 
         binding.workspaceHeaderToggle.setOnClickListener {
-            val isVisible = binding.workspaceGrid.visibility == View.VISIBLE
-            binding.workspaceGrid.visibility = if (isVisible) View.GONE else View.VISIBLE
-            binding.workspaceArrow.rotation = if (isVisible) 0f else 180f
+            val isVisible = binding.workspaceGrid.isVisible
+            binding.workspaceGrid.isVisible = !isVisible
+            binding.workspaceArrow.rotation = if (isVisible) 0f else 90f
         }
+        binding.workspaceArrow.rotation = if (binding.workspaceGrid.isVisible) 90f else 0f
     }
 
     private fun createWorkspaceChip(data: Pair<String, String>): View {
-        val bd = ItemV3ProfileChipBinding.inflate(LayoutInflater.from(requireContext()))
+        val ctx = requireContext()
+        val bd = ItemV3ProfileChipBinding.inflate(LayoutInflater.from(ctx))
+        bd.root.background = shape(ctx.dpF(14f), ctx.color(R.color.v3_surface_2))
         bd.chipLabel.text = data.first
         bd.chipValue.text = data.second
         return bd.root
-    }
-
-    private fun openUrl(url: String?) {
-        if (url.isNullOrEmpty()) return
-        ceui.lisa.helper.WebLinkHelper.openUrl(requireContext(), url)
     }
 }
