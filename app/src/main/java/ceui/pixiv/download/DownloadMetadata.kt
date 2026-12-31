@@ -304,6 +304,8 @@ class DownloadMetadata @Inject constructor(
         val original = record.illustGson?.takeIf(String::isNotBlank) ?: return@write null
         val key = key(record) ?: return@write null
         val payload = read(record) ?: original
+        // An unresolved import must stay eligible for enrichment, even after manual slimming.
+        if (isImportStub(payload)) return@write null
         val summary = summarize(payload, key.id)
         val snapshot = store.putSnapshot(key, payload, CONSUMER)
         check(store.readPersisted(WorkMetadataStore.Reference(key, snapshot.revision)) == payload)
@@ -368,17 +370,18 @@ class DownloadMetadata @Inject constructor(
                 // The download already uses a compatible fixed revision. Keep its pin and hydrate the counts.
                 WorkMetadataStore.Reference(key, requireNotNull(stable.first().first.revision))
             } else target
+            val searchBySource = mutableMapOf<ShareSource, String>()
             val observations = buildList {
                 for ((source, raw) in toRepoint) {
-                    EngagementObservation.from(JsonParser.parseString(raw).asJsonObject, source.recordedAt)?.let(::add)
+                    val original = JsonParser.parseString(raw).asJsonObject
+                    // Shared snapshots may omit or change an older download's account or series.
+                    searchBySource[source] = summarize(original, key.id).searchText
+                    EngagementObservation.from(original, source.recordedAt)?.let(::add)
                 }
                 EngagementObservation.from(targetJson, observedAt)?.let(::add)
             }
             if (!store.retainSharedSnapshot(shared, CONSUMER, observations)) return@write 0
-            val changed = dao.repointDownloadMetadata(
-                key.id, Params.NOVEL_KEY, novel, target.revision, summarize(targetJson, key.id).searchText,
-                toRepoint.map { it.first },
-            )
+            val changed = dao.repointDownloadMetadata(key.id, Params.NOVEL_KEY, novel, target.revision, searchBySource)
             val candidates = toRepoint.mapNotNullTo(linkedSetOf()) { (source, _) ->
                 source.revision?.let { WorkMetadataStore.Pin(WorkMetadataStore.Reference(key, resolvedRevision(it)), CONSUMER) }
             }
@@ -468,21 +471,7 @@ class DownloadMetadata @Inject constructor(
 
     private fun summarize(work: JsonObject, workId: Long): Summary {
         require(work.get("id")?.asLong == workId) { "Download record and metadata use different work IDs" }
-        val user = work.get("user") as? JsonObject
-        val series = work.get("series") as? JsonObject
-        val tags = work.get("tags")?.takeIf { it.isJsonArray }?.asJsonArray
-        val text = buildList {
-            work.string("title")?.let(::add)
-            user?.string("name")?.let(::add)
-            series?.string("title")?.let(::add)
-            tags?.forEach { item ->
-                (item as? JsonObject)?.let { tag ->
-                    tag.string("name")?.let(::add)
-                    tag.string("translated_name")?.let(::add)
-                }
-            }
-        }.joinToString("\n")
-
+        val text = searchText(work)
         val pages = work.get("meta_pages")?.takeIf { it.isJsonArray }?.asJsonArray
         val hasOriginal = (work.get("meta_single_page") as? JsonObject)?.string("original_image_url") != null
         val completeness = when {
@@ -512,6 +501,34 @@ class DownloadMetadata @Inject constructor(
         private const val IMPORTED = "imported"
         private const val CONSUMER = "downloads"
         private const val MAX_CACHED_JSON_CHARS = 64 * 1024
+
+        @JvmStatic
+        fun legacySearchText(json: String, illustId: Long): String = try {
+            val element = JsonParser.parseString(json)
+            if (element.isJsonObject) searchText(element.asJsonObject, includeWorkId = illustId == 0L) else ""
+        } catch (_: com.google.gson.JsonParseException) {
+            // 损坏的旧记录仍可按文件名和已知作品 ID 查找。
+            ""
+        }
+
+        // 新旧记录共用同一份字段清单。只索引值，不复制图片链接、JSON 字段名或正文。
+        private fun searchText(work: JsonObject, includeWorkId: Boolean = false): String = buildList<String> {
+            fun fields(source: JsonObject?, vararg names: String) {
+                if (source == null) return
+                for (name in names) source[name]?.takeIf { it.isJsonPrimitive }?.asString?.let(::add)
+            }
+            if (includeWorkId) fields(work, "id")
+            fields(work, "title", "type", "create_date", "width", "height", "page_count", "text_length",
+                "total_view", "total_bookmarks", "total_comments")
+            fields(work["user"] as? JsonObject, "name", "account", "id", "user_id", "pixiv_id")
+            fields(work["series"] as? JsonObject, "title", "id")
+            work["tools"]?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { tool ->
+                if (tool.isJsonPrimitive) add(tool.asString)
+            }
+            work["tags"]?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { tag ->
+                fields(tag as? JsonObject, "name", "translated_name")
+            }
+        }.joinToString("\n")
 
         /** Bridge for legacy download entry points that are still static. */
         @JvmStatic

@@ -74,6 +74,77 @@ class DownloadMetadataTest {
         assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Artist"))
     }
 
+    @Test fun searchKeepsOriginalValuesAndWorksBeforeImportEnrichmentOrIdBackfill() {
+        val json = """{"id":234567,"title":"Lake","type":"manga","create_date":"2026-12-31T12:34:56+09:00",
+            "user":{"id":817263,"name":"Artist","account":"painter"},"series":{"id":404040,"title":"Seasons"},
+            "tags":[{"name":"湖","translated_name":"Lagoon"}],"tools":["Watercolor"],"width":1536,
+            "image_urls":{"large":"https://img.invalid/unique-image-path"}}"""
+        metadata.insert(record("cover.png", 234567, json))
+        metadata.insertImported(listOf(record("custom.png", 998877, null)))
+
+        fun assertMatch(keyword: String, expectedId: Long) {
+            val cards = dao.getDoneCards(Params.NOVEL_KEY, keyword, 5, 0)
+            assertEquals(keyword, listOf("illust:$expectedId"), cards.map { it.cardKey })
+            assertEquals(keyword, 1, dao.countDoneCards(Params.NOVEL_KEY, keyword))
+        }
+        for (keyword in listOf("cover", "34567", "Lake", "manga", "2026-12-31", "817263", "Artist",
+            "painter", "404040", "Seasons", "湖", "Lagoon", "Watercolor", "1536")) {
+            assertMatch(keyword, 234567)
+        }
+        assertEquals(0, dao.countDoneCards(Params.NOVEL_KEY, "unique-image-path"))
+        assertMatch("998877", 998877)
+
+        db.openHelper.writableDatabase.execSQL("UPDATE illust_download_table SET cardKey = ''")
+        assertMatch("998877", 998877)
+        assertMatch("817263", 234567)
+        dao.insert(record("legacy.png", 0, """{"id":765432,"title":"Legacy"}"""))
+        assertMatch("998877", 998877)
+        assertMatch("817263", 234567)
+        assertMatch("765432", 765432)
+    }
+
+    @Test fun searchNeverMatchesJsonKeysOrImageUrlsAndTreatsWildcardsLiterally() {
+        val legacy = """{"id":96,"title":"A\u0026B","image_urls":{"large":"https://img.invalid/hidden-path"}}"""
+        val fresh = """{"id":97,"title":"Beautiful","image_urls":{"large":"https://img.invalid/hidden-path"}}"""
+        dao.insertDownload(record("cover.png", 96, legacy))
+        metadata.insert(record("next.png", 97, fresh))
+        dao.insertDownload(record("other.png", 98, """{"id":98,"title":"Unrelated"}"""))
+
+        fun matches(keyword: String, vararg ids: Long) {
+            val cards = dao.getDoneCards(Params.NOVEL_KEY, keyword, 10, 0)
+            assertEquals(keyword, ids.map { "illust:$it" }, cards.map { it.cardKey })
+            assertEquals(keyword, ids.size, dao.countDoneCards(Params.NOVEL_KEY, keyword))
+        }
+        matches("A&B", 96)
+        assertEquals(legacy, dao.getDownloadByFileName("cover.png").illustGson)
+        assertNull(dao.getDownloadByFileName("other.png").metadataSearchText)
+        matches("image_urls")
+        matches("hidden-path")
+        matches("title")
+        matches("invalid")
+        matches("beautiful", 97)
+
+        metadata.insert(record("a_b.png", 99, """{"id":99,"title":"100%!"}"""))
+        matches("_", 99)
+        matches("%", 99)
+        matches("!", 99)
+        matches("100%!", 99)
+    }
+
+    @Test fun sharingAnInlineDownloadKeepsItsOriginalSearchTerms() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 85)
+        val original = """{"id":85,"title":"Work","user":{"id":42,"account":"former-name"},"series":{"id":555555}}"""
+        val shared = """{"id":85,"title":"Work","user":{"id":42},"caption":"Full history"}"""
+        dao.insertDownload(record("drawing.png", key.id, original))
+        val snapshot = store.putSnapshot(key, shared, "history:row:11:illust")
+        val reference = WorkMetadataStore.Reference(key, snapshot.revision)
+
+        assertEquals(1, metadata.shareSnapshot(DownloadMetadata.HistorySnapshot(reference, 100)))
+        assertNull(dao.getDownloadByFileName("drawing.png").illustGson)
+        assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "former-name"))
+        assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "555555"))
+    }
+
     @Test fun repeatedPreparationUsesExactContentAndCurrentSharedCandidates() {
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 21)
         val json = """{"id":21,"title":"Original"}"""
@@ -138,6 +209,30 @@ class DownloadMetadataTest {
         assertEquals(enriched, metadata.read(old))
         assertEquals(enriched, metadata.read(new))
         assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Imported art"))
+    }
+
+    @Test fun manualMigrationLeavesLegacyImportPendingUntilEnrichment() {
+        val name = "old-import.png"
+        val stub = DownloadImporter.minimalIllustGson(41)
+        dao.insertDownload(record(name, 41, stub))
+
+        assertNull(metadata.migrate(dao.getDownloadByFileName(name)))
+        val pending = dao.getDownloadByFileName(name)
+        assertNull(pending.metadataRevision)
+        assertEquals(stub, pending.illustGson)
+
+        val enriched = """{"id":41,"title":"Enriched artwork","user":{"name":"Artist"}}"""
+        metadata.enrichImported(41, enriched)
+        val current = dao.getDownloadByFileName(name)
+        assertEquals(WorkMetadataStore.CURRENT, current.metadataRevision)
+        assertEquals(enriched, metadata.read(current))
+        assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Enriched artwork"))
+
+        assertNotNull(metadata.migrate(current))
+        val migrated = dao.getDownloadByFileName(name)
+        assertNull(migrated.illustGson)
+        assertEquals(enriched, metadata.read(migrated))
+        assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Enriched artwork"))
     }
 
     @Test fun pageReadsPreserveLegacyImportedAndPinnedValues() {

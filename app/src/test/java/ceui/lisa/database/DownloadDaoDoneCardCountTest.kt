@@ -131,6 +131,28 @@ class DownloadDaoDoneCardCountTest {
         assertEquals(320, page.first().pageCount)
     }
 
+    @Test fun legacySearchIndexesCandidatesInBatchesAndSkipsReplacedRows() {
+        val dao = db.downloadDao()
+        val original = """{"id":95,"title":"Album","image_urls":{"large":"https://img.invalid/never-hit"}}"""
+        repeat(35) { page -> insert("page$page.png", page.toLong(), 95, original, page) }
+        assertEquals(0, count("never-hit"))
+        assertEquals(35, cards("Album").single().pageCount)
+        assertEquals(1, count("Album"))
+        assertEquals(emptyList<DownloadDao.LegacySearchRow>(), dao.legacySearchCandidates(0, "%Album%", 32))
+
+        val name = "concurrent.png"
+        insert(name, 90, 96, """{"id":96,"title":"First"}""")
+        val old = dao.legacySearchCandidates(0, "%First%", 32).single()
+        old.searchText = "First"
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE illust_download_table SET illustGson = ? WHERE fileName = ?",
+            arrayOf("""{"id":96,"title":"Second"}""", name),
+        )
+        dao.fillSearchBatch(listOf(old))
+        assertEquals(0, count("First"))
+        assertEquals(1, count("Second"))
+    }
+
     @Test fun `搜索命中非最新页仍返回整个作品及其完整页数和最新代表行`() {
         insert("100_p0_needle.png", 1L, id = 100L, gson = """{"id":100,"title":"alpha"}""", page = 0)
         insert("100_p1.png", 10L, id = 100L, gson = """{"id":100,"title":"alpha"}""", page = 1)

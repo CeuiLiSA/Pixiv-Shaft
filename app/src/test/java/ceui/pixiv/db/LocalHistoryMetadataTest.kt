@@ -417,8 +417,8 @@ class LocalHistoryMetadataTest {
         assertEquals(full, reopened.read(key, revision))
 
         assertTrue(reopened.retainSharedSnapshot(ref, "downloads", emptyList()))
-        assertEquals(1, db.downloadDao().repointDownloadMetadata(42, Params.NOVEL_KEY, false, revision, "Work",
-            listOf(DownloadMetadata.ShareSource(WorkMetadataStore.CURRENT, null, 5))))
+        assertEquals(1, db.downloadDao().repointDownloadMetadata(42, Params.NOVEL_KEY, false, revision,
+            mapOf(DownloadMetadata.ShareSource(WorkMetadataStore.CURRENT, null, 5) to "Work")))
         val afterCommit = DownloadMetadata(WorkMetadataStore(app), db.downloadDao())
         afterCommit.reconcilePins()
         afterCommit.reclaimRetiredDownloads()

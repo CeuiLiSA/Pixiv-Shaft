@@ -4,6 +4,7 @@ import android.database.Cursor;
 import androidx.annotation.NonNull;
 import androidx.room.Dao;
 import androidx.room.Delete;
+import androidx.room.Ignore;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
@@ -35,8 +36,10 @@ public abstract class DownloadDao {
     private static final String DONE_KEY_INDEXED = "CASE WHEN instr(fileName, :novelKey) > 0 " +
             "THEN 'novel:' || fileName WHEN illustId > 0 " +
             "THEN 'illust:' || illustId ELSE 'anon:' || fileName END";
-    private static final String DONE_SEARCH = "fileName LIKE '%' || :keyword || '%' OR " +
-            "metadataSearchText LIKE '%' || :keyword || '%' OR illustGson LIKE '%' || :keyword || '%'";
+    // 自定义文件名可能不带作品 ID，尚未补全的导入行也没有搜索摘要。
+    private static final String DONE_SEARCH = "fileName LIKE :keyword ESCAPE '!' OR " +
+            "(illustId > 0 AND CAST(illustId AS TEXT) LIKE :keyword ESCAPE '!') OR " +
+            "metadataSearchText LIKE :keyword ESCAPE '!'";
     private static final String DONE_KEY = "CASE WHEN instr(fileName, :novelKey) > 0 " +
             "THEN 'novel:' || fileName WHEN (" + DONE_ID + ") > 0 " +
             "THEN 'illust:' || (" + DONE_ID + ") ELSE 'anon:' || fileName END";
@@ -178,9 +181,51 @@ public abstract class DownloadDao {
             if (idBackfilled) return getDoneCardsByIllustId(novelKey, limit, offset);
             return getDoneCardsLegacy(novelKey, limit, offset);
         }
+        keyword = prepareDoneSearch(keyword);
         if (cardKeyBackfilled) return searchDoneCardsIndexed(keyword, limit, offset);
         if (idBackfilled) return searchDoneCardsByIllustId(novelKey, keyword, limit, offset);
         return searchDoneCardsLegacy(novelKey, keyword, limit, offset);
+    }
+
+    public static final class LegacySearchRow {
+        public long rowId;
+        public long illustId;
+        public String illustGson;
+        @Ignore public String searchText;
+    }
+
+    // 旧 JSON 只用来初筛。转义后的文字可能不含搜索词原文，这类行也需解码后核对。
+    @Query("SELECT rowid AS rowId, illustId, illustGson FROM illust_download_table " +
+            "WHERE rowid > :after AND metadataSearchText IS NULL AND illustGson IS NOT NULL " +
+            "AND (illustGson LIKE :keyword ESCAPE '!' OR instr(illustGson, '\\') > 0) " +
+            "ORDER BY rowid LIMIT :limit")
+    abstract List<LegacySearchRow> legacySearchCandidates(long after, String keyword, int limit);
+
+    @Query("UPDATE illust_download_table SET metadataSearchText = :text " +
+            "WHERE rowid = :rowId AND metadataSearchText IS NULL AND illustGson = :original")
+    abstract void fillSearchText(long rowId, String original, String text);
+
+    @Transaction
+    public void fillSearchBatch(List<LegacySearchRow> rows) {
+        for (LegacySearchRow row : rows) fillSearchText(row.rowId, row.illustGson, row.searchText);
+    }
+
+    private String prepareDoneSearch(String keyword) {
+        String pattern = "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        long after = 0;
+        final int batchSize = 32;
+        while (true) {
+            List<LegacySearchRow> rows = legacySearchCandidates(after, pattern, batchSize);
+            if (rows.isEmpty()) break;
+            // 在事务外解析，避免批量下载期间长时间占用写连接。
+            for (LegacySearchRow row : rows) {
+                row.searchText = DownloadMetadata.legacySearchText(row.illustGson, row.illustId);
+            }
+            fillSearchBatch(rows);
+            if (rows.size() < batchSize) break;
+            after = rows.get(rows.size() - 1).rowId;
+        }
+        return pattern;
     }
 
     // Exclude the whole timestamp at the scan boundary so equal-time groups cannot straddle it.
@@ -243,6 +288,7 @@ public abstract class DownloadDao {
                     ? countDoneCardsIndexed(novelKey)
                     : countDoneCardsLegacy(novelKey);
         }
+        keyword = prepareDoneSearch(keyword);
         return indexedOnly
                 ? countSearchDoneCardsIndexed(novelKey, keyword)
                 : countSearchDoneCardsLegacy(novelKey, keyword);
@@ -308,11 +354,12 @@ public abstract class DownloadDao {
             String oldRevision, String oldInline);
 
     @Transaction
-    public int repointDownloadMetadata(long id, String novelKey, boolean novel, String revision, String searchText,
-            List<DownloadMetadata.ShareSource> sources) {
+    public int repointDownloadMetadata(long id, String novelKey, boolean novel, String revision,
+            Map<DownloadMetadata.ShareSource, String> searchBySource) {
         int changed = 0;
-        for (DownloadMetadata.ShareSource source : sources) {
-            changed += repointMetadataSource(id, novelKey, novel, revision, searchText,
+        for (Map.Entry<DownloadMetadata.ShareSource, String> entry : searchBySource.entrySet()) {
+            DownloadMetadata.ShareSource source = entry.getKey();
+            changed += repointMetadataSource(id, novelKey, novel, revision, entry.getValue(),
                     source.getRevision(), source.getInlineJson());
         }
         return changed;
