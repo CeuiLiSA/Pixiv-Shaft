@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_progress_items">Total %1$d · Selesai %2$d · Sisa %3$d</string>
+    <string name="download_progress_single">1 item · Selesai %1$d%% · Sisa %2$d%%</string>
+</resources>

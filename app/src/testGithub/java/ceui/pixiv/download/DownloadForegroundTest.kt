@@ -3,11 +3,10 @@ package ceui.pixiv.download
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.core.DownloadItem
 import ceui.pixiv.api.model.Illust
-import ceui.pixiv.ui.bulk.UgoiraInFlight
-import ceui.pixiv.ui.bulk.UgoiraPhase
 import ceui.pixiv.ui.download.DownloadManagerV3Fragment
 import ceui.pixiv.ui.navigation.TemplateRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +17,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,47 +50,70 @@ class DownloadForegroundTest {
     }
 
     @Test
-    fun `only real transfers appear and unknown length stays indeterminate`() {
+    fun `queue counts works including animations once and saves count only while running`() {
         val illust = Illust(id = 1500L, title = "Artwork", type = "illust", page_count = 2)
-        val item = DownloadItem(illust, 1)
+        val batch = List(2) { DownloadItem(illust, it).apply { isSilent = true } }
+        val direct = DownloadItem(illust, 0).apply { nonius = 37 }
+        val target = ImagePageSaver.Target.Original("url")
         val states = listOf(
-            ImagePageSaver.PageState.Saving(ImagePageSaver.Target.Original("url"), illust, 0, 0),
-            ImagePageSaver.PageState.Failed(ImagePageSaver.Target.Original("url"), illust, 1),
+            ImagePageSaver.PageState.Saving(target, illust, 0, 54),
+            ImagePageSaver.PageState.Paused(target, illust, 1, 22),
+            ImagePageSaver.PageState.Failed(target, illust, 2),
         )
-        val animation = UgoiraInFlight(5, illust, UgoiraPhase.ENCODE)
-        fun snapshot() = progressRows(listOf(item), listOf(animation), states)
-        assertEquals(2, snapshot().size)
-        item.state = DownloadItem.DownloadState.DOWNLOADING
-        item.nonius = 37
-        assertEquals(listOf(37, null, null), snapshot().map { it.percent })
-        assertEquals("P2 · Artwork", snapshot().first().label)
-        item.isPaused = true
-        assertEquals(2, snapshot().size)
-        item.isPaused = false
-        item.state = DownloadItem.DownloadState.FAILED
-        assertEquals(2, snapshot().size)
+        val mixed = downloadProgress(12, 6, batch + direct, states)!!
+        assertEquals(DownloadProgress(12, 8), mixed)
+        assertEquals(20L, mixed.total)
+        assertEquals(60, mixed.percent)
+        assertEquals(DownloadProgress(12, 9), downloadProgress(12, 7, batch + direct, states))
+        assertEquals(DownloadProgress(19, 1), downloadProgress(19, 0, listOf(direct), emptyList()))
+        assertEquals(DownloadProgress(0, 1, 37), downloadProgress(0, 0, listOf(direct), emptyList()))
+        assertEquals(DownloadProgress(0, 1, 54), downloadProgress(0, 0, emptyList(), states))
+        assertNull(downloadProgress(20, 0, emptyList(), states.drop(1)))
     }
 
     @Test
-    fun `notification opens active tab and removes obsolete children`() {
+    fun `a single released page shows file progress without counting the paused batch`() {
+        val illust = Illust(id = 1500L, title = "Artwork", type = "illust", page_count = 2)
+        val page = DownloadItem(illust, 0).apply {
+            isSilent = true
+            nonius = 47
+        }
+        assertEquals(DownloadProgress(0, 1, 47), downloadProgress(0, 0, listOf(page), emptyList()))
+        assertEquals(DownloadProgress(0, 1), downloadProgress(0, 1, listOf(page), emptyList()))
+        val single = DownloadItem(illust.copy(page_count = 1), 0).apply {
+            isSilent = true
+            nonius = 52
+        }
+        assertEquals(DownloadProgress(0, 1, 52), downloadProgress(0, 1, listOf(single), emptyList()))
+    }
+
+    @Test
+    fun `one stable notification shows total completed and remaining and opens active tab`() {
         val app = RuntimeEnvironment.getApplication()
         val notifications = DownloadNotifications(app)
         val manager = app.getSystemService(NotificationManager::class.java)!!
-        val first = TransferProgress("first", "First", 42)
-        val other = TransferProgress("other", "Other", null)
-        notifications.update(listOf(first, other))
-        val active = manager.activeNotifications
-        assertEquals(3, active.size)
-        val children = active.filter { it.tag != null }.associate { it.tag to it.notification }
-        assertTrue(children.getValue("other").extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
-        assertEquals(42, children.getValue("first").extras.getInt(Notification.EXTRA_PROGRESS))
-        notifications.update(listOf(first.copy(percent = 68)))
+        notifications.update(DownloadProgress(12, 8))
+        val batch = manager.activeNotifications.single()
+        assertNull(batch.tag)
+        assertNull(batch.notification.group)
+        assertEquals(DownloadNotifications.ID, batch.id)
+        assertTrue(batch.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(60, batch.notification.extras.getInt(Notification.EXTRA_PROGRESS))
+        val title = app.getString(R.string.download_progress_items, 20, 12, 8)
+        assertEquals(title, batch.notification.extras.getCharSequence(Notification.EXTRA_TITLE))
+        notifications.update(null)
+        assertEquals(title, manager.activeNotifications.single().notification.extras.getCharSequence(Notification.EXTRA_TITLE))
+        notifications.update(DownloadProgress(19, 1))
+        val last = manager.activeNotifications.single()
+        assertEquals(batch.key, last.key)
+        assertEquals(batch.notification.`when`, last.notification.`when`)
+        assertEquals(95, last.notification.extras.getInt(Notification.EXTRA_PROGRESS))
+        notifications.update(DownloadProgress(0, 1, 68))
         val single = manager.activeNotifications.single().notification
         assertEquals(68, single.extras.getInt(Notification.EXTRA_PROGRESS))
-        assertEquals("68% · First", single.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals(app.getString(R.string.download_progress_single, 68, 32), single.extras.getCharSequence(Notification.EXTRA_TITLE))
         assertFalse(single.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
-        assertFalse(single.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("First"))
-        assertFalse(single.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("First"))
+        assertEquals(app.getString(R.string.now_downloading), single.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE))
         val open = shadowOf(single.contentIntent).savedIntent
         assertEquals(TemplateActivity::class.java.name, open.component?.className)
         assertEquals(TemplateRoute.DOWNLOAD_MANAGER.key, open.getStringExtra(TemplateActivity.EXTRA_FRAGMENT))

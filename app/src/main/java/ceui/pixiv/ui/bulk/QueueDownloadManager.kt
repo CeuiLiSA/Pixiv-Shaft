@@ -218,6 +218,8 @@ class QueueDownloadManager internal constructor(
         AppDatabase.getAppDatabase(appContext).downloadQueueDao()
     }
 
+    internal suspend fun remainingWorks(): Int = if (queueRunningFlow.value) dao.countRemaining() else 0
+
     /**
      * 当前在飞的 illust 跟踪表。键 = download_queue.id，按 seq 顺序插入
      * （[LinkedHashMap] 保留迭代顺序）。
@@ -292,9 +294,11 @@ class QueueDownloadManager internal constructor(
     /**
      * 本轮批量的收口计数（issue #950）：队列产生的 page 不逐条弹 Toast（DownloadItem.silent），
      * 改为整批跑空时弹一条「成功 x / 失败 y」汇总。illust 在主循环单协程记账，ugoira 在
-     * [ugoiraScope] 多线程记账，所以用 Atomic。跑空弹完即清零，下一批重新起算。
+     * [ugoiraScope] 多线程记账，所以用 Atomic。通知和 Toast 各自取差值，互不清零。
      */
-    private val batchSuccessCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val batchSuccessCount = java.util.concurrent.atomic.AtomicLong(0)
+    private var reportedSuccesses = 0L
+    internal val completedWorks: Long get() = batchSuccessCount.get()
     private val batchFailedCount = java.util.concurrent.atomic.AtomicInteger(0)
 
     /**
@@ -303,7 +307,9 @@ class QueueDownloadManager internal constructor(
      * 要更安静就去「设置 → 下载 → 下载相关提示消息」关掉「批量下载汇总」。
      */
     private fun maybeToastBatchSummary() {
-        val success = batchSuccessCount.getAndSet(0)
+        val completed = completedWorks
+        val success = (completed - reportedSuccesses).toInt()
+        reportedSuccesses = completed
         val failed = batchFailedCount.getAndSet(0)
         if (success == 0 && failed == 0) return
         DownloadToasts.show(

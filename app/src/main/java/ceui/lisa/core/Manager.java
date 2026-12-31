@@ -718,10 +718,35 @@ public class Manager {
     /** 移除已完成页后，写记录和 EXIF 可能仍在阻塞下一次 pump。只保留已经放行的队列。 */
     public synchronized boolean hasForegroundWork() {
         for (DownloadItem item : content) {
-            if (item.getState() == DownloadItem.DownloadState.DOWNLOADING
-                    || isDispatchable(item, isRunning, releasedIllusts)) return true;
+            if (isForegroundPage(item)) return true;
         }
         return false;
+    }
+
+    private boolean isForegroundPage(DownloadItem item) {
+        return item.getState() == DownloadItem.DownloadState.DOWNLOADING
+                || isDispatchable(item, isRunning, releasedIllusts);
+    }
+
+    public synchronized List<DownloadItem> foregroundPages() {
+        List<DownloadItem> pages = new ArrayList<>();
+        for (DownloadItem item : content) {
+            if (isForegroundPage(item)) pages.add(item);
+        }
+        return pages;
+    }
+
+    // 主线程移除已完成页时记账，取消、清空、失败均不算成功。批量页由队列按作品记一次。
+    private long completedPages;
+
+    public long getCompletedPages() {
+        return completedPages;
+    }
+
+    private synchronized boolean removeCompletedPage(DownloadItem item) {
+        if (!content.remove(item)) return false;
+        if (!item.isSilent()) completedPages++;
+        return true;
     }
 
     /**
@@ -1111,9 +1136,7 @@ public class Manager {
                 Common.showLog("[DL] skip download (already exists), illust=" + downloadItem.getIllust().getId());
                 complete(downloadItem, true);
                 postMain(() -> {
-                    synchronized (Manager.this) {
-                        content.remove(downloadItem);
-                    }
+                    removeCompletedPage(downloadItem);
                     ManagerReactive.invalidate();
                     pumpAvailableSlots();
                 });
@@ -1209,9 +1232,7 @@ public class Manager {
                     + " name=" + downloadItem.getName());
             // 与本地下载成功路径一致：content.remove 第一时间排上主线程
             postMain(() -> {
-                synchronized (Manager.this) {
-                    content.remove(downloadItem);
-                }
+                removeCompletedPage(downloadItem);
                 ManagerReactive.invalidate();
             });
             try { complete(downloadItem, true); } catch (Throwable t) { Common.showLog("[ARIA2] complete(success) failed: " + t); }
@@ -1393,7 +1414,7 @@ public class Manager {
                 int sizeAfter;
                 synchronized (Manager.this) {
                     sizeBefore = content.size();
-                    removed = content.remove(downloadItem);
+                    removed = removeCompletedPage(downloadItem);
                     sizeAfter = content.size();
                 }
                 if (removed) ManagerReactive.invalidate();

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_progress_items">共 %1$d 项 · 已完成 %2$d 项 · 剩余 %3$d 项</string>
+    <string name="download_progress_single">共 1 项 · 已下载 %1$d%% · 剩余 %2$d%%</string>
+</resources>

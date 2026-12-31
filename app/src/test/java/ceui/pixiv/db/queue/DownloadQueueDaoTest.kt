@@ -42,6 +42,20 @@ class DownloadQueueDaoTest {
         dao.insertAll(listOf(DownloadQueueEntity(id = id, illustId = id, seq = seq, status = status)))
     }
 
+    @Test fun `remaining counts pending and running works once across dispatch and retry`() = runBlocking {
+        enqueue(1, 1)
+        enqueue(2, 2, QueueStatus.DOWNLOADING)
+        enqueue(3, 3, QueueStatus.SUCCESS)
+        enqueue(4, 4, QueueStatus.FAILED)
+        assertEquals(2, dao.countRemaining())
+        dao.updateStatus(1, QueueStatus.DOWNLOADING)
+        assertEquals(2, dao.countRemaining())
+        dao.updateStatus(2, QueueStatus.SUCCESS)
+        assertEquals(1, dao.countRemaining())
+        dao.retryAllFailed()
+        assertEquals(2, dao.countRemaining())
+    }
+
     @Test fun `retryPending 把失败行推到队尾，下一轮不再拿同一行`() = runBlocking {
         enqueue(1, 1); enqueue(2, 2); enqueue(3, 3)
         assertEquals("队首应是 id=1", 1L, dao.nextByStatus(QueueStatus.PENDING)!!.id)

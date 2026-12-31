@@ -42,6 +42,11 @@ class DownloadForeground @Inject constructor(
     private var observing = false
     private var retryOnResume = false
 
+    // 用本轮开始前的累计值作基准，首帧前已完成的快速下载也能计入，空闲后重新计数。
+    private val successes: Long get() = Manager.get().completedPages + queue.completedWorks + saver.completedPages
+    private var previousSuccesses = 0L
+    internal val completed: Long get() = successes - previousSuccesses
+
     // 只对状态变化扫描 Manager。泵已放行的下一页也算工作，冷启动恢复和仅 Wi-Fi 等待不算。
     internal val active = combine(
         ManagerReactive.queueWorkFlow.map {
@@ -62,7 +67,7 @@ class DownloadForeground @Inject constructor(
             observing = true
             scope.launch {
                 active.collect { running ->
-                    if (running) start()
+                    if (running) start() else previousSuccesses = successes
                 }
             }
         } else if (active.value && retryOnResume) {

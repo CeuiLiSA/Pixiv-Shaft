@@ -3,6 +3,7 @@ package ceui.pixiv.download
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.database.SQLException
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -19,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /** 服务仅跟随已有下载，绝不 startAll 或重新入队，避免覆盖用户暂停、Wi-Fi 限制和冷启动确认。 */
 @AndroidEntryPoint
@@ -49,7 +51,7 @@ class DownloadService : Service() {
             ServiceCompat.startForeground(
                 this,
                 DownloadNotifications.ID,
-                notifications.summary(emptyList()),
+                notifications.summary(),
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
         } catch (error: IllegalStateException) {
@@ -83,8 +85,17 @@ class DownloadService : Service() {
         scope.launch {
             // 高并发时可有每秒数百个进度回调。只在服务活跃期间按秒取一份快照。
             while (isActive) {
-                val items = withContext(Dispatchers.Default) { Manager.get().contentSnapshot() }
-                notifications.update(progressRows(items, queue.ugoiraInFlightFlow.value, saver.states.value.values))
+                try {
+                    val completed = foreground.completed
+                    val queuedWorks = withContext(Dispatchers.IO) { queue.remainingWorks() }
+                    val pages = withContext(Dispatchers.Default) { Manager.get().foregroundPages() }
+                    // 采样期间恰好完成了一项时，避免把旧的完成数和新的剩余数拼在一起。
+                    if (completed == foreground.completed) {
+                        notifications.update(downloadProgress(completed, queuedWorks, pages, saver.states.value.values))
+                    }
+                } catch (error: SQLException) {
+                    Timber.w(error, "Cannot read remaining download count")
+                }
                 delay(1_000L)
             }
         }
@@ -101,10 +112,7 @@ class DownloadService : Service() {
     override fun onDestroy() {
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
-        if (promoted) {
-            notifications.clearChildren()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        }
+        if (promoted) stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 

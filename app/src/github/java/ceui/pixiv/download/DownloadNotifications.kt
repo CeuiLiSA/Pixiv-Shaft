@@ -14,49 +14,47 @@ import androidx.core.content.ContextCompat
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.core.DownloadItem
-import ceui.pixiv.api.model.Illust
-import ceui.pixiv.ui.bulk.UgoiraInFlight
-import ceui.pixiv.ui.bulk.UgoiraPhase
 import ceui.pixiv.ui.download.DownloadManagerV3Fragment
 import ceui.pixiv.ui.navigation.TemplateRoute
 
-internal data class TransferProgress(
-    val key: String,
-    val label: String,
-    val percent: Int?,
-    val phase: UgoiraPhase? = null,
-)
-
-private fun Illust.notificationLabel(page: Int): String {
-    val prefix = if (page_count > 1) "P${page + 1} · " else ""
-    return prefix + (title?.takeIf { it.isNotBlank() } ?: id.toString())
+internal data class DownloadProgress(
+    val completed: Long,
+    val remaining: Int,
+    val singlePercent: Int? = null,
+) {
+    val total: Long get() = completed + remaining
+    val percent: Int get() = singlePercent ?: (100 * completed / total).toInt()
 }
 
-internal fun progressRows(
-    items: List<DownloadItem>,
-    animations: List<UgoiraInFlight>,
+internal fun downloadProgress(
+    completed: Long,
+    queuedWorks: Int,
+    pages: List<DownloadItem>,
     singles: Collection<ImagePageSaver.PageState>,
-): List<TransferProgress> = buildList {
-    for (item in items) {
-        if (item.state != DownloadItem.DownloadState.DOWNLOADING) continue
-        // 共享图片加载可能只给百分比。未知长度且没收到百分比时用不定进度。
-        val percent = item.nonius.takeIf { it > 0 || item.totalSize > 0 }
-        add(TransferProgress(item.uuid, item.illust.notificationLabel(item.index), percent))
+): DownloadProgress? {
+    // 批量静图的所有页和动图均已包含在队列行数中。普通下载和单页保存各按一页计。
+    // 整队暂停后用户可单独继续某页，此时没有队列行参与计数，按实际放行的页显示。
+    val direct = if (queuedWorks == 0) pages else pages.filterNot { it.isSilent }
+    val saving = singles.filterIsInstance<ImagePageSaver.PageState.Saving>()
+    val remaining = queuedWorks + direct.size + saving.size
+    if (remaining == 0) return null
+
+    // 只有整个任务是单文件时才显示文件进度，防止并发数降到 1 时进度条跳回页内进度。
+    val percent = if (completed == 0L && remaining == 1) {
+        val file = direct.singleOrNull() ?: pages.singleOrNull()?.takeIf { queuedWorks == 1 && it.illust.page_count == 1 }
+        file?.let { item -> item.nonius.takeIf { it > 0 || item.totalSize > 0 } }
+            ?: saving.singleOrNull()?.let { page -> page.percent.takeIf { it > 0 || page.totalBytes > 0 } }
+    } else {
+        null
     }
-    for (animation in animations) {
-        add(TransferProgress("ugoira-${animation.rowId}", animation.bean.notificationLabel(0), null, animation.phase))
-    }
-    for (page in singles) {
-        if (page !is ImagePageSaver.PageState.Saving) continue
-        val percent = page.percent.takeIf { it > 0 || page.totalBytes > 0 }
-        add(TransferProgress("save-${page.illust.id}-${page.page}", page.illust.notificationLabel(page.page), percent))
-    }
+    return DownloadProgress(completed, remaining, percent?.coerceIn(0, 100))
 }
 
-/** 单任务直接用前台通知；并发时它变成分组摘要，每个在传文件各有一条可展开的原生进度条。 */
+/** 全程复用前台服务这一条通知。保持排序时间、标题布局和操作不变。 */
 internal class DownloadNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)!!
-    private val children = mutableMapOf<String, TransferProgress>()
+    private val startedAt = System.currentTimeMillis()
+    private var lastProgress: DownloadProgress? = null
     private val open = PendingIntent.getActivity(
         context,
         ID,
@@ -86,73 +84,41 @@ internal class DownloadNotifications(private val context: Context) {
         .setContentTitle(context.getString(R.string.now_downloading))
         .setContentIntent(open)
         .setOngoing(true)
+        .setWhen(startedAt)
         .setShowWhen(false)
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 
-    private fun NotificationCompat.Builder.progress(row: TransferProgress): NotificationCompat.Builder {
-        val phase = when (row.phase) {
-            UgoiraPhase.QUEUED -> R.string.dlmgr_active_size_waiting
-            UgoiraPhase.FETCH_META -> R.string.now_loading
-            UgoiraPhase.EXTRACT, UgoiraPhase.ENCODE -> R.string.history_device_wait
-            UgoiraPhase.INTERPOLATE -> R.string.ugoira_interpolating
-            else -> R.string.now_downloading
-        }
-        val percent = row.percent?.coerceIn(0, 100)
-        // 系统折叠进度通知时会隐藏正文，只保留标题和进度条。
-        val status = context.getString(phase)
-        return setContentTitle(if (percent == null) status else "$percent% · ${row.label}")
-            .setContentText(if (percent == null) row.label else status)
-            .setProgress(100, percent ?: 0, percent == null)
-            .setPublicVersion(base().build())
-    }
-
-    fun summary(rows: List<TransferProgress>): Notification {
+    fun summary(progress: DownloadProgress? = null): Notification {
         val builder = base()
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(R.drawable.ic_v3_pause_all_24, context.getString(R.string.dlmgr_active_action_pause_all), pause)
-        when (rows.size) {
-            0 -> builder.setProgress(0, 0, true)
-            1 -> builder.progress(rows.first())
-            else -> builder.setGroup(CHANNEL).setGroupSummary(true)
-                .setContentTitle(context.getString(R.string.dlmgr_active_status_downloading_n, rows.size))
-                .setContentText(context.getString(R.string.dlmgr_title))
+        if (progress != null) {
+            // Android 折叠进度通知时会隐藏正文，三个数字都放在标题里。
+            val title = if (progress.singlePercent != null) {
+                context.getString(R.string.download_progress_single, progress.percent, 100 - progress.percent)
+            } else {
+                context.getString(R.string.download_progress_items, progress.total, progress.completed, progress.remaining)
+            }
+            builder.setContentTitle(title)
+                .setContentText(context.getString(R.string.now_downloading))
+                .setPublicVersion(base().build())
         }
-        return builder.build()
+        return builder.setProgress(100, progress?.percent ?: 0, false).build()
     }
 
-    private var lastSummary: List<TransferProgress>? = null
-
-    fun update(rows: List<TransferProgress>) {
+    fun update(progress: DownloadProgress?) {
+        // 换页或收尾时保留上一帧，等下一份数据或由 stopForeground 一次移除。
+        if (progress == null || progress == lastProgress) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        if (lastSummary?.size != rows.size || (rows.size == 1 && lastSummary != rows)) {
-            manager.notify(ID, summary(rows))
-            lastSummary = rows
-        }
-        val grouped = if (rows.size > 1) rows else emptyList()
-        for (key in children.keys - grouped.map { it.key }.toSet()) {
-            manager.cancel(key, ID)
-            children.remove(key)
-        }
-        for (row in grouped) {
-            if (children[row.key] == row) continue
-            val notification = base().progress(row).setGroup(CHANNEL)
-                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
-                .build()
-            manager.notify(row.key, ID, notification)
-            children[row.key] = row
-        }
-    }
-
-    fun clearChildren() {
-        for (key in children.keys) manager.cancel(key, ID)
-        children.clear()
+        manager.notify(ID, summary(progress))
+        lastProgress = progress
     }
 
     companion object {

@@ -20,6 +20,7 @@ import ceui.pixiv.download.backend.StorageBackend
 import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.download.config.OverwritePolicy
 import ceui.pixiv.download.model.RelativePath
+import ceui.pixiv.download.toast.DownloadToastKind
 import com.google.gson.Gson
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -172,6 +173,10 @@ class ManagerStagingConcurrencyTest {
         val items = (0 until count).map { i ->
             newItem(id = 2000L + i, page = i, url = "https://example.test/batch/2000_p$i.png")
         }
+        val previous = manager.completedPages
+        // TestApplication 跳过了 Toaster 初始化。仅关闭完成提示，保留普通下载的计数路径。
+        Shaft.sSettings.mutedDownloadToasts = linkedSetOf(DownloadToastKind.DOWNLOAD_DONE.name)
+        items.first().isSilent = false
         val commitLock = Any()
         val insertsDuringFetch = AtomicInteger(0)
         val allEnteredFetch = CountDownLatch(count)
@@ -239,6 +244,7 @@ class ManagerStagingConcurrencyTest {
         awaitAllHandlesFinished()
 
         assertEquals("all $count staged workers must overlap during fetch", count, maxConcurrentFetches.get())
+        assertEquals("batch pages are already counted by their queue row", previous + 1, manager.completedPages)
         assertEquals("factory.insert() must be deferred until commit", 0, insertsDuringFetch.get())
         items.forEachIndexed { i, item ->
             assertEquals("item $i should succeed", DownloadItem.DownloadState.SUCCESS, item.state)
@@ -259,13 +265,17 @@ class ManagerStagingConcurrencyTest {
         }
         manager.content.add(next)
         assertFalse(manager.hasForegroundWork())
+        assertTrue(manager.foregroundPages().isEmpty())
         manager.content.add(first)
         Shaft.sSettings.maxConcurrentDownloads = 1
         manager.triggerPump()
+        assertEquals(listOf(next, first), manager.foregroundPages())
         manager.content.remove(first)
         assertTrue(manager.hasForegroundWork())
+        assertEquals(listOf(next), manager.foregroundPages())
         manager.parkForNetwork()
         assertFalse(manager.hasForegroundWork())
+        assertTrue(manager.foregroundPages().isEmpty())
         assertEquals(DownloadItem.DownloadState.INIT, next.state)
         next.isPaused = true
         manager.triggerPump()

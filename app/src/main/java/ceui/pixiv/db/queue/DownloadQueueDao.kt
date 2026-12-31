@@ -85,6 +85,10 @@ interface DownloadQueueDao {
     @Query("SELECT COUNT(*) FROM download_queue WHERE status = :status")
     suspend fun countByStatus(status: String): Int
 
+    /** 一次索引查询覆盖待派发和在飞作品，避免两次查询之间 PENDING 转为 DOWNLOADING 时重复计数。 */
+    @Query("SELECT COUNT(*) FROM download_queue WHERE status IN ('${QueueStatus.PENDING}', '${QueueStatus.DOWNLOADING}')")
+    suspend fun countRemaining(): Int
+
     /**
      * UI 列表：分页加载，避免一次拉 20000 条。
      */

@@ -105,6 +105,9 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
     private val _states = MutableStateFlow<Map<PageKey, PageState>>(emptyMap())
     val states: StateFlow<Map<PageKey, PageState>> = _states.asStateFlow()
 
+    internal var completedPages = 0L
+        private set
+
     /**
      * 还能取消的保存。[cancel] 与 [claimWrite] 谁先把条目摘掉谁说了算:取消先摘到就不写盘,
      * 写盘先摘到就不再认取消 —— 两边都只做一次原子 remove,不会出现「取消了却已经写完」。
@@ -156,6 +159,7 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                         }
                     failed = !ok
                     if (ok) {
+                        completedPages++
                         // 先记再解「保存中」:解掉那一刻大图页就按它判断译图页的绿勾
                         if (target is Target.Translated) savedTranslations.add(target.file.path)
                         Common.showToast(R.string.string_181)
