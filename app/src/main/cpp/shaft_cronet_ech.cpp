@@ -20,9 +20,8 @@
 
 namespace {
 
-constexpr const char* kLogTag = "ShaftCronetEch";
-
 #if defined(__aarch64__)
+constexpr const char* kLogTag = "ShaftCronetEch";
 constexpr std::uintptr_t kOffsetCryptoBufferData = 0x122eb0;
 constexpr std::uintptr_t kOffsetCryptoBufferLen = 0x122ebc;
 constexpr std::uintptr_t kOffsetPeekLastError = 0x47bba4;

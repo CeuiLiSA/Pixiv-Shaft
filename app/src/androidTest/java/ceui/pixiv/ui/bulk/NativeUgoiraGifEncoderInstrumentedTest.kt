@@ -14,11 +14,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -28,9 +30,12 @@ class NativeUgoiraGifEncoderInstrumentedTest {
 
     @Test
     fun encodesJpegAndWebpFallbackFramesAndPropagatesCancellation() {
-        val dir = File(context.cacheDir, "rust_gif_it_${System.currentTimeMillis()}").apply { mkdirs() }
+        // Release 测试与 App 分开混淆，不能依赖目标 APK 中可能已被 R8 裁掉的 Kotlin 扩展。
+        val temp = TemporaryFolder(context.cacheDir).apply { create() }
         try {
+            val dir = temp.root
             val files = mutableListOf<File>()
+            val webpIndex = 3
             val paint = Paint()
             for (i in 0 until 6) {
                 val bmp = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
@@ -38,18 +43,21 @@ class NativeUgoiraGifEncoderInstrumentedTest {
                 canvas.drawColor(Color.rgb(40, 80, 160))
                 paint.color = Color.rgb(240, 60 + i * 25, 40)
                 canvas.drawRect(10f + i * 16f, 20f, 50f + i * 16f, 90f, paint)
-                val isWebp = (i == 3)
+                val isWebp = i == webpIndex
                 val file = File(dir, "%06d.%s".format(i, if (isWebp) "webp" else "jpg"))
-                FileOutputStream(file).use { fos ->
+                val fos = FileOutputStream(file)
+                try {
                     val format = if (isWebp) {
                         @Suppress("DEPRECATION")
                         Bitmap.CompressFormat.WEBP
                     } else {
                         Bitmap.CompressFormat.JPEG
                     }
-                    bmp.compress(format, 92, fos)
+                    assertTrue(bmp.compress(format, 92, fos))
+                } finally {
+                    fos.close()
+                    bmp.recycle()
                 }
-                bmp.recycle()
                 files.add(file)
             }
 
@@ -61,18 +69,22 @@ class NativeUgoiraGifEncoderInstrumentedTest {
             }
             val bytes = gifOut.toByteArray()
             assertTrue("GIF header missing", bytes.size > 32 && String(bytes, 0, 6) == "GIF89a")
-            assertEquals("GIF trailer missing", 0x3B.toByte(), bytes.last())
+            assertEquals("GIF trailer missing", 0x3B.toByte(), bytes[bytes.size - 1])
             assertEquals(6, progressMarks.size)
-            assertEquals(100, progressMarks.last())
+            assertEquals(100, progressMarks[progressMarks.size - 1])
 
             // Verify Android's own ImageDecoder accepts the produced GIF89a cleanly.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val tmpGif = File(dir, "out.gif").apply { writeBytes(bytes) }
-                val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(tmpGif))
+                val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
                 assertTrue("Expected AnimatedImageDrawable, got $drawable", drawable is AnimatedImageDrawable)
                 assertEquals(160, drawable.intrinsicWidth)
                 assertEquals(120, drawable.intrinsicHeight)
             }
+
+            // 跳过坏帧也会上报进度，单独编码 WebP 才能确认回退解码确实产出了帧。
+            val webpOut = ByteArrayOutputStream()
+            encodeFramesToGif(files.subList(webpIndex, webpIndex + 1), List(1) { 25 }, webpOut) {}
+            assertTrue("WebP fallback produced no GIF", webpOut.size() > 32)
 
             // 2) CancellationException thrown from onProgress must propagate untouched
             val cancelOut = ByteArrayOutputStream()
@@ -88,7 +100,7 @@ class NativeUgoiraGifEncoderInstrumentedTest {
                 assertEquals(2, seen)
             }
         } finally {
-            dir.deleteRecursively()
+            temp.delete()
         }
     }
 

@@ -17,8 +17,10 @@ The full GPL v2 license text is available in [LICENSE](./LICENSE).
 
 ## Rust Ugoira GIF Encoder Crates
 
-Pixiv-Shaft builds a native Rust GIF89a encoder (`app/src/main/rust/shaft_ugoira`, linked as
-`libshaft_ugoira.so`) using the following permissively licensed crates (all GPLv2-compatible):
+Pixiv-Shaft bundles the native Rust GIF89a encoder (`libshaft_ugoira.so`) from
+[`shaft-ugoira-0.1.1.aar`](./app/libs/shaft-ugoira-0.1.1.aar).
+The [encoder at revision `db80d82`](https://github.com/wangwang-code/shaft-ugoira/tree/db80d8292af9141497aadb1f59d859a860a66173)
+uses the following permissively licensed crates (all GPLv2-compatible).
 
 - `jni` (`0.21`) — MIT / Apache-2.0 (https://github.com/jni-rs/jni-rs)
 - `zune-jpeg` (`0.4`) — MIT / Apache-2.0 / Zlib (https://github.com/etemesi254/zune-image)

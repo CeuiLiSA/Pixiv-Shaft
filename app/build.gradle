@@ -186,6 +186,9 @@ android {
             buildConfigField "boolean", "IS_DEBUG_MODE", "false"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             testProguardFiles 'proguard-test-rules.pro'
+            if (android.testBuildType == 'release') {
+                proguardFile 'src/androidTest/ugoira-test-target.pro'
+            }
             signingConfig = hasShaftKeystore ? signingConfigs.shaft : signingConfigs.debug
 
             applicationIdSuffix ".pshaft"
@@ -267,8 +270,6 @@ android.buildTypes.configureEach { bt ->
         }
     }
 }
-
-apply from: 'rust-ugoira.gradle'
 
 // 按 flavor + buildType 生成一个可区分的名字,给 OutWakeActivity(pixiv 链接的
 // 「打开方式」处理器)当 label —— 同时装了多个 build 时在系统选择器里能分清是哪个。
