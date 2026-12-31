@@ -5,6 +5,7 @@ import ceui.loxia.Novel
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.model.DownloadRecordSlim
 import ceui.pixiv.workmeta.WorkMetadataKey
+import ceui.pixiv.workmeta.isShareableWorkSnapshot
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -28,6 +29,7 @@ internal class DownloadWorkSnapshot {
     }
 
     private fun project(key: WorkMetadataKey, raw: JsonObject): Fields? {
+        if (!raw.isShareableWorkSnapshot()) return null
         var animationFallback: String? = null
         val (model, urls) = when (key.kind) {
             WorkMetadataKey.Kind.ILLUST -> {

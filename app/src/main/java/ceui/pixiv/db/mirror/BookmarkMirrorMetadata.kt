@@ -8,7 +8,7 @@ import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import ceui.pixiv.workmeta.coversWorkSnapshot
-import ceui.pixiv.workmeta.isPublicWorkSnapshot
+import ceui.pixiv.workmeta.isShareableWorkSnapshot
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.locks.ReentrantLock
@@ -196,9 +196,10 @@ class BookmarkMirrorMetadata @Inject constructor(
             val candidates = store.sharedSnapshotsFor(keys)
             val bodies = store.readAll(candidates.values.flatten().toSet())
             val inputs = drafts.map { draft ->
-                val matching = candidates[draft.key].orEmpty().firstOrNull { ref ->
+                // One backfill page can contain the same work under different accounts.
+                val matching = if (!draft.shareable) null else candidates[draft.key].orEmpty().firstOrNull { ref ->
                     val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
-                    candidate.isPublicWorkSnapshot() && candidate.coversWorkSnapshot(draft.body, rowFields)
+                    candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(draft.body, rowFields)
                 }
                 val time = draft.row.syncedAt
                 val engagement = if (draft.shareable) {
@@ -248,7 +249,7 @@ class BookmarkMirrorMetadata @Inject constructor(
         val preview = row.previewUrl ?: (urls?.get("medium") ?: urls?.get("square_medium"))
             ?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
         return Draft(row, WorkMetadataKey(kind, row.targetId), body, raw, summary.toString(), preview,
-            row.isVisible && body.isPublicWorkSnapshot())
+            row.isVisible && body.isShareableWorkSnapshot())
     }
 
     private inline fun finishPublication(work: () -> Unit) = finishPublication(Unit, work)

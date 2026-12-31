@@ -166,6 +166,28 @@ class BookmarkMirrorMetadataTest {
         assertNull(store.read(key, revision))
     }
 
+    @Test fun backfillChecksVisibilityForEachAccountEvenWhenWorkIdsMatch() {
+        val history = LocalHistoryMetadata(store)
+        assertTrue(history.record(db, HistoryRecord(11, "manga", 42, 10, "Title", gson.toJson(art)), null))
+        val publicRevision = requireNotNull(db.localHistoryDao().metadataRevision(11, "manga", 42))
+        val otherShelf = shelf.copy(ownerUid = 12)
+        val visible = BookmarkMirrorMapper.fromIllust(shelf, art, 1, 1, 20)
+        val hidden = BookmarkMirrorMapper.fromIllust(
+            otherShelf, art.copy(visible = false, caption = null, image_urls = null), 1, 1, 20,
+        )
+        dao.writePage(listOf(visible.row, hidden.row), visible.tags + hidden.tags)
+
+        assertNotNull(metadata.adoptPage(0) {})
+        assertEquals(publicRevision, dao.findRow(shelf.key, 42)?.metadataRevision)
+        val scoped = requireNotNull(dao.findRow(otherShelf.key, 42))
+        assertNotNull(scoped.metadataRevision)
+        assertNotEquals(publicRevision, scoped.metadataRevision)
+        val hydrated = gson.fromJson(metadata.materialize(listOf(scoped)).single().payloadJson, Illust::class.java)
+        assertEquals(false, hydrated.visible)
+        assertNull(hydrated.caption)
+        assertNull(hydrated.image_urls)
+    }
+
     @Test fun unavailableMirrorRowOnlyHydratesItsOwnSnapshotAndMissingValuesUseCardFallback() {
         val visible = put()
         val unavailable = art.copy(visible = false, caption = null, image_urls = null)

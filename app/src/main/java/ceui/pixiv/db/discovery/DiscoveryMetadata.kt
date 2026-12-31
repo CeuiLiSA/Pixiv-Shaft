@@ -12,7 +12,7 @@ import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import ceui.pixiv.workmeta.coversWorkSnapshot
-import ceui.pixiv.workmeta.isPublicWorkSnapshot
+import ceui.pixiv.workmeta.isShareableWorkSnapshot
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.locks.ReentrantLock
@@ -111,16 +111,16 @@ class DiscoveryMetadata @Inject constructor(
             stripViewerState(body)
             val raw = body.toString()
             if (!store.canStoreSnapshot(raw)) return@mapNotNull null
-            Draft(row, workKey(row.illustId), body, raw, body.isPublicWorkSnapshot())
+            Draft(row, workKey(row.illustId), body, raw, body.isShareableWorkSnapshot())
         }
         if (drafts.isEmpty()) return emptyList()
         // Restricted candidates are pinned for this pool alone and cannot seed shared lookups.
         val candidates = store.sharedSnapshotsFor(drafts.filter { it.shareable }.mapTo(linkedSetOf()) { it.key })
         val bodies = store.readAll(candidates.values.flatten().toSet(), timing = null, cacheMisses = false)
         val inputs = drafts.map { (row, key, body, raw, shareable) ->
-            val preferred = candidates[key].orEmpty().firstOrNull { ref ->
+            val preferred = if (!shareable) null else candidates[key].orEmpty().firstOrNull { ref ->
                 val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
-                candidate.isPublicWorkSnapshot() && candidate.coversWorkSnapshot(body, localFields)
+                candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(body, localFields)
             }
             val observation = if (shareable) {
                 EngagementObservation.from(body, row.collectedTime, fetchedAt[row.illustId] ?: 0L)

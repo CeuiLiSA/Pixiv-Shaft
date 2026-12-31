@@ -21,6 +21,16 @@ import org.junit.Test
 
 class DownloadRecordSlimTest {
 
+    @Test fun slimRecordsRetainExplicitRestrictionsForSnapshotMatching() {
+        val art = DownloadRecordSlim.toSlim(Illust(id = 42, restrict = 1, restriction_attributes = listOf("limited")))
+        assertEquals(1, art.restrict)
+        assertEquals(listOf("limited"), art.restriction_attributes)
+        val novel = DownloadRecordSlim.toSlim(Novel(id = 42, visible = false, restrict = 1, is_mypixiv_only = true))
+        assertEquals(false, novel.visible)
+        assertEquals(1, novel.restrict)
+        assertEquals(true, novel.is_mypixiv_only)
+    }
+
     @Test
     fun testMultiPageDirectoryLevelCompression() {
         val baseDirectory = "https://i.pximg.net/img-original/img/2026/10/28/12/34/56/"

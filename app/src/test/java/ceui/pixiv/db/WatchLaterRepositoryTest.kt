@@ -137,6 +137,27 @@ class WatchLaterRepositoryTest {
         assertFalse(sync.readAllLocal().single().payloadJson.orEmpty().contains("Detail"))
     }
 
+    @Test fun summariesAndDownloadsNeverBorrowExplicitlyRestrictedHistory() {
+        val restrictions = listOf(
+            """"visible":false""", """"restrict":1""",
+            """"restriction_attributes":["private"]""", """"is_mypixiv_only":true""",
+        )
+        val refs = restrictions.map { flag ->
+            val raw = """{"id":42,"title":"Work","caption":"Private",$flag}"""
+            val revision = store.putSnapshot(key, raw, "history:row:12:illust").revision
+            WorkMetadataStore.Reference(key, revision)
+        }
+        watchLater.applyRemote(illust(), JsonParser.parseString(thin).asJsonObject)
+        assertNull(current().metadataRevision)
+        assertEquals(thin, watchLater.list(RecordType.WATCH_LATER).single().json)
+        assertTrue(downloads.insert(download()))
+        assertEquals(WorkMetadataStore.CURRENT, downloadRow().metadataRevision)
+        for (ref in refs) {
+            assertEquals(0, downloads.shareSnapshot(DownloadMetadata.HistorySnapshot(ref, 20)))
+        }
+        assertEquals(thin, downloads.read(downloadRow()))
+    }
+
     @Test fun missingValueUsesCompactFallbackAndUnpublishedPinsAreCollected() {
         watchLater.save(illust(full))
         val revision = requireNotNull(current().metadataRevision)

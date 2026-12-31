@@ -8,7 +8,8 @@ import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
-import com.google.gson.JsonElement
+import ceui.pixiv.workmeta.coversWorkSnapshot
+import ceui.pixiv.workmeta.isShareableWorkSnapshot
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.EntryPoint
@@ -200,11 +201,12 @@ class WatchLaterRepository @Inject constructor(
         if (body["id"]?.asLong != row.id) return row
         stripViewerState(body)
         val expected = suppliedFields ?: body
-        val compatible = candidates.firstOrNull { reference ->
+        val compatible = if (!body.isShareableWorkSnapshot()) null else candidates.firstOrNull { reference ->
             if (reference == existing) return@firstOrNull false
             val value = bodies[reference] ?: return@firstOrNull false
             val candidate = JsonParser.parseString(value).asJsonObject
-            covers(candidate, expected) && (existing == null || !covers(expected, candidate))
+            candidate.isShareableWorkSnapshot() && candidate.coversWorkSnapshot(expected, localFields) &&
+                (existing == null || !expected.coversWorkSnapshot(candidate, localFields))
         }
         // Remote summaries are reconstructed with display defaults. Only the supplied fields can
         // establish compatibility, and the original summary remains the source for cloud sync.
@@ -232,7 +234,7 @@ class WatchLaterRepository @Inject constructor(
         private const val PAGE_SIZE = 32
         private const val CONSUMER_PREFIX = "watch_later:"
         private val viewerFields = setOf("is_bookmarked", "is_followed", "is_muted")
-        private val counts = setOf("total_view", "total_bookmarks")
+        private val localFields = viewerFields + setOf("total_view", "total_bookmarks")
         private val summaryFields = setOf("id", "title", "type", "image_urls", "visible", "x_restrict",
             "restrict", "sanity_level", "width", "height", "page_count", "illust_ai_type", "novel_ai_type", "text_length")
 
@@ -255,17 +257,6 @@ class WatchLaterRepository @Inject constructor(
         private fun stripViewerState(body: JsonObject) {
             viewerFields.forEach(body::remove)
             (body["user"] as? JsonObject)?.let { user -> viewerFields.forEach(user::remove) }
-        }
-
-        private fun covers(candidate: JsonObject, source: JsonObject): Boolean =
-            source.entrySet().all { (name, value) ->
-                name in viewerFields || name in counts || contains(candidate[name], value)
-            }
-
-        private fun contains(candidate: JsonElement?, source: JsonElement): Boolean = when {
-            source.isJsonNull -> true
-            source.isJsonObject && candidate is JsonObject -> covers(candidate, source.asJsonObject)
-            else -> candidate == source
         }
 
         private fun compact(body: JsonObject, kind: WorkMetadataKey.Kind): String = JsonObject().apply {
