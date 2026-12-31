@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -477,32 +478,49 @@ public class Manager {
      * <p>唯一调用方 {@link #addTask} 在**主线程持锁**时调用：同步写 Room 会卡在被并发
      * hasDownloadRecordByIllustId LIKE 全表扫描占满的 SQLite 连接池上 → 主线程 ANR，
      * 而且持锁期间所有 {@link #contentSnapshot()} 都得排队。批量版 {@link #addTasks}
-     * 不走这里——它自己在锁外整批持久化，避免每条 fan-out 一个 IO 任务。
+     * 共用 registerPage，在同一个后台任务里逐条持久化。
      */
     private void safeAdd(DownloadItem item) {
         Common.showLog("Manager safeAdd " + item.getUuid());
+        DB_IO.execute(registerPage(item));
+    }
+
+    // 已完成记录由下载线程直接写入。先登记每页的入队进度，避免完整 stage
+    // 瞬间完成后，DB_IO 才把同一页写回待恢复列表。
+    private final Map<DownloadItem, CompletableFuture<Void>> pendingInserts = new ConcurrentHashMap<>();
+
+    private Runnable registerPage(DownloadItem item) {
+        CompletableFuture<Void> insert = new CompletableFuture<>();
+        pendingInserts.put(item, insert);
         content.add(item);
         if (restoreLiveUrls != null) restoreLiveUrls.add(item.getUrl());
-        final DownloadItem toPersist = item;
-        DB_IO.execute(() -> {
-            try {
-                persistDownloading(toPersist);
-            } catch (Throwable t) {
-                Common.showLog("safeAdd persistDownloading failed: " + t.getMessage());
-            }
-        });
+        return () -> persistDownloading(item, insert);
+    }
+
+    // 在仍可暂停的传输阶段等待。取消会中断 get()，不创建新的目标文件。
+    private void awaitPageInsert(DownloadItem item) throws InterruptedException, java.util.concurrent.ExecutionException {
+        CompletableFuture<Void> insert = pendingInserts.get(item);
+        if (insert != null) insert.get();
     }
 
     /**
      * 写 illust_downloading_table 的崩溃恢复记录 —— 只有 restore() 冷启动时读回,
      * 用来续未完成的下载。Gson(~80KB) + Room insert 都是重 IO,绝不能在主线程跑。
      */
-    private void persistDownloading(DownloadItem item) {
-        DownloadingEntity entity = new DownloadingEntity();
-        entity.setFileName(item.getName());
-        entity.setUuid(item.getUuid());
-        entity.setTaskGson(Shaft.sGson.toJson(item));
-        AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownloading(entity);
+    private void persistDownloading(DownloadItem item, CompletableFuture<Void> insert) {
+        try {
+            DownloadingEntity entity = new DownloadingEntity();
+            entity.setFileName(item.getName());
+            entity.setUuid(item.getUuid());
+            entity.setTaskGson(Shaft.sGson.toJson(item));
+            AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownloading(entity);
+        } catch (Throwable t) {
+            Common.showLog("persistDownloading failed: " + t.getMessage());
+        } finally {
+            // 入队失败也要放行，成品仍可独立发布并写入已完成表。
+            pendingInserts.remove(item, insert);
+            insert.complete(null);
+        }
     }
 
     /**
@@ -522,18 +540,7 @@ public class Manager {
             item.setState(DownloadItem.DownloadState.SUCCESS);
             setCallback(uuid, null);
 
-            if (clearPersistedTask) {
-                final String fileName = item.getName() != null ? item.getName() : "";
-                final String itemUuid = item.getUuid();
-                final Context dbCtx = mContext;
-                DB_IO.execute(() -> {
-                    try {
-                        AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteCompletedDownloadTask(fileName, itemUuid);
-                    } catch (Throwable t) {
-                        Common.showLog("complete deleteDownloading failed: " + t.getMessage());
-                    }
-                });
-            }
+            if (clearPersistedTask) scheduleTaskDeletion(item);
         } else {
             item.setNonius(0);
             item.setState(DownloadItem.DownloadState.FAILED);
@@ -552,7 +559,7 @@ public class Manager {
             // 都得排队等——包括详情页 FAB 在主线程读队列那一下。把 172 次
             // Gson(~80KB)+Room insert 关在锁里，等于让主线程陪着这整批 IO 一起卡（ANR）。
             // 临界区只保留「去重 + content.add」这点纯内存操作，其余挪出去。
-            List<DownloadItem> accepted = new ArrayList<>(list.size());
+            List<Runnable> inserts = new ArrayList<>(list.size());
             boolean isPausedMode = DownloadLimitTypeUtil.enqueueAsPaused();
             synchronized (this) {
                 if (content == null) {
@@ -572,25 +579,14 @@ public class Manager {
                             item.setPaused(true);
                         }
                         // content.add 必须同步:triggerPump 的 getFirstReady 靠 content 立刻变长。
-                        content.add(item);
-                        if (restoreLiveUrls != null) restoreLiveUrls.add(item.getUrl());
+                        inserts.add(registerPage(item));
                         existingUrls.add(item.getUrl());
-                        accepted.add(item);
                     }
                 }
-            }
-            // 崩溃恢复记录:排进单线程 DB_IO 与 clearOne/clearAll 串行落盘，不与删除乱序，
-            // 也不阻塞主线程或后续入队。
-            if (!accepted.isEmpty()) {
-                DB_IO.execute(() -> {
-                    for (DownloadItem item : accepted) {
-                        try {
-                            persistDownloading(item);
-                        } catch (Throwable t) {
-                            Common.showLog("addTasks persistDownloading failed: " + t.getMessage());
-                        }
-                    }
-                });
+                // 在释放队列锁之前排好顺序。实际序列化和写库只在 DB_IO 执行。
+                if (!inserts.isEmpty()) {
+                    DB_IO.execute(() -> inserts.forEach(Runnable::run));
+                }
             }
             long totalMs = (System.nanoTime() - t0) / 1_000_000;
             Common.showLog("[PERF] addTasks total=" + list.size()
@@ -939,51 +935,43 @@ public class Manager {
         ManagerReactive.invalidate();
     }
 
-    public void clearAll() {
+    public synchronized void clearAll() {
         stopAll();
-        synchronized (this) {
-            restoreGeneration++;
-            restoreLiveUrls = null;
-            content.clear();
-        }
-        ManagerReactive.invalidate();
-        final Context dbCtx = mContext;
+        restoreGeneration++;
+        restoreLiveUrls = null;
+        content.clear();
+        // 删除和新任务入队必须按内存队列的操作顺序提交给 DB_IO。
         DB_IO.execute(() -> {
             try {
-                AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteAllDownloading();
+                AppDatabase.getAppDatabase(mContext).downloadDao().deleteAllDownloading();
             } catch (Throwable t) {
                 Common.showLog("clearAll deleteAllDownloading failed: " + t.getMessage());
             }
         });
+        ManagerReactive.invalidate();
     }
 
-    public void clearOne(String uuid) {
+    public synchronized void clearOne(String uuid) {
         stopOne(uuid);
-        DownloadItem downloadItem;
-        synchronized (this) {
-            DownloadItem found = null;
-            for (DownloadItem it : content) {
-                if (it != null && uuid.equals(it.getUuid())) {
-                    found = it;
-                    break;
-                }
+        for (DownloadItem item : content) {
+            if (item != null && uuid.equals(item.getUuid())) {
+                content.remove(item);
+                scheduleTaskDeletion(item);
+                ManagerReactive.invalidate();
+                return;
             }
-            if (found == null) return;
-            content.remove(found);
-            downloadItem = found;
         }
-        ManagerReactive.invalidate();
-        final String fileName = downloadItem.getName() != null ? downloadItem.getName() : "";
-        final String itemUuid = downloadItem.getUuid();
-        final Context dbCtx = mContext;
+    }
+
+    private void scheduleTaskDeletion(DownloadItem item) {
+        final String fileName = item.getName() != null ? item.getName() : "";
+        final String itemUuid = item.getUuid();
         DB_IO.execute(() -> {
             try {
-                DownloadingEntity entity = new DownloadingEntity();
-                entity.setFileName(fileName);
-                entity.setUuid(itemUuid);
-                AppDatabase.getAppDatabase(dbCtx).downloadDao().deleteDownloading(entity);
+                // 同名文件可能已被另一项替换，不能仅按文件名删除。
+                AppDatabase.getAppDatabase(mContext).downloadDao().deleteCompletedDownloadTask(fileName, itemUuid);
             } catch (Throwable t) {
-                Common.showLog("clearOne deleteDownloading failed: " + t.getMessage());
+                Common.showLog("deleteCompletedDownloadTask failed: " + t.getMessage());
             }
         });
     }
@@ -1816,6 +1804,8 @@ public class Manager {
                         downloadItem.getIllust().getId(), downloadItem.getIndex(), integrity.reason);
             }
 
+            awaitPageInsert(downloadItem);
+            if (emitter.isDisposed()) return;
             // —— commit：延迟 insert 目标行，写 stage → 目标；成功后删 stage + manifest ——
             Uri targetUri = factory.insert();
             if (targetUri == null) {
@@ -1855,6 +1845,8 @@ public class Manager {
     private void runDirectTransfer(Context context, DownloadItem downloadItem, File cachedFile,
             Uri targetUri, String dlUrl, long passSize, OkHttpClient client,
             DownloadEmitter emitter) throws Exception {
+        if (!downloadItem.getIllust().isGif()) awaitPageInsert(downloadItem);
+        if (emitter.isDisposed()) return;
         Response response = null;
         InputStream inputStream = null;
         OutputStream outputStream = null;

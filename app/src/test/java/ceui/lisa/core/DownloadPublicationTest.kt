@@ -38,8 +38,10 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowStatFs
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -152,6 +154,110 @@ class DownloadPublicationTest {
         assertFalse(StageStore.partFile(stageDir(), StageStore.keyForUrl(item.url)).exists())
     }
 
+    @Test fun `a fast page cannot finish ahead of its queued recovery record`() {
+        val queue = ReflectionHelpers.getStaticField<ExecutorService>(Manager::class.java, "DB_IO")
+        val release = CountDownLatch(1)
+        val backend = Sink()
+        seedStage()
+        queue.execute { release.await(10, TimeUnit.SECONDS) }
+        try {
+            manager.addTask(item)
+            startChain(factory(false, backend))
+            awaitPendingInsert()
+            assertEquals("入队前不能打开成品文件", 1L, backend.opened.count)
+        } finally {
+            release.countDown()
+            awaitFinished()
+            queue.submit {}.get(10, TimeUnit.SECONDS)
+        }
+        assertEquals(DownloadItem.DownloadState.SUCCESS, item.state)
+        assertNotNull(db.downloadDao().getDownloadByFileName(item.name))
+        assertTrue(Manager.readRestoredDownloads(db.downloadDao(), Shaft.sGson).isEmpty())
+    }
+
+    @Test fun `pausing while the recovery insert is queued keeps the stage for a retry`() {
+        val queue = ReflectionHelpers.getStaticField<ExecutorService>(Manager::class.java, "DB_IO")
+        val release = CountDownLatch(1)
+        val backend = Sink()
+        seedStage()
+        queue.execute { release.await(15, TimeUnit.SECONDS) }
+        try {
+            manager.addTask(item)
+            startChain(factory(false, backend))
+            awaitPendingInsert()
+            val handles = ReflectionHelpers.getField<ConcurrentHashMap<String, DownloadTask>>(manager, "handles")
+            val task = handles.getValue(item.uuid)
+            manager.stopOne(item.uuid)
+            awaitWorkerExit(task)
+            assertEquals(1L, backend.opened.count)
+            assertTrue(StageStore.partFile(stageDir(), StageStore.keyForUrl(item.url)).isFile)
+            assertNull(db.downloadDao().getDownloadByFileName(item.name))
+        } finally {
+            release.countDown()
+            queue.submit {}.get(10, TimeUnit.SECONDS)
+        }
+
+        item.isPaused = false
+        item.state = DownloadItem.DownloadState.DOWNLOADING
+        startChain(factory(false, backend))
+        awaitFinished()
+        assertEquals(DownloadItem.DownloadState.SUCCESS, item.state)
+        assertEquals(1, backend.finishes)
+        assertTrue(Manager.readRestoredDownloads(db.downloadDao(), Shaft.sGson).isEmpty())
+    }
+
+    @Test fun `clearing an older task cannot delete a new task with the same file name`() {
+        val queue = ReflectionHelpers.getStaticField<ExecutorService>(Manager::class.java, "DB_IO")
+        val replacement = DownloadItem(item.illust, item.index).apply {
+            name = item.name
+            url = "https://example.test/replaced.png"
+            isSilent = true
+        }
+        manager.addTask(item)
+        manager.addTask(replacement)
+        manager.clearOne(item.uuid)
+        queue.submit {}.get(10, TimeUnit.SECONDS)
+        assertEquals(listOf(replacement.uuid), Manager.readRestoredDownloads(db.downloadDao(), Shaft.sGson).map { it.uuid })
+    }
+
+    @Test fun `clearing all before requeueing preserves only the new recovery record`() {
+        val queue = ReflectionHelpers.getStaticField<ExecutorService>(Manager::class.java, "DB_IO")
+        val release = CountDownLatch(1)
+        queue.execute { release.await(10, TimeUnit.SECONDS) }
+        val replacement = DownloadItem(item.illust, item.index).apply {
+            name = item.name
+            url = item.url
+            isSilent = true
+        }
+        try {
+            manager.addTask(item)
+            manager.clearAll()
+            manager.addTask(replacement)
+        } finally {
+            release.countDown()
+            queue.submit {}.get(10, TimeUnit.SECONDS)
+        }
+        assertEquals(listOf(replacement.uuid), Manager.readRestoredDownloads(db.downloadDao(), Shaft.sGson).map { it.uuid })
+    }
+
+    private fun awaitPendingInsert() {
+        val inserts = ReflectionHelpers.getField<Map<DownloadItem, CompletableFuture<Void>>>(manager, "pendingInserts")
+        val insert = inserts.getValue(item)
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (insert.numberOfDependents == 0 && System.nanoTime() < until) Thread.sleep(5)
+        assertTrue("下载线程必须等到入队写入结束", insert.numberOfDependents > 0)
+    }
+
+    private fun awaitWorkerExit(task: DownloadTask) {
+        // cancel 会提前移除 handle 并执行 onFinally，必须等消费线程真正退出再断言。
+        val lock = ReflectionHelpers.getField<Any>(task, "interruptLock")
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        fun exited() = synchronized(lock) { ReflectionHelpers.getField<Int>(task, "phase") == 2 }
+        while (!exited() && System.nanoTime() < until) Thread.sleep(5)
+        assertTrue("取消后的发布回调必须收尾", exited())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test fun `completed record failure cannot strand an already published task`() {
         val backend = Sink().apply { blockPublish = true }
         seedStage()
@@ -197,13 +303,7 @@ class DownloadPublicationTest {
             manager.stopOne(item.uuid)
         } finally {
             backend.release.countDown()
-            // cancel 会提前移除 handle 并执行 onFinally，必须等消费线程真正退出再断言。
-            val lock = ReflectionHelpers.getField<Any>(task, "interruptLock")
-            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-            fun exited() = synchronized(lock) { ReflectionHelpers.getField<Int>(task, "phase") == 2 }
-            while (!exited() && System.nanoTime() < until) Thread.sleep(5)
-            assertTrue("取消后的发布回调必须收尾", exited())
-            shadowOf(Looper.getMainLooper()).idle()
+            awaitWorkerExit(task)
         }
         assertEquals(1, backend.aborts)
         assertFalse(backend.file.exists())
@@ -264,6 +364,7 @@ class DownloadPublicationTest {
         val file = temp.newFile()
         var failPublish = false
         var blockPublish = false
+        val opened = CountDownLatch(1)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         var finishes = 0
@@ -276,6 +377,6 @@ class DownloadPublicationTest {
                 entered.countDown()
                 if (blockPublish) check(release.await(10, TimeUnit.SECONDS))
                 if (failPublish) throw SecurityException("provider rejected publication")
-            }, onAbort = { aborts++; file.delete() })
+            }, onAbort = { aborts++; file.delete() }).also { opened.countDown() }
     }
 }
