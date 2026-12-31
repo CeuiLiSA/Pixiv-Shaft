@@ -126,6 +126,26 @@ class DiscoveryMetadataTest {
         assertNull(store.read(key(99), orphan.revision))
     }
 
+    @Test fun trimKeepsTheSameTopScoresAtATieAndDeletesInlineRowsAcrossBatches() {
+        dao.insertAll((1L..110L).map { row(art(it), score = 0f) })
+        metadata.publish(listOf(
+            row(art(1001), score = 9f).copy(shown = true),
+            row(art(1002), score = 9f),
+            row(art(1003), score = 9f),
+        ), keep = 2000)
+        val expected = db.openHelper.readableDatabase.query(
+            "SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT 2",
+        ).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+
+        metadata.publish(listOf(row(art(1004), score = -1f)), keep = 2)
+
+        assertEquals(2, dao.count())
+        assertEquals(expected, dao.rows(listOf(1001, 1002, 1003)).map { it.illustId }.toSet())
+        assertEquals(expected, store.pins("discovery:pool", null, 100).map { it.reference.key.id }.toSet())
+    }
+
     @Test fun missingPayloadKeepsRenderableSummaryAndSkipsPartialRescore() {
         metadata.publish(listOf(row(art(40))), keep = 5)
         val attached = dao.rows(listOf(40)).single()

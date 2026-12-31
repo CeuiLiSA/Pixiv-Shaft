@@ -30,8 +30,8 @@ interface DiscoveryDao {
     @Query("SELECT COUNT(*) FROM discovery_table WHERE shown = 0")
     fun countUnshown(): Int
 
-    @Query("DELETE FROM discovery_table WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)")
-    fun trimToSize(keep: Int = 2000)
+    @Query("DELETE FROM discovery_table WHERE illustId IN (:ids)")
+    fun deleteByIds(ids: List<Long>)
 
     @Query("SELECT COUNT(*) > 0 FROM discovery_table WHERE illustId = :illustId")
     fun exists(illustId: Long): Boolean
@@ -64,12 +64,14 @@ interface DiscoveryDao {
     fun metadataRefs(ids: List<Long>): List<DiscoveryMetadataRef>
 
     @Query("""
-        SELECT illustId, metadataRevision FROM discovery_table WHERE metadataRevision IS NOT NULL
-        AND illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)
+        SELECT illustId, metadataRevision FROM discovery_table
+        WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)
     """)
-    fun trimmedMetadataRefs(keep: Int): List<DiscoveryMetadataRef>
+    fun rowsToEvict(keep: Int): List<DiscoveryEvictionRow>
 }
 
 data class DiscoveryRank(val illustId: Long, val score: Float, val authorId: Long)
 
 data class DiscoveryMetadataRef(val illustId: Long, val metadataRevision: String)
+
+data class DiscoveryEvictionRow(val illustId: Long, val metadataRevision: String?)

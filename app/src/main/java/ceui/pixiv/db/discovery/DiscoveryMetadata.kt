@@ -5,6 +5,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
+import ceui.pixiv.db.DiscoveryEvictionRow
 import ceui.pixiv.db.DiscoveryMetadataRef
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkEngagement
@@ -42,12 +43,19 @@ class DiscoveryMetadata @Inject constructor(
                     page.map { attached[it.illustId] ?: it }
                 }
             }
-            val evicted = db.runInTransaction<List<DiscoveryMetadataRef>> {
+            val evicted = db.runInTransaction<List<DiscoveryEvictionRow>> {
                 dao.insertAll(staged)
                 if (dao.count() <= keep) return@runInTransaction emptyList()
-                dao.trimmedMetadataRefs(keep).also { dao.trimToSize(keep) }
+                val rowsToEvict = dao.rowsToEvict(keep)
+                for (batch in rowsToEvict.chunked(ID_QUERY_BATCH_SIZE)) {
+                    dao.deleteByIds(batch.map { it.illustId })
+                }
+                rowsToEvict
             }
-            for (batch in (previous + evicted).chunked(PAGE_SIZE)) {
+            val evictedRefs = evicted.mapNotNull { (id, revision) ->
+                revision?.let { DiscoveryMetadataRef(id, it) }
+            }
+            for (batch in (previous + evictedRefs).chunked(PAGE_SIZE)) {
                 recovering(Unit) { releaseUnused(batch.map(::pin)) }
             }
         }
@@ -126,7 +134,7 @@ class DiscoveryMetadata @Inject constructor(
 
     /** Load only the selected rows and restore their sampling order. */
     internal fun readSelected(ids: List<Long>): List<DiscoveryWork> {
-        val rows = ids.chunked(READ_PAGE_SIZE).flatMap(dao::rows).associateBy { it.illustId }
+        val rows = ids.chunked(ID_QUERY_BATCH_SIZE).flatMap(dao::rows).associateBy { it.illustId }
         return materialize(ids.mapNotNull(rows::get))
     }
 
@@ -185,7 +193,7 @@ class DiscoveryMetadata @Inject constructor(
     private companion object {
         const val CONSUMER = "discovery:pool"
         const val PAGE_SIZE = 24
-        const val READ_PAGE_SIZE = 100
+        const val ID_QUERY_BATCH_SIZE = 100
         val viewerFields = setOf("is_bookmarked", "is_followed", "is_muted")
         val engagementFields = setOf("total_view", "total_bookmarks")
         val localFields = viewerFields + engagementFields
