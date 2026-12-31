@@ -252,6 +252,27 @@ class ManagerStagingConcurrencyTest {
     }
 
     @Test
+    fun `only dispatchable waiting pages retain foreground work during a slow handoff`() {
+        val first = newItem(1500L, 0, "https://example.test/first.png")
+        val next = newItem(1500L, 1, "https://example.test/next.png").apply {
+            state = DownloadItem.DownloadState.INIT
+        }
+        manager.content.add(next)
+        assertFalse(manager.hasForegroundWork())
+        manager.content.add(first)
+        Shaft.sSettings.maxConcurrentDownloads = 1
+        manager.triggerPump()
+        manager.content.remove(first)
+        assertTrue(manager.hasForegroundWork())
+        manager.parkForNetwork()
+        assertFalse(manager.hasForegroundWork())
+        assertEquals(DownloadItem.DownloadState.INIT, next.state)
+        next.isPaused = true
+        manager.triggerPump()
+        assertFalse(manager.hasForegroundWork())
+    }
+
+    @Test
     fun `TCP abort retries once from the validated checkpoint only on github`() {
         val bytes = validPngBytes("abort")
         val split = bytes.size / 2

@@ -9,7 +9,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import ceui.lisa.core.DownloadItem.DownloadState.DOWNLOADING
 import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
 import ceui.pixiv.ui.bulk.QueueDownloadManager
@@ -43,10 +42,10 @@ class DownloadForeground @Inject constructor(
     private var observing = false
     private var retryOnResume = false
 
-    // 只对状态变化扫描 Manager，进度变化不重启服务。冷启动恢复和仅 Wi-Fi 等待都只有 INIT。
+    // 只对状态变化扫描 Manager。泵已放行的下一页也算工作，冷启动恢复和仅 Wi-Fi 等待不算。
     internal val active = combine(
         ManagerReactive.queueWorkFlow.map {
-            Manager.get().contentSnapshot().any { it.state == DOWNLOADING }
+            Manager.get().hasForegroundWork()
         }.distinctUntilChanged(),
         queue.ugoiraInFlightFlow,
         queue.preparingRow,

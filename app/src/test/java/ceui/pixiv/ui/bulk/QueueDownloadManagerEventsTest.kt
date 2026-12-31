@@ -6,7 +6,10 @@ import android.database.sqlite.SQLiteException
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.utils.Settings
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.queue.DownloadQueueDao
+import ceui.pixiv.db.queue.DownloadQueueEntity
+import ceui.pixiv.ui.usage.MembershipTier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -44,6 +47,21 @@ class QueueDownloadManagerEventsTest {
     @After fun tearDown() {
         Shaft.sSettings = oldSettings
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", oldContext)
+    }
+
+    @Test fun `pause before the worker starts releases the animated download and foreground signal`() = runTest {
+        val manager = QueueDownloadManager(RuntimeEnvironment.getApplication(), { MembershipTier.FREE }, backgroundScope)
+        val row = DownloadQueueEntity(id = 1L, illustId = 1500L, seq = 1L)
+        val work = Illust(id = row.illustId, type = "ugoira")
+        manager.dispatchUgoira(row, work)
+        assertEquals(UgoiraPhase.QUEUED, manager.ugoiraInFlightFlow.value.single().phase)
+        manager.pause()
+        runCurrent()
+        assertTrue(manager.ugoiraInFlightFlow.value.isEmpty())
+
+        // 此时才返回的作品详情不能重新启动另一条下载。
+        manager.dispatchUgoira(row.copy(id = 2L), work)
+        assertTrue(manager.ugoiraInFlightFlow.value.isEmpty())
     }
 
     @Test fun `pending count failure keeps polling without another external event`() = runTest {

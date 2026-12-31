@@ -22,6 +22,7 @@ class NetworkFailureClassifierTest {
         assertTrue(isConnectionAborted(IOException("read", SocketException("recvfrom failed: ECONNABORTED"))))
         assertFalse(isConnectionAborted(CancellationException("paused").apply { initCause(aborted) }))
         assertFalse(isConnectionAborted(SocketException("Socket closed")))
+        assertFalse(isConnectionAborted(ConnectException("connect failed: ECONNABORTED")))
         assertFalse(isConnectionAborted(SocketTimeoutException("timeout")))
         assertFalse(isConnectionAborted(IOException("Software caused connection abort")))
     }

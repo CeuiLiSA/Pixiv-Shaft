@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.DownloadItem
@@ -96,6 +97,7 @@ import timber.log.Timber
 class QueueDownloadManager internal constructor(
     app: Context,
     private val currentTierProvider: () -> MembershipTier,
+    private val ugoiraScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     /**
      * [entitlements] 用 Lazy：本类随 Application 注入，构造期不能提前触碰登录态与远程配置。
@@ -173,7 +175,7 @@ class QueueDownloadManager internal constructor(
     private val _queueRunningFlow = MutableStateFlow(false)
     val queueRunningFlow: StateFlow<Boolean> get() = _queueRunningFlow
 
-    // 拉取下一条作品详情时上一页可能已经移出了 Manager。这个阶段仍有真实的下载工作，
+    // 结算上一行、拉取下一条作品详情时上一页可能已经移出了 Manager。这个阶段仍有真实的下载工作，
     // 不能只凭空的页列表结束前台服务，也不能用空闲时仍可能为 true 的 queueRunningFlow 续命。
     private val preparingRowState = MutableStateFlow(false)
     internal val preparingRow: StateFlow<Boolean> get() = preparingRowState
@@ -267,12 +269,6 @@ class QueueDownloadManager internal constructor(
         for (p in remaining) bytes += durableBytes(p)
         return completed * PAGE_SCORE_UNIT + bytes
     }
-
-    /**
-     * Ugoira 任务专用 scope。independent of [scope] 的主循环 —— ugoira 一条包含
-     * zip 下载、解压与编码，不能压在 loopJob 单协程里阻塞 illust 并发。
-     */
-    private val ugoiraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Ugoira encode 步骤的串行许可。zip 下载 / 解压都是 IO-bound，让它们 maxConc
@@ -552,6 +548,8 @@ class QueueDownloadManager internal constructor(
             } catch (t: Throwable) {
                 // 主循环最外层兜底：单轮异常不能让 consumer 死掉
                 Timber.tag(TAG).e(t, "[QUEUE-CONSUMER] tick threw")
+            } finally {
+                preparingRowState.value = false
             }
 
             queueNeedsManagerEvents = inFlight.isNotEmpty()
@@ -668,6 +666,7 @@ class QueueDownloadManager internal constructor(
 
         if (toFinalize.isEmpty()) return
 
+        preparingRowState.value = true
         for ((inf, kind) in toFinalize) {
             // 复用顶部的 snapshot：每个 illust 的 page 集合互不影响，clearOne illust A
             // 不会改 illust B 的 byIllust[B.id] 视图。省掉每个 finalize 分支再各自
@@ -862,11 +861,7 @@ class QueueDownloadManager internal constructor(
             // 下一轮 while 自然继续尝试。retry path 进 inflight 后 footprint 会被
             // existing pages 顶起，下一轮 footprint 检查就 break。
             preparingRowState.value = true
-            try {
-                pullRowToInFlight(row)
-            } finally {
-                preparingRowState.value = false
-            }
+            pullRowToInFlight(row)
         }
         if (safety <= 0) {
             Timber.tag(TAG).w("[QUEUE-CONSUMER] fillSlots safety exhausted (maxConc=$maxConc)")
@@ -1077,6 +1072,7 @@ class QueueDownloadManager internal constructor(
      * 调用方 `dao.deleteAll()` 删掉，worker 的 cancellation cleanup 会尝试把行翻
      * PENDING 但 row 不存在，dao 静默 no-op，不会异常。
      */
+    @Synchronized
     fun cancelOngoingUgoiraWorkers() {
         ugoiraScope.coroutineContext.cancelChildren()
     }
@@ -1093,10 +1089,14 @@ class QueueDownloadManager internal constructor(
      *     DOWNLOADING；其余 ugoira 行排队期间是 PENDING，不会出现"100 条同时
      *     DOWNLOADING 但只有 1 条在动"的假象）
      *   - 完成：SUCCESS / 失败重试 PENDING (bumpRetry) / 终态 FAILED
-     *   - finally：移除 [ugoiraInFlightRowIds]，tryEmit 列表脏标，trySend tickle
+     *   - 完成回调：移除 [ugoiraInFlightRowIds]，tryEmit 列表脏标，trySend tickle
      *     让主循环立刻再 pull 下一行（不必等 POLL_INTERVAL_MS）
      */
-    private fun dispatchUgoira(row: DownloadQueueEntity, bean: Illust) {
+    @VisibleForTesting
+    @Synchronized
+    internal fun dispatchUgoira(row: DownloadQueueEntity, bean: Illust) {
+        // 解析作品详情期间可能从通知栏暂停。检查和登记必须与 cancelChildren 互斥。
+        if (paused) return
         if (!ugoiraInFlightRowIds.add(row.id)) {
             Timber.tag(TAG).w("[QUEUE-CONSUMER] ugoira already dispatched row=${row.id}")
             return
@@ -1108,7 +1108,6 @@ class QueueDownloadManager internal constructor(
         Timber.tag(TAG).i("[QUEUE-CONSUMER] ugoira queued illust=${row.illustId} row=${row.id}")
 
         ugoiraScope.launch {
-            var cancelledMidWay = false
             try {
                 // 不再外层 withPermit —— ENCODE 步骤的串行已经下放到 [downloadUgoira]
                 // 内部，meta/download/extract 三步可以 maxConc 条同时跑。
@@ -1130,7 +1129,9 @@ class QueueDownloadManager internal constructor(
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 // pause / clearAll 路径：把行翻回 PENDING，让 resume 时主循环再 pull。
                 // clearAll 已 deleteAll，updateStatus 命中不存在的 id，Room 静默 no-op。
-                cancelledMidWay = true
+                withContext(NonCancellable) {
+                    runCatching { dao.updateStatus(row.id, QueueStatus.PENDING) }
+                }
                 throw cancellation
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "[QUEUE-CONSUMER] ugoira failed illust=${row.illustId}")
@@ -1147,20 +1148,13 @@ class QueueDownloadManager internal constructor(
                     }.getOrDefault(0)
                     if (updated > 0) batchFailedCount.incrementAndGet()
                 }
-            } finally {
-                // finally 在已取消协程里 dao.updateStatus 会立刻抛 CancellationException
-                // —— 用 NonCancellable 让收尾 dao 写真的能落库。tryEmit / trySend 不挂
-                // 起，不受 cancellation 影响。
-                ugoiraInFlightRowIds.remove(row.id)
-                clearUgoiraDetail(row.id)
-                if (cancelledMidWay) {
-                    withContext(NonCancellable) {
-                        runCatching { dao.updateStatus(row.id, QueueStatus.PENDING) }
-                    }
-                }
-                queueListInvalidations.tryEmit(Unit)
-                tickle.trySend(Unit)
             }
+        }.invokeOnCompletion {
+            // 首次调度前就被暂停时协程体不会执行，仍要释放并发槽、通知和唤醒锁。
+            clearUgoiraDetail(row.id)
+            ugoiraInFlightRowIds.remove(row.id)
+            queueListInvalidations.tryEmit(Unit)
+            tickle.trySend(Unit)
         }
     }
 

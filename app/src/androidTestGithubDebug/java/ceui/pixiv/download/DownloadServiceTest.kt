@@ -36,25 +36,32 @@ class DownloadServiceTest {
         fun show(item: DownloadItem, percent: Int) {
             item.nonius = percent
             item.state = DownloadItem.DownloadState.DOWNLOADING
-            manager.content.add(item)
+            if (item !in manager.content) manager.content.add(item)
             ManagerReactive.invalidate()
         }
 
         ActivityScenario.launch(HiltTestHostActivity::class.java).use { scenario ->
             try {
-                scenario.onActivity { show(first, 25) }
+                scenario.onActivity {
+                    show(first, 25)
+                    manager.triggerPump()
+                }
                 await { current()?.extras?.getInt(Notification.EXTRA_PROGRESS) == 25 }
                 assertTrue(current()!!.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)
                 scenario.onActivity { assertTrue(it.moveTaskToBack(true)) }
+                // 上一页移出后，写下载记录 / EXIF 仍可能占用数秒，下一页已排队但还没派发。
+                manager.content.add(next)
                 manager.content.remove(first)
                 ManagerReactive.invalidate()
-                SystemClock.sleep(300)
+                SystemClock.sleep(2_500)
+                assertTrue("Pending page lost its foreground service", current() != null)
                 show(next, 75)
                 await { current()?.extras?.getInt(Notification.EXTRA_PROGRESS) == 75 }
                 current()!!.actions.single().actionIntent.send()
                 await { next.isPaused && current() == null }
             } finally {
                 manager.content.removeAll(listOf(first, next))
+                manager.pumpAvailableSlots()
                 ManagerReactive.invalidate()
             }
         }

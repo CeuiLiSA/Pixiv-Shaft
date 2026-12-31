@@ -715,6 +715,15 @@ public class Manager {
         return isRunning || releasedIllusts.contains(illustId);
     }
 
+    /** 移除已完成页后，写记录和 EXIF 可能仍在阻塞下一次 pump。只保留已经放行的队列。 */
+    public synchronized boolean hasForegroundWork() {
+        for (DownloadItem item : content) {
+            if (item.getState() == DownloadItem.DownloadState.DOWNLOADING
+                    || isDispatchable(item, isRunning, releasedIllusts)) return true;
+        }
+        return false;
+    }
+
     /**
      * 把"看似在跑但实际已经没有 disposable 在背后撑着"的 item 翻回 INIT，让
      * [pumpAvailableSlots] 重新挑选派发。两种来源：

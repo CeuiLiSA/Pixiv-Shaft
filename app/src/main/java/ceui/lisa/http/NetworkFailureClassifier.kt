@@ -1,6 +1,7 @@
 package ceui.lisa.http
 
 import ceui.pixiv.nana7mi.session.TransportFailureClassifier
+import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CancellationException
@@ -18,7 +19,7 @@ internal fun classifyTransportFailure(error: Throwable): TransportFailureKind? =
 /** 只认 TCP 连接中止。主动关闭、建立连接失败和普通 IO 错误不在这里重试。 */
 fun isConnectionAborted(error: Throwable): Boolean {
     for (cause in generateSequence(error) { current -> current.cause?.takeUnless { it === current } }) {
-        if (cause is CancellationException) return false
+        if (cause is CancellationException || cause is ConnectException) return false
         if (cause !is SocketException) continue
         val reason = cause.message.orEmpty()
         return reason.contains("ECONNABORTED") || reason.contains("Software caused connection abort", ignoreCase = true)
