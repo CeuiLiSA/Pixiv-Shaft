@@ -53,7 +53,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     // Cache only committed state. All data mutations and cache invalidations run on writer.
     private val knownVersions = LruCache<Reference, Version>(512)
-    private val knownPins = LruCache<Pin, Unit>(1024)
+    private class KnownPin(var observation: EngagementObservation? = null)
+    private val knownPins = LruCache<Pin, KnownPin>(1024)
     private val sharedCandidates = LruCache<WorkMetadataKey, List<Reference>>(512)
     private val publishedDownloads = ConcurrentLinkedQueue<String>()
     private val decodedValues = object : LruCache<Reference, String>(READ_CACHE_BYTES) {
@@ -106,6 +107,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
     }
 
+    internal fun readCached(reference: Reference): String? = decodedValues.get(reference)
+
     internal fun readPersisted(reference: Reference): String? = readUncached(reference, null)
 
     private fun readUncached(reference: Reference, timing: ReadTiming?): String? =
@@ -140,7 +143,18 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 }
             }
         }
+        if (misses.isEmpty()) return@buildMap
         try {
+            // A nearly warm page needs only one or two primary-key lookups. Avoid constructing
+            // the VALUES table and preparing a different join for such small miss sets.
+            if (misses.size <= 2) {
+                for (reference in misses.keys) {
+                    checkActive()
+                    readSafely(reference) { readUncached(reference, timing) }?.let { put(reference, it) }
+                }
+                checkActive()
+                return@buildMap
+            }
             for (batch in misses.keys.chunked(READ_BATCH_SIZE)) {
                 checkActive()
                 try {
@@ -375,7 +389,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 observations.forEach { writer.write(reference.key, it, it) }
             }
         }
-        knownPins.put(pin, Unit)
+        knownPins.put(pin, KnownPin())
         invalidateSharedCandidates(listOf(pin))
         true
     }
@@ -508,7 +522,25 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val searchText: String,
         val taskId: String? = null,
         val revision: String = CURRENT,
+        val publication: Publication? = null,
     )
+
+    /** Only needed between staging and finishWrite. The journal stores the resolved revision. */
+    internal class Publication(val observation: EngagementObservation?)
+
+    internal fun recordPublishedObservation(download: PendingDownload, consumer: String) {
+        val sample = download.publication?.observation ?: return
+        onWriter {
+            // Pages from one fetch have the same order, even when their download times differ.
+            // Keep this hint with the pin so release and reclamation cannot leave it behind.
+            val pin = knownPins.get(Pin(Reference(download.key, download.revision), consumer))
+            val recorded = pin?.observation
+            if (recorded != null && recorded.order >= sample.order && recorded.counts == sample.counts) return@onWriter
+            val db = writeDatabase()
+            db.writeTransaction { WorkEngagementWriter(db).use { it.write(download.key, sample, sample) } }
+            pin?.observation = sample
+        }
+    }
 
     internal fun putDownload(
         download: PendingDownload, json: String, completeness: Int, consumer: String,
@@ -778,7 +810,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         json.isNotEmpty() && json.toByteArray(Charsets.UTF_8).size <= MAX_RAW_BYTES
 
     private inner class PutRequest(
-        val reference: Reference,
+        var reference: Reference,
         val version: Version,
         val bytes: ByteArray,
         val consumers: Set<String>,
@@ -786,7 +818,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val engagement: EngagementObservation?,
         val preferred: Reference? = download?.let { Reference(it.key, it.revision) },
     ) : Runnable {
+        val fixedDownload = download?.publication?.let { Reference(reference.key, version.digest) }
         val result = CompletableFuture<Snapshot>()
+        var journalConflict = false
 
         override fun run() {
             val batch = arrayListOf(this)
@@ -801,7 +835,10 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
             try {
                 val snapshots = writeBatch(batch)
-                batch.forEachIndexed { index, request -> request.result.complete(snapshots[index]) }
+                batch.forEachIndexed { index, request ->
+                    if (request.journalConflict) request.result.completeExceptionally(PendingDownloadConflict())
+                    else request.result.complete(snapshots[index])
+                }
             } catch (error: Throwable) {
                 batch.forEach { it.result.completeExceptionally(error) }
             }
@@ -810,23 +847,43 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     private fun writeBatch(batch: List<PutRequest>): List<Snapshot> {
         val db = writeDatabase()
-        val committed = readVersions(db, buildSet {
+        val candidates = buildSet {
             for (request in batch) {
-                add(request.reference)
+                val fixed = request.fixedDownload
+                when {
+                    fixed == null -> add(request.reference)
+                    knownVersions.get(request.reference)?.digest == request.version.digest -> add(request.reference)
+                    knownVersions.get(fixed) != null -> add(fixed)
+                    else -> {
+                        add(request.reference)
+                        add(fixed)
+                    }
+                }
                 request.preferred?.takeIf { it.revision != CURRENT }?.let(::add)
             }
-        })
+        }
+        val committed = readVersions(db, candidates)
         val writes = linkedMapOf<Reference, PutRequest>()
         val uncachedPins = linkedSetOf<Pin>()
         val references = batch.map { request ->
             // A snapshot may be reclaimed after compatibility was checked by the caller.
             val shared = request.preferred?.takeIf { it.revision != CURRENT && it in committed }
-            val reference = shared ?: request.reference
-            if (shared == null) {
-                val previous = writes[reference]?.version ?: committed[reference]
-                if (previous == null || (reference.revision == CURRENT && request.version.supersedes(previous))) {
-                    writes[reference] = request
+            val fixed = request.fixedDownload
+            var previous = writes[request.reference]?.version ?: committed[request.reference]
+            if (shared == null && fixed != null && previous?.digest != request.version.digest) {
+                // Import placeholders read CURRENT even when it was absent before this attempt.
+                // Only reuse an identical CURRENT, never create or replace it before publication.
+                request.reference = fixed
+                previous = writes[fixed]?.version ?: committed[fixed]
+                if (previous == null && fixed !in candidates) {
+                    // A preceding write in this batch changed the previously identical CURRENT.
+                    previous = readVersions(db, setOf(fixed))[fixed]
                 }
+            }
+            val reference = shared ?: request.reference
+            if (shared == null && (previous == null ||
+                    (reference.revision == CURRENT && request.version.supersedes(previous)))) {
+                writes[reference] = request
             }
             for (consumer in request.consumers) {
                 val pin = Pin(reference, consumer)
@@ -853,7 +910,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
 
         val downloads = batch.mapIndexedNotNull { index, request ->
-            request.download?.copy(revision = references[index].revision)
+            request.download?.let { request to it.copy(revision = references[index].revision) }
         }
         val observations = batch.filter { it.engagement != null }.groupBy { it.reference.key }
         if (writes.isNotEmpty() || pinsToInsert.isNotEmpty() || downloads.isNotEmpty() || observations.isNotEmpty()) {
@@ -884,7 +941,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
         if (changes.isNotEmpty()) invalidateDecoded(changes.map { it.reference })
         writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
-        uncachedPins.forEach { knownPins.put(it, Unit) }
+        uncachedPins.forEach { knownPins.put(it, KnownPin()) }
         invalidateSharedCandidates(uncachedPins)
         return batch.mapIndexed { index, request -> Snapshot(references[index].revision, payloads[request]?.size ?: 0) }
     }
@@ -919,13 +976,17 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         db.delete(DOWNLOAD_JOURNAL, "token IN ($placeholders)", tokens.toTypedArray())
     }
 
-    private fun writeDownloadJournal(db: SQLiteDatabase, downloads: List<PendingDownload>) {
+    internal class PendingDownloadConflict : IllegalStateException("A previous download is awaiting recovery")
+
+    private fun writeDownloadJournal(db: SQLiteDatabase, downloads: List<Pair<PutRequest, PendingDownload>>) {
+        // Acknowledged receipts have already been removed in this transaction. Never overwrite
+        // an unresolved one. Only the conflicting publication must wait for recovery.
         db.compileStatement(
-            """INSERT OR REPLACE INTO $DOWNLOAD_JOURNAL
+            """INSERT OR IGNORE INTO $DOWNLOAD_JOURNAL
                 (kind, work_id, token, file_name, file_path, page, download_time, search_text, task_uuid, revision)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         ).use { insert ->
-            for (download in downloads) {
+            for ((request, download) in downloads) {
                 insert.bindString(1, download.key.kind.storageName)
                 insert.bindLong(2, download.key.id)
                 insert.bindString(3, download.token)
@@ -937,7 +998,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 val taskId = download.taskId
                 if (taskId == null) insert.bindNull(9) else insert.bindString(9, taskId)
                 insert.bindString(10, download.revision)
-                insert.execute()
+                request.journalConflict = insert.executeUpdateDelete() == 0
             }
         }
     }

@@ -295,6 +295,28 @@ class WorkMetadataStoreTest {
         assertNull(store.read(edited.key))
     }
 
+    @Test fun nearlyWarmPageOnlyFetchesItsMissesAndLargerMissSetsStayBatched() {
+        val refs = (1L..8L).map { id ->
+            val work = key.copy(id = id)
+            store.putCurrent(work, "title$id", 1, 1, "downloads")
+            WorkMetadataStore.Reference(work)
+        }
+        fun read(size: Int, misses: Int, queries: Int) {
+            val timing = WorkMetadataStore.ReadTiming()
+            val values = store.readAll(refs.take(size).toSet(), timing)
+            assertEquals(size, values.size)
+            values.forEach { (ref, value) -> assertEquals("title${ref.key.id}", value) }
+            assertEquals(size - misses, timing.cacheHits)
+            assertEquals(misses, timing.decoded)
+            assertEquals(queries, timing.queries)
+        }
+        read(3, 3, 1)
+        read(5, 2, 2)
+        read(6, 1, 1)
+        read(6, 0, 0)
+        read(8, 2, 2)
+    }
+
     @Test fun anInFlightReadCannotCacheAValueReplacedWhileDecoding() {
         val reference = WorkMetadataStore.Reference(key)
         store.putCurrent(key, "before", 1, 1, "downloads")
@@ -305,7 +327,7 @@ class WorkMetadataStoreTest {
             val reader = pool.submit(Callable {
                 var checks = 0
                 store.readAll(setOf(reference), null) {
-                    // After the query has positioned its cursor, let the writer replace this value.
+                    // Let the writer replace the value after the read, before cache publication.
                     if (++checks == 3) {
                         cursorReady.countDown()
                         check(releaseRead.await(12, SECONDS))

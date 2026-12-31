@@ -27,6 +27,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -191,6 +192,34 @@ class DownloadMetadataTest {
         assertEquals(0, dao.legacyMetadataBatch("", 10).size)
         assertNull(metadata.migrate(batch.first()))
         assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Old title"))
+    }
+
+    @Test fun batchMigrationChecksEachRowAndChargesTheSharedSnapshotOnlyOnce() {
+        val original = """{"id":31,"title":"同じ絵","caption":"Shared across pages"}"""
+        val replacement = """{"id":31,"title":"Changed while scanning"}"""
+        val rows = listOf(
+            record("31_p0.png", 31, original),
+            record("32.png", 32, "broken"),
+            record("31_p1.png", 31, original),
+            record("31_p2.png", 31, original),
+        )
+        rows.forEach(dao::insertDownload)
+        dao.insertDownload(record("31_p0.png", 31, replacement))
+        val failures = mutableListOf<Exception>()
+        val result = metadata.migrateBatch(rows) { failures.add(it) }
+        assertEquals(1, failures.size)
+        assertNull(result[0])
+        assertNull(result[1])
+        assertEquals(replacement, dao.getDownloadByFileName("31_p0.png").illustGson)
+        assertEquals("broken", dao.getDownloadByFileName("32.png").illustGson)
+        val first = dao.getDownloadByFileName("31_p1.png")
+        val second = dao.getDownloadByFileName("31_p2.png")
+        assertEquals(original, metadata.read(first))
+        assertEquals(first.metadataRevision, second.metadataRevision)
+        val savedPerRow = original.toByteArray().size.toLong() - first.metadataRevision!!.length -
+            first.metadataSearchText!!.toByteArray().size
+        assertEquals(savedPerRow - metadata.storedBytes(), result[2])
+        assertEquals(savedPerRow, result[3])
     }
 
     @Test fun legacyAndNewImportsCanBeEnrichedWithoutRewritingLegacyPayload() {
@@ -377,6 +406,171 @@ class DownloadMetadataTest {
         assertEquals(historicalJson, store.read(historical, oldHistory.revision))
     }
 
+    @Test fun failedFirstPublicationNeverEnrichesAnImportedPlaceholder() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 92)
+        val stub = DownloadImporter.minimalIllustGson(key.id)
+        metadata.insertImported(listOf(record("92_p0.png", key.id, null)))
+        val imported = dao.getDownloadByFileName("92_p0.png")
+        val candidate = """{"id":92,"title":"Unpublished","total_view":90}"""
+        assertThrows(SecurityException::class.java) {
+            metadata.publish(record("92_p1.png", key.id, candidate)) {
+                assertEquals(stub, metadata.read(imported))
+                throw SecurityException("publication rejected")
+            }
+        }
+        assertEquals(stub, metadata.read(imported))
+        assertNull(store.read(key))
+        assertNull(store.readEngagement(setOf(key))[key])
+        metadata.reconcilePins()
+        assertEquals(1, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000).deleted)
+        val enriched = """{"id":92,"title":"Imported"}"""
+        metadata.enrichImported(key.id, enriched)
+        assertEquals(enriched, metadata.read(dao.getDownloadByFileName("92_p0.png")))
+    }
+
+    @Test fun failedPublicationDoesNotChangeEngagementOfAnExistingFixedPage() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 93)
+        val original = """{"id":93,"title":"Original","total_view":10,"total_bookmarks":3}"""
+        val edited = """{"id":93,"title":"New","total_view":20,"total_bookmarks":7}"""
+        assertTrue(metadata.publish(record("93_p0.png", key.id, original).apply { metadataFetchedAt = 10 }) {})
+        val first = dao.getDownloadByFileName("93_p0.png")
+        assertNotEquals(WorkMetadataStore.CURRENT, first.metadataRevision)
+        assertThrows(SecurityException::class.java) {
+            metadata.publish(record("93_p1.png", key.id, edited).apply { metadataFetchedAt = 20 }) {
+                assertEquals(WorkEngagement(10, 3), store.readEngagement(setOf(key))[key])
+                throw SecurityException("publication rejected")
+            }
+        }
+        assertNull(store.read(key))
+        assertEquals(original, metadata.read(first))
+        assertEquals(WorkEngagement(10, 3), store.readEngagement(setOf(key))[key])
+    }
+
+    @Test fun identicalCurrentCannotOverrideAnotherObservationUntilPublicationSucceeds() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 94)
+        val json = """{"id":94,"title":"Original","total_view":10}"""
+        assertTrue(metadata.insert(record("94_p0.png", key.id, json).apply { metadataFetchedAt = 10 }))
+        store.putSnapshot(key, json, setOf("other"),
+            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 20, fetchedAt = 20))
+        val next = record("94_p1.png", key.id, json).apply { metadataFetchedAt = 30 }
+        assertThrows(SecurityException::class.java) {
+            metadata.publish(next) { throw SecurityException("publication rejected") }
+        }
+        assertEquals(20, store.readEngagement(setOf(key))[key]?.views)
+        assertTrue(metadata.publish(next) {})
+        assertEquals(WorkMetadataStore.CURRENT, dao.getDownloadByFileName("94_p1.png").metadataRevision)
+        assertEquals(10, store.readEngagement(setOf(key))[key]?.views)
+    }
+
+    @Test fun identicalPublishedPagesShareCurrentAndKeepTheNewestObservation() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 88)
+        val json = """{"id":88,"title":"Same"}"""
+        assertTrue(metadata.insert(record("88_p0.png", key.id, json).apply { downloadTime = 10 }))
+        assertTrue(metadata.publish(record("88_p1.png", key.id, json).apply { downloadTime = 30 }) {})
+        assertEquals(WorkMetadataStore.CURRENT, dao.getDownloadByFileName("88_p0.png").metadataRevision)
+        assertEquals(WorkMetadataStore.CURRENT, dao.getDownloadByFileName("88_p1.png").metadataRevision)
+        assertEquals(1, store.pins("downloads", null, 8).size)
+        val reopened = WorkMetadataStore(RuntimeEnvironment.getApplication())
+        reopened.putCurrent(key, """{"id":88,"title":"Late"}""", 1, 20, "downloads")
+        assertEquals(json, reopened.read(key))
+    }
+
+    @Test fun concurrentPublicationsOfTwoEditionsNeverReplaceEachOther() {
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(8)
+        val rows = (0 until 8).map { index ->
+            record("91_p$index.png", 91, """{"id":91,"title":"Edition ${index % 2}"}""")
+        }
+        val expected = rows.map { it.illustGson }
+        try {
+            val results = rows.map { row ->
+                pool.submit(Callable {
+                    check(start.await(10, SECONDS))
+                    metadata.publish(row) {}
+                })
+            }
+            start.countDown()
+            assertTrue(results.all { it.get(15, SECONDS) })
+            val saved = rows.map { dao.getDownloadByFileName(it.fileName) }
+            assertEquals(expected, saved.map { metadata.read(it) })
+            assertEquals(2, saved.map { it.metadataRevision }.distinct().size)
+            assertTrue(saved.none { it.metadataRevision == WorkMetadataStore.CURRENT })
+            assertEquals(2, store.pins("downloads", null, 8).size)
+        } finally {
+            start.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun failedPublicationLeavesPreviousPagesIntactAndRetryReusesOneFixedRevision() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 89)
+        val original = """{"id":89,"title":"Original","total_view":10,"total_bookmarks":2}"""
+        val revised = """{"id":89,"title":"Revised","total_view":30,"total_bookmarks":9,"meta_single_page":{"original_image_url":"new.png"}}"""
+        assertTrue(metadata.insert(record("89_p0.png", key.id, original)))
+        val old = dao.getDownloadByFileName("89_p0.png")
+        val page = record("89_p1.png", key.id, revised).apply { this.page = 1; downloadTime = 90 }
+        var failedRevision = ""
+        assertThrows(SecurityException::class.java) {
+            metadata.publish(page, "attempt") {
+                failedRevision = store.pendingDownloads(null, 8).single().revision
+                assertNotEquals(WorkMetadataStore.CURRENT, failedRevision)
+                assertEquals(original, metadata.read(old))
+                throw SecurityException("publication rejected")
+            }
+        }
+        assertNull(dao.getDownloadByFileName(page.fileName))
+        assertTrue(store.pendingDownloads(null, 8).isEmpty())
+        assertEquals(original, metadata.read(old))
+        assertEquals(0, dao.countDoneCards(Params.NOVEL_KEY, "Revised"))
+        assertEquals(WorkEngagement(10, 2), store.readEngagement(setOf(key))[key])
+
+        metadata.reconcilePins()
+        val afterCooldown = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000
+        assertEquals(1, store.reclaimCooled(afterCooldown).deleted)
+        assertNull(store.read(key, failedRevision))
+        assertTrue(metadata.publish(page, "retry") {})
+        assertEquals(WorkEngagement(30, 9), store.readEngagement(setOf(key))[key])
+        assertTrue(metadata.publish(record("89_p2.png", key.id, revised).apply { this.page = 2 }) {})
+        val saved = dao.getDownloadByFileName(page.fileName)
+        assertEquals(failedRevision, saved.metadataRevision)
+        assertEquals(saved.metadataRevision, dao.getDownloadByFileName("89_p2.png").metadataRevision)
+        assertEquals(revised, metadata.read(saved))
+        assertEquals(original, metadata.read(old))
+    }
+
+    @Test fun failedPublicationDoesNotRollBackAnOverlappingCurrentWrite() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 90)
+        val original = """{"id":90,"title":"Original"}"""
+        val failed = """{"id":90,"title":"Failed"}"""
+        val committed = """{"id":90,"title":"Committed"}"""
+        assertTrue(metadata.insert(record("90_p0.png", key.id, original)))
+        val pool = Executors.newSingleThreadExecutor()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val publishing = pool.submit(Callable {
+                assertThrows(SecurityException::class.java) {
+                    metadata.publish(record("90_p1.png", key.id, failed).apply { downloadTime = 93 }) {
+                        entered.countDown()
+                        check(release.await(10, SECONDS))
+                        throw SecurityException("publication rejected")
+                    }
+                }
+            })
+            assertTrue(entered.await(10, SECONDS))
+            assertEquals(original, store.read(key))
+            assertTrue(metadata.insert(record("90_p2.png", key.id, committed).apply { downloadTime = 92 }))
+            release.countDown()
+            publishing.get(10, SECONDS)
+            assertEquals(committed, store.read(key))
+            assertEquals(committed, metadata.read(dao.getDownloadByFileName("90_p2.png")))
+            assertNull(dao.getDownloadByFileName("90_p1.png"))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
     @Test fun distinctDownloadsCanWaitForFilePublicationAtTheSameTime() {
         val count = 12
         val entered = CountDownLatch(count)
@@ -455,7 +649,8 @@ class DownloadMetadataTest {
         val context = RuntimeEnvironment.getApplication()
         val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 87)
         val json = """{"id":87,"title":"Multipage","total_view":10}"""
-        assertTrue(metadata.insert(record("87_p0.png", key.id, json).apply { metadataFetchedAt = 50 }))
+        val earlier = """{"id":87,"title":"Earlier","total_view":10}"""
+        assertTrue(metadata.insert(record("87_p0.png", key.id, earlier).apply { metadataFetchedAt = 50 }))
         store.putSnapshot(key, json, setOf("other"),
             engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 100, fetchedAt = 75))
 
@@ -485,10 +680,17 @@ class DownloadMetadataTest {
         assertEquals(listOf("task-1", "task-2"), receipts.map { it.taskId })
         assertEquals(2, receipts.map { it.token }.toSet().size)
 
+        assertEquals(1, receipts.map { it.revision }.distinct().size)
+        assertNotEquals(WorkMetadataStore.CURRENT, receipts.first().revision)
+        // A newer observation must not change the metadata recovered for either published page.
+        val updated = """{"id":87,"title":"Later edit"}"""
+        store.putCurrent(key, updated, 1, 103, "downloads")
+        metadata.reconcilePins()
         room.execSQL("DROP TRIGGER fail_page_projection")
         val reopenedStore = WorkMetadataStore(context)
         val recovered = DownloadMetadata(reopenedStore, dao)
         assertEquals(2, recovered.recoverPendingDownloads(context))
+        assertEquals(updated, recovered.read(dao.getDownloadByFileName("87_p0.png")))
         for (receipt in receipts) {
             val row = dao.getDownloadByFileName(receipt.fileName)
             assertEquals(receipt.page, row.page)

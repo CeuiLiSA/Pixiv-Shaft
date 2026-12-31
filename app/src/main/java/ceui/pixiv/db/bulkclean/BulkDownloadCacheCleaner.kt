@@ -345,16 +345,15 @@ object BulkDownloadCacheCleaner {
                 while (true) {
                     val batch = dao.legacyMetadataBatch(lastFileName, 32)
                     if (batch.isEmpty()) break
-                    for (record in batch) {
-                        rowsProcessed++
-                        try {
-                            val saved = metadata.migrate(record) ?: continue
-                            rowsSlimmed++
-                            bytesSaved += saved
-                        } catch (error: Exception) {
-                            complete = false
-                            Timber.tag(TAG).w(error, "Could not migrate download metadata")
-                        }
+                    rowsProcessed += batch.size
+                    val savings = metadata.migrateBatch(batch) { error ->
+                        complete = false
+                        Timber.tag(TAG).w(error, "Could not migrate download metadata")
+                    }
+                    for (saved in savings) {
+                        if (saved == null) continue
+                        rowsSlimmed++
+                        bytesSaved += saved
                     }
                     lastFileName = batch.last().fileName
                 }
