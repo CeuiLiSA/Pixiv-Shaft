@@ -11,6 +11,7 @@ import androidx.room.Query;
 import java.util.List;
 
 import ceui.lisa.feature.FeatureEntity;
+import ceui.pixiv.download.DownloadMetadata;
 
 //保存下载历史记录
 // 抽象类而不是接口：Room 2.7 的 KSP 处理器会把 Java 接口里的 default 方法误当成 Kotlin 接口的
@@ -247,6 +248,10 @@ public abstract class DownloadDao {
     @Query("SELECT EXISTS(SELECT 1 FROM illust_download_table WHERE illustId = :illustId " +
             "AND (instr(fileName, :novelKey) > 0) = :novel AND metadataRevision IS NOT NULL)")
     public abstract boolean hasDownloadMetadataReference(long illustId, String novelKey, boolean novel);
+
+    @Query("SELECT DISTINCT illustId, instr(fileName, :novelKey) > 0 AS novel, metadataRevision AS revision " +
+            "FROM illust_download_table WHERE illustId IN (:ids) AND metadataRevision IS NOT NULL")
+    public abstract List<DownloadMetadata.StoredReference> downloadMetadataReferences(List<Long> ids, String novelKey);
 
     /**
      * 判断是否存在指定插画 id 的下载记录（通过 illustGson 中的 "id":xxx 片段匹配）。

@@ -161,7 +161,7 @@ class HistoryMetadataDeviceTest {
             settings.isCloudHistorySync = true
             history.clear(ownerA)
             metadata.reconcilePins(db)
-            assertEquals(0, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1000))
+            assertEquals(0, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1000).deleted)
 
             assertTrue(history.page(ownerA, listOf("illust"), null, null, 10).isEmpty())
             assertEquals(bBefore, history.page(ownerB, listOf("illust"), null, null, 10))

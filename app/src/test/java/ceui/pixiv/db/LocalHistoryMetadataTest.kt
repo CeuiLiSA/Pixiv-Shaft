@@ -72,27 +72,27 @@ class LocalHistoryMetadataTest {
 
         local.clear(11)
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         assertJson(secondJson, metadata.restore(page(22)).single().payload)
         assertEquals(publicJson, downloads.read(download))
 
         downloads.clearAll()
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         assertJson(secondJson, metadata.restore(page(22)).single().payload)
 
         local.clear(22)
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         val pending = (cloud.inspectNextOperation(11, 0) as HistoryQueueHead.NeedsPrecheck).operation
         assertJson(firstJson, checkNotNull(metadata.operationPayload(pending)))
         assertFalse(pending.payload.orEmpty().contains("title"))
         assertTrue(cloud.discardOperation(11, pending.operationId, pending.orderId) > 0)
 
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled())
+        assertEquals(0, store.reclaimCooled().deleted)
         assertEquals(publicJson, store.read(key, revision))
-        assertEquals(1, store.reclaimCooled(afterCooldown()))
+        assertEquals(1, store.reclaimCooled(afterCooldown()).deleted)
         assertNull(store.read(key, revision))
     }
 
@@ -113,7 +113,7 @@ class LocalHistoryMetadataTest {
 
         local.clear(11)
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         val task = requireNotNull(cloud.nextWorkMeta(11))
         assertEquals("", task.payload)
         assertEquals(publicJson, metadata.workMetaPayload(task))
@@ -121,10 +121,10 @@ class LocalHistoryMetadataTest {
 
         assertTrue(cloud.discardWorkMeta(11, task.orderId) > 0)
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled())
+        assertEquals(0, store.reclaimCooled().deleted)
         // A new visit in the cooling window cancels retirement.
         assertTrue(metadata.record(db, row(33, firstJson), null))
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         assertJson(firstJson, metadata.restore(page(33)).single().payload)
     }
 
@@ -147,7 +147,7 @@ class LocalHistoryMetadataTest {
 
         local.clear(11)
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled(afterCooldown()).deleted)
         assertEquals(revision, local.cloudMetadataRevision(11, "illust", 42))
         assertEquals(publicJson, store.read(key, revision))
         val cloudRow = page(11).single()
@@ -156,7 +156,7 @@ class LocalHistoryMetadataTest {
         assertTrue(cloud.missingSnapshots(11, targets).isEmpty())
         cloud.eraseCloudAccount(11)
         metadata.reconcilePins(db)
-        assertEquals(1, store.reclaimCooled(afterCooldown()))
+        assertEquals(1, store.reclaimCooled(afterCooldown()).deleted)
     }
 
     @Test fun rolledBackPublicationLeavesOnlyAnOrphanPinAndOldProjectionFallsBack() {
@@ -172,8 +172,8 @@ class LocalHistoryMetadataTest {
         assertEquals(original, metadata.restore(page(11)).single())
         val revision = store.pins("history:", null, 8).single().reference.revision
         metadata.reconcilePins(db)
-        assertEquals(0, store.reclaimCooled())
-        assertEquals(1, store.reclaimCooled(afterCooldown()))
+        assertEquals(0, store.reclaimCooled().deleted)
+        assertEquals(1, store.reclaimCooled(afterCooldown()).deleted)
         assertNull(store.read(key, revision))
     }
 

@@ -111,18 +111,12 @@ class LocalHistoryMetadata @Inject constructor(private val store: WorkMetadataSt
     }
 
     internal fun reconcilePins(db: AppDatabase, checkActive: () -> Unit = {}) {
-        var after: WorkMetadataStore.Pin? = null
-        while (true) {
-            checkActive()
-            val pins = store.pins("history:", after, 64)
-            if (pins.isEmpty()) return
-            // Match the lock order of publishing a new history reference. A Room rollback can
-            // leave a spare pin, but maintenance must not observe a pin before its row commits.
+        store.forEachPinBatch("history:", checkActive) { pins ->
+            // Match the lock order of publishing a history reference so the check observes its Room commit.
             db.runInTransaction {
                 val dao = db.localHistoryDao()
                 store.release(pins.filterNot { isHeld(dao, it) })
             }
-            after = pins.last()
         }
     }
 

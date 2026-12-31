@@ -1,6 +1,7 @@
 package ceui.pixiv.workmeta
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
@@ -232,28 +233,45 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     internal data class Pin(val reference: Reference, val consumer: String)
 
+    internal fun forEachPinBatch(prefix: String, checkActive: () -> Unit, action: (List<Pin>) -> Unit) {
+        var after: Pin? = null
+        while (true) {
+            checkActive()
+            val page = pins(prefix, after, PIN_BATCH_SIZE)
+            if (page.isEmpty()) return
+            action(page)
+            if (page.size < PIN_BATCH_SIZE) return
+            after = page.last()
+        }
+    }
+
     internal fun pins(prefix: String, after: Pin?, limit: Int): List<Pin> {
         if (!databaseFile.isFile) return emptyList()
-        val args = mutableListOf(prefix, prefix + "\uFFFF")
-        val afterClause = if (after == null) "" else {
+        val end = prefix + "\uFFFF"
+        val select = "SELECT kind, work_id, revision, consumer FROM work_metadata_consumer"
+        val (sql, args) = if (after == null) {
+            "$select WHERE consumer >= ? AND consumer < ?" to arrayOf(prefix, end)
+        } else {
             val (key, revision) = after.reference
-            args.addAll(listOf(after.consumer, after.consumer, key.kind.storageName,
-                key.kind.storageName, key.id.toString(), key.id.toString(), revision))
-            """AND (consumer > ? OR (consumer = ? AND (kind > ? OR (kind = ?
-                AND (work_id > ? OR (work_id = ? AND revision > ?))))))"""
+            val kind = key.kind.storageName
+            val id = key.id.toString()
+            val consumer = after.consumer
+            // Each range seeks in the covering consumer index, even for a single very large owner.
+            """
+                $select WHERE consumer = ? AND kind = ? AND work_id = ? AND revision > ?
+                UNION ALL
+                $select WHERE consumer = ? AND kind = ? AND work_id > ?
+                UNION ALL
+                $select WHERE consumer = ? AND kind > ?
+                UNION ALL
+                $select WHERE consumer > ? AND consumer < ?
+            """.trimIndent() to arrayOf(consumer, kind, id, revision, consumer, kind, id, consumer, kind, consumer, end)
         }
-        args.add(limit.toString())
         return readDatabase().rawQuery(
-            """SELECT kind, work_id, revision, consumer FROM work_metadata_consumer
-                WHERE consumer >= ? AND consumer < ? $afterClause
-                ORDER BY consumer, kind, work_id, revision LIMIT ?""",
-            args.toTypedArray(),
+            "$sql ORDER BY consumer, kind, work_id, revision LIMIT ?", args + limit.toString(),
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) {
-                    val key = WorkMetadataKey(WorkMetadataKey.Kind.entries.first { it.storageName == cursor.getString(0) }, cursor.getLong(1))
-                    add(Pin(Reference(key, cursor.getString(2)), cursor.getString(3)))
-                }
+                while (cursor.moveToNext()) add(Pin(cursor.reference(), cursor.getString(3)))
             }
         }
     }
@@ -263,41 +281,75 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         onWriter {
             val db = writeDatabase()
             db.writeTransaction {
-                for ((reference, consumer) in pins) {
-                    db.delete("work_metadata_consumer", "$KEY_WHERE AND consumer = ?", reference.key.args(reference.revision) + consumer)
+                db.compileStatement("DELETE FROM work_metadata_consumer WHERE $KEY_WHERE AND consumer = ?").use { delete ->
+                    for (pin in pins) {
+                        delete.bind(pin)
+                        delete.execute()
+                    }
                 }
             }
             pins.forEach { knownPins.remove(it) }
         }
     }
 
-    internal fun reclaimCooled(now: Long = System.currentTimeMillis(), limit: Int = 128): Int = onWriter {
-        if (!databaseFile.isFile) return@onWriter 0
+    internal data class ReclaimBatch(val deleted: Int, val hasMore: Boolean)
+
+    internal fun reclaimCooled(
+        now: Long = System.currentTimeMillis(),
+        limit: Int = RECLAIM_BATCH_SIZE,
+        payloadLimit: Long = RECLAIM_BATCH_BYTES,
+    ): ReclaimBatch = onWriter {
+        require(limit > 0 && payloadLimit > 0)
+        if (!databaseFile.isFile) return@onWriter ReclaimBatch(0, false)
         val db = writeDatabase()
-        val reclaimed = db.writeTransaction {
-            val expired = db.rawQuery(
-                """SELECT kind, work_id, revision FROM work_metadata_retired
-                    WHERE retired_at <= ? ORDER BY retired_at LIMIT ?""",
-                arrayOf((now - RETENTION_MS).toString(), limit.toString()),
-            ).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) add(arrayOf(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
+        var hasMore = false
+        val expired = db.rawQuery(
+            """SELECT r.kind, r.work_id, r.revision, COALESCE(LENGTH(v.payload), 0)
+                FROM work_metadata_retired r LEFT JOIN $TABLE v USING (kind, work_id, revision)
+                WHERE r.retired_at <= ? ORDER BY r.retired_at LIMIT ?""",
+            arrayOf((now - RETENTION_MS).toString(), (limit.toLong() + 1).toString()),
+        ).use { cursor ->
+            buildList {
+                var bytes = 0L
+                while (cursor.moveToNext()) {
+                    val nextBytes = cursor.getLong(3)
+                    if (size == limit || (isNotEmpty() && bytes + nextBytes > payloadLimit)) {
+                        hasMore = true
+                        break
+                    }
+                    add(cursor.reference())
+                    bytes += nextBytes
                 }
             }
+        }
+        if (expired.isEmpty()) return@onWriter ReclaimBatch(0, false)
+
+        val deleted = db.writeTransaction {
             var deleted = 0
-            for (args in expired) {
-                deleted += db.delete(
-                    TABLE,
-                    "$KEY_WHERE AND NOT EXISTS (SELECT 1 FROM work_metadata_consumer c " +
-                        "WHERE c.kind = $TABLE.kind AND c.work_id = $TABLE.work_id AND c.revision = $TABLE.revision)",
-                    args,
-                )
-                db.delete("work_metadata_retired", KEY_WHERE, args)
+            db.compileStatement(
+                "DELETE FROM $TABLE WHERE $KEY_WHERE AND NOT EXISTS (" +
+                    "SELECT 1 FROM work_metadata_consumer c WHERE c.kind = $TABLE.kind " +
+                    "AND c.work_id = $TABLE.work_id AND c.revision = $TABLE.revision)",
+            ).use { deleteValue ->
+                db.compileStatement("DELETE FROM work_metadata_retired WHERE $KEY_WHERE").use { deleteRetirement ->
+                    for (reference in expired) {
+                        deleteValue.bind(reference)
+                        deleted += deleteValue.executeUpdateDelete()
+                        deleteRetirement.bind(reference)
+                        deleteRetirement.execute()
+                    }
+                }
             }
             deleted
         }
-        if (reclaimed > 0) knownVersions.evictAll()
-        reclaimed
+        expired.forEach { knownVersions.remove(it) }
+        ReclaimBatch(deleted, hasMore)
+    }
+
+    private fun Cursor.reference(): Reference {
+        val kind = getString(0)
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.entries.first { it.storageName == kind }, getLong(1))
+        return Reference(key, getString(2))
     }
 
     private data class Version(val digest: String, val completeness: Int, val observedAt: Long) {
@@ -557,6 +609,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         private const val ZSTD = 1
         private const val WRITE_DICTIONARY = 1
         private const val READ_BATCH_SIZE = 100
+        private const val PIN_BATCH_SIZE = 64
+        private const val RECLAIM_BATCH_SIZE = 128
+        private const val RECLAIM_BATCH_BYTES = 4L * 1024 * 1024
         private const val WRITE_BATCH_SIZE = 64
         private const val WRITE_BATCH_BYTES = 4 * 1024 * 1024
         private const val USAGE_BLOCK_COUNT = 4

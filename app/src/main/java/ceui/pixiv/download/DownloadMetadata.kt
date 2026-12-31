@@ -119,6 +119,25 @@ class DownloadMetadata @Inject constructor(
 
     fun storedBytes(): Long = store.payloadBytes(CONSUMER)
 
+    data class StoredReference(val illustId: Long, val novel: Boolean, val revision: String)
+
+    internal fun reconcilePins(checkActive: () -> Unit = {}) {
+        store.forEachPinBatch(CONSUMER, checkActive) { pins ->
+            val downloads = pins.filter { it.consumer == CONSUMER }
+            if (downloads.isEmpty()) return@forEachPinBatch
+            // Share the same lock as publishing a download reference across the two databases.
+            synchronized(this) {
+                val ids = downloads.map { it.reference.key.id }.distinct()
+                val held = dao.downloadMetadataReferences(ids, Params.NOVEL_KEY).mapTo(hashSetOf()) { row ->
+                    val kind = if (row.novel) WorkMetadataKey.Kind.NOVEL else WorkMetadataKey.Kind.ILLUST
+                    val revision = if (row.revision == IMPORTED) WorkMetadataStore.CURRENT else row.revision
+                    WorkMetadataStore.Reference(WorkMetadataKey(kind, row.illustId), revision)
+                }
+                store.release(downloads.filterNot { it.reference in held })
+            }
+        }
+    }
+
 
     @Synchronized
     fun delete(record: DownloadEntity, groupedIllustId: Long?) {

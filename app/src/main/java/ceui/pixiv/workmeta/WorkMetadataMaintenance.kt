@@ -1,6 +1,7 @@
 package ceui.pixiv.workmeta
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -9,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.db.LocalHistoryMetadata
+import ceui.pixiv.download.DownloadMetadata
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -26,6 +28,7 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
     @InstallIn(SingletonComponent::class)
     interface Dependencies {
         fun appDatabase(): AppDatabase
+        fun downloadMetadata(): DownloadMetadata
         fun localHistoryMetadata(): LocalHistoryMetadata
         fun workMetadataStore(): WorkMetadataStore
     }
@@ -34,11 +37,16 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         val dependencies = EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java)
         val task = currentCoroutineContext()
         try {
-            dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
-            repeat(8) {
+            val store = dependencies.workMetadataStore()
+            val now = System.currentTimeMillis()
+            val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
+            while (true) {
                 task.ensureActive()
-                if (dependencies.workMetadataStore().reclaimCooled() == 0) return@withContext Result.success()
+                if (!store.reclaimCooled(now).hasMore) break
+                if (SystemClock.elapsedRealtime() >= deadline) return@withContext Result.retry()
             }
+            dependencies.localHistoryMetadata().reconcilePins(dependencies.appDatabase()) { task.ensureActive() }
+            dependencies.downloadMetadata().reconcilePins { task.ensureActive() }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -49,6 +57,8 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
     }
 
     companion object {
+        private const val RECLAIM_BUDGET_MS = 10_000L
+
         @JvmStatic
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()

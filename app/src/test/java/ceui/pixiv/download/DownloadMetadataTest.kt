@@ -153,8 +153,8 @@ class DownloadMetadataTest {
 
         val artKey = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 60)
         assertEquals(art, store.read(artKey))
-        assertEquals(0, store.reclaimCooled())
-        assertEquals(1, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS))
+        assertEquals(0, store.reclaimCooled().deleted)
+        assertEquals(1, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS).deleted)
         assertNull(store.read(artKey))
         assertEquals(novel, metadata.read(dao.getDownloadByFileName(Params.NOVEL_KEY + "60")))
     }
@@ -172,6 +172,40 @@ class DownloadMetadataTest {
 
         assertEquals(1, plan.needsEnrich)
         assertEquals(0, plan.broken)
+    }
+
+    @Test fun backgroundReconciliationRetiresOnlyUnreferencedDownloadRevisions() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 70)
+        val original = """{"id":70,"title":"Old title"}"""
+        val surviving = """{"id":70,"title":"New title"}"""
+        dao.insertDownload(record("70_p0.png", 70, original))
+        dao.insertDownload(record("70_p1.png", 70, surviving))
+        dao.legacyMetadataBatch("", 10).forEach { assertNotNull(metadata.migrate(it)) }
+
+        val removed = dao.getDownloadByFileName("70_p0.png")
+        metadata.delete(removed, null)
+        val orphan = store.putSnapshot(key, """{"id":70,"title":"Unpublished metadata"}""", "downloads")
+        metadata.reconcilePins()
+
+        assertEquals(0, store.reclaimCooled().deleted)
+        assertEquals(2, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000).deleted)
+        assertNull(store.read(key, requireNotNull(removed.metadataRevision)))
+        assertNull(store.read(key, orphan.revision))
+        assertEquals(surviving, metadata.read(dao.getDownloadByFileName("70_p1.png")))
+    }
+
+    @Test fun backgroundReconciliationKeepsCurrentValueUsedByAnOfflineImport() {
+        val art = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 71)
+        val novel = art.copy(kind = WorkMetadataKey.Kind.NOVEL)
+        val json = """{"id":71,"title":"Cached artwork"}"""
+        store.putCurrent(art, json, 1, 1, "downloads")
+        store.putCurrent(novel, """{"id":71,"title":"Orphaned novel"}""", 1, 1, "downloads")
+        metadata.insertImported(listOf(record("71_p0.png", 71, null)))
+
+        metadata.reconcilePins()
+        assertEquals(1, store.reclaimCooled(System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000).deleted)
+        assertNull(store.read(novel))
+        assertEquals(json, metadata.read(dao.getDownloadByFileName("71_p0.png")))
     }
 
     private fun record(name: String, id: Long, json: String?) = DownloadEntity().apply {

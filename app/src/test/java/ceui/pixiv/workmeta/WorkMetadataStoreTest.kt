@@ -72,7 +72,7 @@ class WorkMetadataStoreTest {
         store.removeConsumer("owner:first", key)
         store.removeConsumer(second.consumer)
         val afterCooldown = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000
-        assertEquals(1, store.reclaimCooled(afterCooldown))
+        assertEquals(1, store.reclaimCooled(afterCooldown).deleted)
         assertNull(store.read(key, reference.revision))
 
         val restored = store.putSnapshot(key, json, second.consumer)
@@ -80,6 +80,44 @@ class WorkMetadataStoreTest {
         assertEquals(original.addedBytes, restored.addedBytes)
         assertEquals(listOf(second), store.pins("owner:", null, 8))
         assertEquals(json, store.read(key, restored.revision))
+    }
+
+    @Test fun pinCursorSeeksAcrossRevisionsWorksKindsAndConsumers() {
+        val anotherWork = key.copy(id = 51)
+        val novel = key.copy(kind = WorkMetadataKey.Kind.NOVEL)
+        store.putSnapshot(key, "first", "history:a")
+        store.putSnapshot(key, "second", "history:a")
+        store.putSnapshot(anotherWork, "third", "history:a")
+        store.putSnapshot(novel, "fourth", "history:a")
+        store.putSnapshot(key, "fifth", "history:b")
+        store.putSnapshot(key, "excluded", "other")
+
+        val expected = store.pins("history:", null, 10)
+        assertEquals(5, expected.size)
+        var after: WorkMetadataStore.Pin? = null
+        val paged = buildList {
+            while (true) {
+                val next = store.pins("history:", after, 1).singleOrNull() ?: break
+                check(size < expected.size)
+                add(next)
+                after = next
+            }
+        }
+        assertEquals(expected, paged)
+    }
+
+    @Test fun reclamationResumesAfterBothBatchLimitsAndCanDeleteAnOversizedValue() {
+        repeat(4) { index ->
+            store.putSnapshot(key, "snapshot $index", "owner")
+        }
+        store.removeConsumer("owner")
+        val cooledAt = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000
+
+        assertEquals(WorkMetadataStore.ReclaimBatch(0, false), store.reclaimCooled())
+        assertEquals(WorkMetadataStore.ReclaimBatch(1, true), store.reclaimCooled(cooledAt, payloadLimit = 1))
+        assertEquals(WorkMetadataStore.ReclaimBatch(2, true), store.reclaimCooled(cooledAt, limit = 2))
+        assertEquals(WorkMetadataStore.ReclaimBatch(1, false), store.reclaimCooled(cooledAt))
+        assertEquals(WorkMetadataStore.ReclaimBatch(0, false), store.reclaimCooled(cooledAt))
     }
 
     private fun <T> concurrently(count: Int, action: (Int) -> T): List<T> {
