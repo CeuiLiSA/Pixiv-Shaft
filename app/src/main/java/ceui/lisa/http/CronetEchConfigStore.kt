@@ -7,7 +7,7 @@ import com.tencent.mmkv.MMKV
  *
  * Cloudflare 边缘节点（`104.18.x.x` / `172.64.x.x` / `162.159.x.x` / `188.114.x.x`）均共享
  * `public_name = cloudflare-ech.com` 的 ECH 密钥轮换；单份合法 `ECHConfigList` 可复用于
- * [CronetEdgeRouter.DIRECT_CONNECT_HOST_LIST] 下的全部 6 个 Cloudflare 域名。
+ * [CronetEdgeRouter.DIRECT_CONNECT_HOST_LIST] 下的全部 Cloudflare 域名。
  */
 internal object CronetEchConfigStore {
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pivision_v3_metric_works">Artworks</string>
+    <string name="pivision_v3_metric_artists">Artists</string>
+    <string name="pivision_v3_metric_images">Images</string>
+    <string name="pivision_v3_metric_tags">Tags</string>
+    <string name="pivision_v3_metric_related">Related</string>
+    <string name="pivision_v3_metric_read_time">Read time</string>
+    <string name="pivision_v3_read_minutes_value">%1$d min</string>
+    <string name="pivision_v3_section_tags">Article tags</string>
+    <string name="pivision_v3_section_related_default">Related features</string>
+    <string name="pivision_v3_long_image_badge">Long image · View full ›</string>
+    <string name="pivision_v3_bookmark_artwork">Bookmark artwork</string>
+    <string name="pivision_v3_share">Share feature</string>
+    <string name="pivision_v3_menu_open_webview">Open in app browser</string>
+    <string name="pivision_v3_menu_open_external">Open in external browser</string>
+    <string name="pivision_v3_menu_copy_link">Copy article link</string>
+    <string name="pivision_v3_menu_refresh">Refresh</string>
+    <string name="pivision_v3_footer_view_original">View original page in app browser</string>
+    <string name="pivision_v3_interactive_notice">This feature includes web interactive elements. Open in browser to view all.</string>
+    <string name="pivision_v3_load_failed_title">Unable to load feature</string>
+    <string name="pivision_v3_load_failed_desc">Check your network and retry, or open the original page in the in-app browser.</string>
+    <string name="pivision_v3_retry">Retry</string>
+    <string name="pivision_v3_open_in_webview">Open web</string>
+    <string name="pivision_v3_question_badge">Question</string>
+</resources>

@@ -1,9 +1,11 @@
 package ceui.pixiv.chat.api
 
+import com.google.gson.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
@@ -25,15 +27,25 @@ interface ShaftChatApi {
      *
      * @param room `"global"` for public broadcasts, or a decimal uint64
      *   string for a 1v1 thread id (from
-     *   [ChatThreadId.oneOnOneThreadId]). ⚠️ 1v1 history has no ACL today
-     *   — see doc §10.
+     *   [ChatThreadId.oneOnOneThreadId]). Signed DM requests include forwarded card previews.
      */
     @GET("/api/v1/chat/history")
     suspend fun history(
         @Query("room") room: String = "global",
         @Query("limit") limit: Int = 50,
         @Query("before") before: Long? = null,
+        @Header("X-Shaft-Sign") sig: String? = null,
+        @Query("uid") uid: Long? = null,
+        @Query("ts") ts: String? = null,
     ): ChatHistoryResponse
+
+    @GET("/api/v1/chat/records/{id}")
+    suspend fun record(
+        @Path("id") id: Long,
+        @Header("X-Shaft-Sign") sig: String,
+        @Query("uid") uid: Long,
+        @Query("ts") ts: String,
+    ): JsonObject
 
     /** Public lookup of any uid's current display name (for back-filling history rows with unfamiliar uids). */
     @GET("/api/v1/chat/profile")
@@ -182,6 +194,7 @@ data class ChatHistoryItem(
     val reply_to: ChatHistoryReplyTo? = null,
     val sticker_id: Long? = null,
     val has_attachment: Boolean = false,
+    val forward_record: JsonObject? = null,
 )
 
 /**

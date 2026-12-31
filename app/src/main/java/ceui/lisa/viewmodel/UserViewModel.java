@@ -27,6 +27,13 @@ public class UserViewModel extends ViewModel {
     public MutableLiveData<Event<Integer>> refreshEvent = new MutableLiveData<>();
 
     /**
+     * 首屏浮岛简介与「资料」Tab 共享的译文缓存，原地切换原文/译文并跨旋转保留。
+     */
+    public String bioTranslatedSource = null;
+    public String bioTranslatedText = null;
+    public MutableLiveData<Boolean> isBioTranslated = new MutableLiveData<>(false);
+
+    /**
      * 纯小说作者页 banner 兜底（issue #978）：本次 ViewModel 生命周期内是否已成功拉过小说列表。
      * 「一篇有封面的都没有」也算拉过，避免每次 displayUser 都重打一次请求；
      * 请求失败不落这个标记，好让下次进 displayUser 还能再试。

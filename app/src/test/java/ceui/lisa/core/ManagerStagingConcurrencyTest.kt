@@ -174,6 +174,7 @@ class ManagerStagingConcurrencyTest {
             newItem(id = 2000L + i, page = i, url = "https://example.test/batch/2000_p$i.png")
         }
         val previous = manager.completedPages
+        val previousBatch = manager.completedBatchPages
         // TestApplication 跳过了 Toaster 初始化。仅关闭完成提示，保留普通下载的计数路径。
         Shaft.sSettings.mutedDownloadToasts = linkedSetOf(DownloadToastKind.DOWNLOAD_DONE.name)
         items.first().isSilent = false
@@ -245,6 +246,7 @@ class ManagerStagingConcurrencyTest {
 
         assertEquals("all $count staged workers must overlap during fetch", count, maxConcurrentFetches.get())
         assertEquals("batch pages are already counted by their queue row", previous + 1, manager.completedPages)
+        assertEquals(previousBatch + count - 1, manager.completedBatchPages)
         assertEquals("factory.insert() must be deferred until commit", 0, insertsDuringFetch.get())
         items.forEachIndexed { i, item ->
             assertEquals("item $i should succeed", DownloadItem.DownloadState.SUCCESS, item.state)
@@ -280,6 +282,33 @@ class ManagerStagingConcurrencyTest {
         next.isPaused = true
         manager.triggerPump()
         assertFalse(manager.hasForegroundWork())
+    }
+
+    @Test
+    fun `pausing before preparation returns invalidates the old dispatch even after an immediate resume`() {
+        val item = newItem(1500L, 0, "https://example.test/prepare.png")
+        manager.content.add(item)
+        val callbacks = mutableListOf<String>()
+        val original = manager.PendingDispatch(item)
+        original.post { callbacks += "before pause" }
+        manager.stopAll()
+        assertFalse(manager.isRunningHandle(item.uuid))
+        assertFalse(manager.hasForegroundWork())
+
+        item.isPaused = false
+        val resumed = manager.PendingDispatch(item)
+        original.post { callbacks += "late result" }
+        resumed.post { callbacks += "resumed" }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("resumed"), callbacks)
+        assertTrue(manager.isRunningHandle(item.uuid))
+
+        manager.parkForNetwork()
+        resumed.post { callbacks += "after network loss" }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("resumed"), callbacks)
+        assertFalse(manager.isRunningHandle(item.uuid))
+        assertEquals(DownloadItem.DownloadState.INIT, item.state)
     }
 
     @Test

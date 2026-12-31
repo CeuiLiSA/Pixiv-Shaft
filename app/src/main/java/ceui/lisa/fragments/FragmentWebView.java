@@ -16,6 +16,7 @@ import android.view.View;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.RelativeLayout;
@@ -26,11 +27,13 @@ import com.just.agentweb.WebViewClient;
 import ceui.lisa.helper.WebLinkHelper;
 import android.util.Base64;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.lang.ref.WeakReference;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.util.Locale;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -63,7 +66,6 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
     private static final String WORKS_HEAD = "https://www.pixiv.net/artworks/";
     private static final String PIXIV_HEAD = "https://www.pixiv.net/";
     private static final String ACCOUNT_URL = "intent://account/";
-    private static final String PIXIVISION_HEAD = "https://www.pixivision.net/";
     private static final String LOGIN_SIGN_HEAD = "https://app-api.pixiv.net/web";
     private String title;
     private String url;
@@ -221,8 +223,10 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
             return;
         }
 
-        // 注入已同步的 Cookie，确保 pixiv 设置页等需要登录的页面能正常加载
-        String savedCookies = MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, "");
+        // 注入已同步的 Cookie，确保 pixiv 设置页等需要登录的页面能正常加载。
+        // Pixivision 为公开只读特辑页，无需登录态，跳过同步 flush 避免主线程卡顿。
+        boolean isPixivisionEntry = isPixivisionUrl(url);
+        String savedCookies = isPixivisionEntry ? "" : MMKV.defaultMMKV().getString(SessionManager.COOKIE_KEY, "");
         if (savedCookies != null && !savedCookies.isEmpty()) {
             CookieManager cookieManager = CookieManager.getInstance();
             cookieManager.setAcceptCookie(true);
@@ -291,6 +295,24 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
                 .setAgentWebParent(baseBind.webViewParent, new RelativeLayout.LayoutParams(-1, -1))
                 .useDefaultIndicator()
                 .setWebViewClient(new WebViewClient() {
+                    @Nullable
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                        if (isPixivisionUrl(url) && request != null) {
+                            Uri reqUri = request.getUrl();
+                            String host = reqUri != null ? reqUri.getHost() : null;
+                            String path = reqUri != null ? reqUri.getPath() : null;
+                            if (shouldBlockPixivisionNoise(host, path)) {
+                                return new WebResourceResponse(
+                                        "text/plain",
+                                        "utf-8",
+                                        new ByteArrayInputStream(new byte[0])
+                                );
+                            }
+                        }
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
                     @Override
                     public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                         super.onReceivedSslError(view, handler, error);
@@ -348,7 +370,7 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
 
                     @Override
                     public void onPageFinished(WebView view, String url) {
-                        boolean shouldInjectCSS = mContext.getResources().getBoolean(R.bool.is_night_mode) && url.startsWith(PIXIVISION_HEAD);
+                        boolean shouldInjectCSS = mContext.getResources().getBoolean(R.bool.is_night_mode) && isPixivisionUrl(url);
                         if(shouldInjectCSS){
                             injectCSS();
                         }
@@ -521,6 +543,30 @@ public class FragmentWebView extends BaseFragment<FragmentWebviewBinding> {
         }
     }
 
+
+    private static boolean isPixivisionUrl(@Nullable String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return false;
+        String host = Uri.parse(rawUrl).getHost();
+        if (host == null) return false;
+        String lowerHost = host.toLowerCase(Locale.US);
+        return lowerHost.equals("www.pixivision.net") || lowerHost.equals("pixivision.net");
+    }
+
+    private static boolean shouldBlockPixivisionNoise(@Nullable String host, @Nullable String path) {
+        if (host == null) return false;
+        String lowerHost = host.toLowerCase(Locale.US);
+        if (lowerHost.equals("www.googletagmanager.com")
+                || lowerHost.equals("googletagmanager.com")
+                || lowerHost.equals("connect.facebook.net")
+                || lowerHost.equals("platform.twitter.com")
+                || lowerHost.equals("pixon.ads-pixiv.net")
+                || lowerHost.equals("a.pixiv.org")
+                || lowerHost.endsWith(".errortrace.dev")
+                || lowerHost.equals("errortrace.dev")) {
+            return true;
+        }
+        return path != null && path.contains("sentry-browser");
+    }
 
     private void injectCSS() {
         try {

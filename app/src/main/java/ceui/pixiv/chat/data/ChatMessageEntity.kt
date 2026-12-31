@@ -48,7 +48,7 @@ data class ChatMessageEntity(
     @ColumnInfo(name = "local_key")
     val localKey: String,
 
-    /** Server autoincrement id; only present on rows that came from `/chat/history`. */
+    /** Server ID from history or a synchronously committed broadcast. */
     @ColumnInfo(name = "server_id")
     val serverId: Long? = null,
 
@@ -78,7 +78,7 @@ data class ChatMessageEntity(
     // ── Reply-to (quoted message) ─────────────────────────────────────
     // A message can quote one other message in the same room. The reference
     // is the quoted message's `(uid, client_msg_id)` — the only identity
-    // every message stably has on both ends (WS frames carry no server id),
+    // every message stably has on both ends (some WS frames lack a server ID),
     // and equal to the quoted row's own `localKey`, so "tap quote → jump to
     // original" is a plain localKey lookup in the current list.
     //
@@ -106,6 +106,10 @@ data class ChatMessageEntity(
 
     @ColumnInfo(name = "has_attachment", defaultValue = "0")
     val hasAttachment: Boolean = false,
+
+    /** Small server card (including rid). The full private snapshot stays off the history feed. */
+    @ColumnInfo(name = "forward_preview")
+    val forwardPreview: String? = null,
 ) {
     /** True when this message quotes another one (whether or not the original still exists). */
     val isReply: Boolean get() = replyToCmid != null
@@ -123,8 +127,10 @@ data class ChatMessageEntity(
 enum class SendState {
     /** Local optimistic insert; WS broadcast echo not received yet. */
     Sending,
+
     /** Server confirmed (echo received) or originated server-side. */
     Delivered,
+
     /** Send failed (WS send rejected; client must retry). */
     Failed,
 }

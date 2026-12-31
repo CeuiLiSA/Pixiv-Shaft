@@ -452,6 +452,15 @@
         <item name="android:fontFamily">@font/montserrat_extra_bold</item>
     </style>
 
+    <!-- TabLayout 必须继承 TextAppearance.Design.Tab 并显式给 textSize，否则 tabTextSize 解析为 0px 导致文字隐形 -->
+    <style name="UserV3TabTextAppearance" parent="TextAppearance.Design.Tab">
+        <item name="android:textSize">14sp</item>
+        <item name="textAllCaps">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="fontFamily">@font/montserrat_semi_bold</item>
+        <item name="android:fontFamily">@font/montserrat_semi_bold</item>
+    </style>
+
     <!-- ── 约稿方案详情页 (MD3-E) 分节样式;动态色(卡底/描边/强调)由 Fragment 用 V3Palette 注入 ── -->
     <style name="RequestDetailCard">
         <item name="android:layout_width">match_parent</item>

@@ -1,0 +1,715 @@
+/*
+ * VERSION A: 「画廊浮岛 · Editorial Bento Gallery」
+ * Architectural gallery header + 28px floating identity sheet + recessed 4-cell Bento metrics +
+ * inline expandable bio/translate/social icon bar + borderless underline tabs (ArtlistScopeTabBar) +
+ * 2-row V3TagFlowView filter strip.
+ */
+
+/* Floating top chrome + HARD frosted scroll-edge bar */
+.va-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 40px 14px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  transition: background 200ms var(--ease-standard), border-color 200ms;
+}
+
+.va-topbar.frosted {
+  background: var(--glass-chrome);
+  backdrop-filter: blur(26px) saturate(1.42);
+  -webkit-backdrop-filter: blur(26px) saturate(1.42);
+  border-bottom: 1px solid var(--hairline);
+  pointer-events: auto;
+}
+
+.va-nav-btn {
+  pointer-events: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--glass-on-photo);
+  border: 1px solid var(--glass-on-photo-border);
+  backdrop-filter: blur(14px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  position: relative;
+  transition: transform 200ms var(--spring), background 200ms, color 200ms, border-color 200ms;
+}
+
+.va-nav-btn:active { transform: scale(0.92); }
+
+.va-topbar.frosted .va-nav-btn {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  color: var(--ink);
+}
+
+.va-topbar.frosted .va-nav-btn:active {
+  background: var(--surface-2);
+}
+
+.va-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.va-folder-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-size: 9.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--surface);
+}
+
+.va-mini-identity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-standard), transform 220ms var(--ease-standard);
+}
+
+.va-topbar.frosted .va-mini-identity {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.va-mini-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 50%, transparent);
+  flex-shrink: 0;
+}
+
+.va-mini-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.va-mini-follow {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--primary);
+  color: var(--primary-ink);
+  transition: transform 180ms var(--spring);
+}
+
+.va-mini-follow.following {
+  background: var(--tint);
+  color: var(--on-tint);
+}
+
+.va-mini-follow:active { transform: scale(0.94); }
+
+/* Gallery Banner Stage */
+.va-banner-stage {
+  position: relative;
+  width: 100%;
+  height: 192px;
+  overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 42%, var(--hero)), var(--hero));
+  cursor: pointer;
+}
+
+.va-banner-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 400ms var(--ease-standard);
+}
+
+.va-banner-stage:active .va-banner-img {
+  transform: scale(1.02);
+}
+
+.va-banner-top-scrim {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 92px;
+  background: var(--scrim-photo-top);
+  pointer-events: none;
+}
+
+.va-banner-bottom-fade {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 76px;
+  background: linear-gradient(180deg, transparent 0%, rgba(12, 11, 20, 0.28) 100%);
+  pointer-events: none;
+}
+
+.va-banner-fallback-chip {
+  position: absolute;
+  left: 14px;
+  bottom: 34px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-on-photo);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--glass-on-photo-border);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Signature 28px Overlapping Editorial Identity Sheet */
+.va-identity-sheet {
+  position: relative;
+  z-index: 6;
+  margin-top: -26px;
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+  background:
+    radial-gradient(360px 140px at 14% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 72%),
+    var(--bg);
+  padding: 15px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.va-identity-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.va-avatar-wrap {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.va-avatar-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: var(--gold-ring);
+  padding: 2.5px;
+}
+
+.va-avatar-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--bg);
+  background: var(--surface-2);
+  display: block;
+}
+
+.va-avatar-wrap:not(.premium) .va-avatar-img {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary) 35%, transparent), 0 8px 20px -8px rgba(24, 18, 48, 0.28);
+}
+
+.va-premium-star {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--gold-ring);
+  border: 2.5px solid var(--bg);
+  color: #362200;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.va-name-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.va-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.va-display-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.va-official-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--official-bg);
+  color: var(--official-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.va-handle-uid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.va-uid-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background 160ms, color 160ms;
+}
+
+.va-uid-copy:active {
+  background: var(--tint);
+  color: var(--on-tint);
+}
+
+/* Badges & Status Row */
+.va-badges-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.va-chip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--hairline);
+}
+
+.va-chip-badge.gold {
+  background: var(--gold-soft);
+  color: var(--gold-ink);
+  border-color: color-mix(in srgb, var(--gold) 26%, transparent);
+}
+
+.va-chip-badge.accent {
+  background: var(--tint);
+  color: var(--on-tint);
+  border-color: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+.va-chip-badge.request {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 26%, transparent);
+  cursor: pointer;
+}
+
+.va-chip-badge.request:active {
+  transform: scale(0.96);
+}
+
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Primary + Secondary Action Bar */
+.va-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.va-follow-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 220ms var(--spring), border-radius 220ms var(--spring), background 180ms;
+}
+
+.va-follow-btn:active {
+  transform: scale(0.96);
+  border-radius: 15px;
+}
+
+.va-follow-btn.following {
+  background: var(--tint);
+  color: var(--on-tint);
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.va-follow-btn.self-cta {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+}
+
+.va-icon-action {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+  transition: transform 200ms var(--spring), background 160ms;
+}
+
+.va-icon-action:active {
+  transform: scale(0.93);
+  background: var(--surface-2);
+}
+
+.va-icon-action.has-count {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+  color: var(--on-tint);
+}
+
+.va-icon-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--bg);
+}
+
+/* Signature Recessed Bento Metrics Tray */
+.va-metrics-bento {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 11px 4px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+
+.va-metric-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 6px;
+  position: relative;
+  transition: transform 180ms var(--spring);
+}
+
+.va-metric-cell:active { transform: scale(0.95); }
+
+.va-metric-cell + .va-metric-cell::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  bottom: 20%;
+  width: 1px;
+  background: var(--hairline);
+}
+
+.va-metric-num {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.va-metric-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Inline Bio + Translate + Social Quick-Icon Strip */
+.va-bio-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.va-bio-text {
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--muted);
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.va-bio-text.clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.va-bio-text.translated {
+  color: var(--ink);
+}
+
+.va-bio-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.va-bio-tools-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.va-micro-pill {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 160ms, color 160ms, transform 180ms var(--spring);
+}
+
+.va-micro-pill:active { transform: scale(0.95); }
+
+.va-micro-pill.active {
+  background: var(--tint);
+  color: var(--on-tint);
+}
+
+.va-social-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.va-social-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  transition: transform 180ms var(--spring), border-color 160ms;
+}
+
+.va-social-dot:active {
+  transform: scale(0.92);
+  border-color: var(--primary);
+}
+
+/* Signature Borderless Editorial Underline Tab Bar (ArtlistScopeTabBar style) */
+.va-tabs-sticky {
+  position: sticky;
+  top: 88px;
+  z-index: 32;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+  transition: background 200ms;
+}
+
+.va-tabs-sticky.frosted {
+  background: var(--glass-chrome);
+  backdrop-filter: blur(24px) saturate(1.38);
+  -webkit-backdrop-filter: blur(24px) saturate(1.38);
+}
+
+.va-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 12px;
+  scrollbar-width: none;
+}
+
+.va-tabs-scroll::-webkit-scrollbar { display: none; }
+
+.va-tab {
+  position: relative;
+  min-height: 44px;
+  padding: 10px 10px 11px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: color 180ms var(--ease-standard);
+}
+
+.va-tab-count {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.va-tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.va-tab[aria-selected="true"] .va-tab-count {
+  color: var(--primary);
+  opacity: 1;
+}
+
+.va-tab[aria-selected="true"]::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+/* 2-Row Compact V3TagFlowView Bar */
+.va-tag-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px 10px;
+}
+
+.va-tag-chip {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 180ms var(--spring), background 160ms, border-color 160ms;
+}
+
+.va-tag-chip:active { transform: scale(0.95); }
+
+.va-tag-chip .tag-trans {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+}
+
+.va-tag-chip.selected {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--primary) 36%, transparent);
+  color: var(--on-tint);
+}
+
+.va-tag-chip.selected .tag-trans {
+  color: var(--on-tint);
+  opacity: 0.85;
+}
+
+.va-tag-chip.adv-search {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+  color: var(--on-tint);
+}

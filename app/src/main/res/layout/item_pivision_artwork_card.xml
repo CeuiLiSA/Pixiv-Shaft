@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  V3 策展作品展陈卡（22dp 圆角 settingsCardBg + 1px hairline + clipToOutline）：
+  顶部全宽作品舞台（左上 01 序号毛玻璃微标 + 超长图右下提示胶囊）+
+  底部画师身份与快捷收藏条（40dp 描边头像 + 作品标题/画师名 + 48dp 收藏心形 + 详情箭头）+
+  可选评语区（hairline 分隔）。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/column_wrap"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="18dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:id="@+id/card_root"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- 作品画布舞台 -->
+        <FrameLayout
+            android:id="@+id/artwork_stage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/v3_surface_2"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/artwork_image"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:minHeight="200dp"
+                android:scaleType="centerCrop" />
+
+            <!-- 左上序号微标 (01, 02...) -->
+            <TextView
+                android:id="@+id/artwork_index_badge"
+                style="@style/textMontserratBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="12dp"
+                android:fontFeatureSettings="tnum"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="3.5dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                tools:text="01" />
+
+            <!-- 竖向超长图提示胶囊 -->
+            <TextView
+                android:id="@+id/vertical_long_badge"
+                style="@style/textMontserratSemiBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="12dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="@string/pivision_v3_long_image_badge"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- 策展元信息底条 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="10dp">
+
+            <FrameLayout
+                android:id="@+id/artist_avatar_hit"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="-4dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/artist_avatar"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="center"
+                    android:padding="0.75dp"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                    app:strokeColor="?attr/colorPrimary"
+                    app:strokeWidth="1.5dp" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/artwork_meta_hit"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingVertical="4dp">
+
+                <TextView
+                    android:id="@+id/artwork_title"
+                    style="@style/textMontserratBold"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/v3_text_1"
+                    android:textSize="15sp"
+                    tools:text="イブ・クリス" />
+
+                <TextView
+                    android:id="@+id/artist_name"
+                    style="@style/textMontserratMedium"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="12.5sp"
+                    tools:text="piyopoyo" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/bookmark_btn_wrap"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:clickable="true"
+                android:contentDescription="@string/pivision_v3_bookmark_artwork"
+                android:focusable="true">
+
+                <View
+                    android:id="@+id/bookmark_btn_bg"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_gravity="center" />
+
+                <ImageView
+                    android:id="@+id/bookmark_icon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_like_heart_outline" />
+
+                <ProgressBar
+                    android:id="@+id/bookmark_progress"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- 可选策展评语 -->
+        <LinearLayout
+            android:id="@+id/commentary_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/commentary_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginHorizontal="14dp" />
+
+            <TextView
+                android:id="@+id/commentary_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.48"
+                android:paddingHorizontal="14dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="13dp"
+                android:textColor="@color/v3_text_2"
+                android:textColorLink="?attr/colorPrimary"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+</FrameLayout>

@@ -139,7 +139,8 @@ public class Manager {
      */
     private final java.util.Set<String> activeStageKeys = ConcurrentHashMap.newKeySet();
     /**
-     * "已经置 DOWNLOADING、但 [handles] 还没登记"的 uuid 集合。
+     * "已经置 DOWNLOADING、但 [handles] 还没登记"的派发。暂停后立即恢复仍用同一 uuid，
+     * 因此每次派发都要有独立的身份，旧的文件准备结果不能启动或终结新任务。
      *
      * {@link #pumpAvailableSlots} 里 {@code setState(DOWNLOADING)} 是同步的，而句柄要绕
      * IO 线程 + 主线程一跳才落到 [handles]（实测 19–161ms）。这段窗口里
@@ -147,12 +148,34 @@ public class Manager {
      * → 翻 INIT → 再派发一次 → 同 uuid 两条传输抢同一个 stage 文件 / targetUri。
      *
      * 生命周期：
-     *   - {@link #pumpAvailableSlots} 置 DOWNLOADING 时 add；
+     *   - {@link #pumpAvailableSlots} 置 DOWNLOADING 时登记；
      *   - 句柄登记（{@link #registerHandle}）时 remove —— 窗口到此为止；
      *   - 任务终结（{@link #complete}）时 remove —— 覆盖"派发失败、根本没建句柄"的路径；
      *   - {@link #stopAll()} 时整体 clear —— 停止后所有 item 都 paused，不参与误判。
      */
-    private final java.util.Set<String> dispatching = ConcurrentHashMap.newKeySet();
+    private final Map<String, PendingDispatch> dispatching = new ConcurrentHashMap<>();
+
+    final class PendingDispatch {
+        private final String uuid;
+
+        PendingDispatch(DownloadItem item) {
+            uuid = item.getUuid();
+            dispatching.put(uuid, this);
+        }
+
+        boolean isCurrent() {
+            return dispatching.get(uuid) == this;
+        }
+
+        void post(Runnable action) {
+            postMain(() -> {
+                // 与暂停互斥，检查通过后到句柄登记前不能再出现无人负责的窗口。
+                synchronized (Manager.this) {
+                    if (isCurrent()) action.run();
+                }
+            });
+        }
+    }
     private boolean isRunning = false;
     /**
      * 全局泵关着（[isRunning] == false）时，用户在详情页 FAB 点名放行的作品 id（{@link #startIllust}）。
@@ -747,16 +770,22 @@ public class Manager {
         return pages;
     }
 
-    // 主线程移除已完成页时记账，取消、清空、失败均不算成功。批量页由队列按作品记一次。
+    // 主线程移除已完成页时记账，取消、清空、失败均不算成功。批量页单列供整队暂停时手动放行。
     private long completedPages;
+    private long completedBatchPages;
 
     public long getCompletedPages() {
         return completedPages;
     }
 
+    public long getCompletedBatchPages() {
+        return completedBatchPages;
+    }
+
     private synchronized boolean removeCompletedPage(DownloadItem item) {
         if (!content.remove(item)) return false;
-        if (!item.isSilent()) completedPages++;
+        if (item.isSilent()) completedBatchPages++;
+        else completedPages++;
         return true;
     }
 
@@ -797,7 +826,7 @@ public class Manager {
         }
         if (s == DownloadItem.DownloadState.DOWNLOADING
                 && !handles.containsKey(item.getUuid())
-                && !dispatching.contains(item.getUuid())) {
+                && !dispatching.containsKey(item.getUuid())) {
             // 只翻状态。**不再** setNonius(0) / setCurrentSize(0) —— 来这里的两种场景：
             //   - 用户 pause → resume：stage 文件仍在 cacheDir，下次 downloadOne 用
             //     stageFile.length() 做 Range 头续传，第一个 chunk 进度直接回到原值
@@ -816,7 +845,7 @@ public class Manager {
         }
     }
 
-    public void stopAll() {
+    public synchronized void stopAll() {
         for (DownloadItem item : contentSnapshot()) {
             if (item != null && !item.isFailed()) {
                 item.setPaused(true);
@@ -871,12 +900,13 @@ public class Manager {
      * 别把「不自动下载」也塞进这条路：它没有任何自动唤醒源（回到 Wi-Fi 也不会替它启动），
      * 入列时已按暂停态呈现（见 [DownloadLimitTypeUtil.enqueueAsPaused]），与本方法无关。
      */
-    public void parkForNetwork() {
+    public synchronized void parkForNetwork() {
         // 先熄火再取消：cancel 触发的 onFinally 会调 pumpAvailableSlots，
         // isRunning=false 让那一轮直接 return，避免又派发出去。
         // 详情页单独放行的作品也一并收回：离开 Wi-Fi 后同样退回等待，要走流量需用户再点一次。
         isRunning = false;
         releasedIllusts.clear();
+        dispatching.clear();
         for (DownloadTask d : new ArrayList<>(handles.values())) {
             try { d.cancel(); } catch (Exception ignored) {}
         }
@@ -891,7 +921,8 @@ public class Manager {
         ManagerReactive.invalidate();
     }
 
-    public void stopOne(String uuid){
+    public synchronized void stopOne(String uuid){
+        PendingDispatch pending = dispatching.remove(uuid);
         for (DownloadItem item : contentSnapshot()) {
             if(item.getUuid().equals(uuid)){
                 item.setPaused(true);
@@ -903,6 +934,8 @@ public class Manager {
         if (d != null) {
             try { d.cancel(); } catch (Exception ignored) {}
         }
+        // 尚未创建的句柄不会回调 onFinally，也要把空出来的槽位让给下一页。
+        if (pending != null) postMain(this::pumpAvailableSlots);
         ManagerReactive.invalidate();
     }
 
@@ -1020,11 +1053,11 @@ public class Manager {
         next.setState(DownloadItem.DownloadState.DOWNLOADING);
         // 同一临界区内标记"正在派发"：句柄登记要绕 IO→主线程一跳才完成，这中间
         // resurrectIfStranded 不能把这条当成 stranded（详见 dispatching 字段注释）。
-        dispatching.add(next.getUuid());
+        PendingDispatch pending = new PendingDispatch(next);
         // 兼容字段：第一个进入的当前下载 = 老 API 返回的 currentIllustID/uuid
         currentIllustID = next.getIllust().getId();
         uuid = next.getUuid();
-        downloadOne(mContext, next);
+        downloadOne(mContext, next, pending);
     }
 
     /** 当前正在传输的 page 数（state=DOWNLOADING 且 !paused）。 */
@@ -1063,7 +1096,7 @@ public class Manager {
         return false;
     }
 
-    private void downloadOne(Context context, DownloadItem downloadItem) {
+    private void downloadOne(Context context, DownloadItem downloadItem, PendingDispatch pending) {
         Common.showLog("[DL-CACHE] downloadOne enter uuid=" + downloadItem.getUuid()
                 + " name=" + downloadItem.getName() + " url=" + downloadItem.getUrl());
         // 这里刻意**不做**网络闸门：口径是「闸门只守自动启动」。能走到 downloadOne，
@@ -1093,6 +1126,7 @@ public class Manager {
         // SAF factory 创建、文件查询、insert 全部在 IO 线程执行，
         // 避免 172P 连续下载时 SAF 操作阻塞主线程。
         IO.execute(() -> {
+            if (!pending.isCurrent()) return;
             DownloadFileFactory factory;
             try {
                 // SAF 与否只认 V3 下载配置，不读遗留 downloadWay（#984）；
@@ -1105,7 +1139,7 @@ public class Manager {
             } catch (Exception e) {
                 Common.showLog("[DL] factory init failed: " + e);
                 e.printStackTrace();
-                postMain(() -> {
+                pending.post(() -> {
                     DownloadToasts.show(DownloadToastKind.STORAGE_UNAVAILABLE,
                             mContext.getString(R.string.string_365));
                     analytics().illustDownloadStorageFailed();
@@ -1145,8 +1179,8 @@ public class Manager {
 
             if (shouldSkip) {
                 Common.showLog("[DL] skip download (already exists), illust=" + downloadItem.getIllust().getId());
-                complete(downloadItem, true);
-                postMain(() -> {
+                pending.post(() -> {
+                    complete(downloadItem, true);
                     removeCompletedPage(downloadItem);
                     ManagerReactive.invalidate();
                     pumpAvailableSlots();
@@ -1169,6 +1203,7 @@ public class Manager {
             } else {
                 // 直写路径先解析目标。GIF factory 每次派发都会重建，insert 前 query 尚无 Uri。
                 long fileSize = MediaStoreUtil.length(factory.query(), context);
+                if (!pending.isCurrent()) return;
                 Uri opened;
                 try {
                     opened = factory.insert();
@@ -1179,7 +1214,7 @@ public class Manager {
                     // 失败时会先 delete row 再抛），但 factory 还可能维护额外状态 ——
                     // 调一次 abandonWrite 兜底，幂等 + 内部判空。
                     try { factory.abandonWrite(); } catch (Exception ignored) {}
-                    postMain(() -> {
+                    pending.post(() -> {
                         DownloadToasts.show(DownloadToastKind.STORAGE_UNAVAILABLE,
                                 mContext.getString(R.string.string_365));
                         analytics().illustDownloadStorageFailed();
@@ -1191,7 +1226,7 @@ public class Manager {
                 if (opened == null) {
                     Common.showLog("[DL] factory.insert() returned null targetUri");
                     try { factory.abandonWrite(); } catch (Exception ignored) {}
-                    postMain(() -> {
+                    pending.post(() -> {
                         DownloadToasts.show(DownloadToastKind.STORAGE_UNAVAILABLE,
                                 mContext.getString(R.string.string_365));
                         analytics().illustDownloadStorageFailed();
@@ -1209,7 +1244,7 @@ public class Manager {
             }
 
             // 回主线程启动下载链（handle 赋值需要在一致的线程）
-            postMain(() ->
+            pending.post(() ->
                 startDownloadChain(context, downloadItem, factory, targetUri, dlUrl, passSize, staged));
         });
     }
@@ -2220,7 +2255,7 @@ public class Manager {
      * 把它翻 INIT，复现同 uuid 两条传输。
      */
     public boolean isRunningHandle(String uuid) {
-        return handles.containsKey(uuid) || dispatching.contains(uuid);
+        return handles.containsKey(uuid) || dispatching.containsKey(uuid);
     }
 
     /**

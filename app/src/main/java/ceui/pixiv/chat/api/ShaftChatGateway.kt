@@ -1,25 +1,28 @@
 package ceui.pixiv.chat.api
 
 import android.app.Application
+import androidx.lifecycle.asFlow
 import ceui.lisa.BuildConfig
+import ceui.pixiv.auth.DebugAppAuthorization
+import ceui.pixiv.auth.ShaftSourceAuthorization
 import ceui.pixiv.chat.core.ChatMessageStream
 import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.chat.data.ChatMessageDao
 import ceui.pixiv.chat.data.ChatMessageEntity
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.ShaftHmac
 import ceui.pixiv.websocket.IncomingMessage
 import ceui.pixiv.websocket.WebSocketConfig
+import ceui.pixiv.websocket.WebSocketEvent
 import ceui.pixiv.websocket.WebSocketManager
 import ceui.pixiv.websocket.WebSocketState
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import androidx.lifecycle.asFlow
-import ceui.pixiv.session.SessionManager
-import ceui.pixiv.auth.DebugAppAuthorization
-import ceui.pixiv.auth.ShaftSourceAuthorization
-import ceui.pixiv.shaftapi.ShaftHmac
-import ceui.pixiv.websocket.WebSocketEvent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,9 +39,6 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Application-scoped gateway for the shaft-api-v2 chat WebSocket.
@@ -104,6 +104,16 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
     val globalSendEnabled: StateFlow<Boolean> get() = _globalSendEnabled
 
     /**
+     * The pixiv uid that the live WebSocket handshake actually authenticated as
+     * (populated from the server's `hello` frame and cleared whenever the socket
+     * leaves [WebSocketState.Connected]). Lets callers like [ceui.pixiv.chat.forward.ChatForwardManager]
+     * confirm the live connection matches [SessionManager.loggedInUid] after an
+     * account switch instead of dispatching frames under a stale identity.
+     */
+    private val _connectedUid = MutableStateFlow<Long?>(null)
+    val connectedUid: StateFlow<Long?> get() = _connectedUid
+
+    /**
      * The chat room the user is currently looking at (`ChatListViewModel.room`:
      * "global" or a 1v1 thread id), or null when no chat fragment is foreground.
      * The fragment maintains it from its own onResume/onPause — the authoritative
@@ -166,9 +176,14 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
             Timber.tag(TAG).i("HMAC secret not configured — chat WS disabled for this build (fork mode)")
             flowOf(false)
         } else {
-            SessionManager.loggedInAccount.asFlow()
-                .map { account -> (account?.user?.id ?: 0L) > 0L }
-                .distinctUntilChanged()
+            // Key on the actual uid (not Boolean `uid > 0`) so switching directly
+            // from account A to account B tears down A's WS and connects a fresh
+            // socket authenticated as B; token refreshes keeping the same uid
+            // still collapse via distinctUntilChanged().
+            accountUidReadyFlow(
+                SessionManager.loggedInAccount.asFlow()
+                    .map { account -> account?.user?.id ?: 0L },
+            )
         }
 
         WebSocketManager(
@@ -207,6 +222,7 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
         startAlwaysOnPersister()
         startFatalAuthMonitor()
         startGlobalSendStateTracker()
+        startConnectedUidTracker()
 
         // 收到 DM 消息时短震一下。subscribe 到同一份 manager.incoming SharedFlow,
         // 跟 persister / banner bridge 共用单 socket,无额外开销。
@@ -319,6 +335,23 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
         }
     }
 
+    private fun startConnectedUidTracker() {
+        scope.launch {
+            merge(
+                manager.state,
+                stream.helloFrames,
+            ).collect { event ->
+                when (event) {
+                    is WebSocketState -> if (event !is WebSocketState.Connected) {
+                        _connectedUid.value = null
+                    }
+                    is ChatFrame.Hello -> _connectedUid.value = event.uid
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     /**
      * Periodic state log so OkHttp's invisible RFC ping/pong has a
      * visible app-level analogue. 30s aligns with the configured
@@ -354,6 +387,13 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
     val state: StateFlow<WebSocketState> get() = manager.state
     val incoming: Flow<IncomingMessage> get() = manager.incoming
     val chatStream: ChatMessageStream<ChatMessageEntity> get() = stream
+    val msgFrames: Flow<ChatFrame.Msg> get() = stream.msgFrames
+    internal val accountUids: Flow<Long>
+        get() = SessionManager.loggedInAccount.asFlow().map { it?.user?.id ?: 0L }.distinctUntilChanged()
+
+    internal fun sendForward(actor: Long, frame: String): Boolean =
+        actor == SessionManager.loggedInUid && actor == connectedUid.value && manager.send(frame)
+
     val helloFrames: Flow<ChatFrame.Hello> get() = stream.helloFrames
     val errorFrames: Flow<ChatFrame.Err> get() = stream.errorFrames
     val typingFrames: Flow<ChatFrame.Typing> get() = stream.typingFrames
@@ -463,3 +503,22 @@ class ShaftChatGateway @Inject constructor(private val app: Application) {
         return accepted
     }
 }
+
+/**
+ * Convert a stream of logged-in uids (`<= 0` means signed out) into the
+ * `WebSocketManager.loggedIn` signal:
+ *  - signed out (`<= 0`) -> emits `false`
+ *  - first sign-in (`uid > 0`) -> emits `false` (no-op) then `true`
+ *  - direct account switch (`uidA -> uidB`) -> emits `false` (closes A's WS)
+ *    then `true` (builds and connects B's WS)
+ *  - token refresh / profile sync for the same uid -> suppressed by
+ *    [distinctUntilChanged], keeping the existing connection alive
+ */
+internal fun accountUidReadyFlow(uids: Flow<Long>): Flow<Boolean> =
+    uids
+        .map { uid -> uid.takeIf { it > 0L } }
+        .distinctUntilChanged()
+        .transform { uid ->
+            emit(false)
+            if (uid != null) emit(true)
+        }

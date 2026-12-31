@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 编辑正文段落：15sp 可读字号，自然行距 1.54 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/column_wrap"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="18dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:id="@+id/paragraph_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingMultiplier="1.54"
+        android:textColor="@color/v3_text_1"
+        android:textColorLink="?attr/colorPrimary"
+        android:textSize="15sp"
+        tools:text="pixiv 上有许多来自创作者投稿的优秀作品。" />
+</FrameLayout>

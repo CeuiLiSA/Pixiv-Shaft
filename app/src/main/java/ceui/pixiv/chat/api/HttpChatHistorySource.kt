@@ -6,10 +6,12 @@ import ceui.pixiv.chat.core.ChatHistorySource
 import ceui.pixiv.chat.core.MessagePage
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
-import retrofit2.HttpException
-import timber.log.Timber
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.shaftapi.ShaftHmac
 import java.io.IOException
 import javax.net.ssl.SSLException
+import retrofit2.HttpException
+import timber.log.Timber
 
 /**
  * Production [ChatHistorySource] backed by [ShaftChatApi].
@@ -43,7 +45,13 @@ class HttpChatHistorySource(
         Timber.tag(TAG).i("→ GET /chat/history room=%s limit=%d before=%s", room, limit, before)
         val t0 = System.nanoTime()
         return runCatching {
-            api.history(room = room, limit = limit, before = before)
+            if (room == ChatThreadId.ROOM_GLOBAL) {
+                api.history(room, limit, before)
+            } else {
+                val uid = SessionManager.loggedInUid
+                val ts = System.currentTimeMillis().toString()
+                api.history(room, limit, before, ShaftHmac.signClientIdTs(uid.toString(), ts), uid, ts)
+            }
         }.fold(
             onSuccess = { resp ->
                 val apiMs = (System.nanoTime() - t0) / 1_000_000.0
@@ -55,7 +63,9 @@ class HttpChatHistorySource(
                 val newestTs = resp.items.lastOrNull()?.ts
                 Timber.tag(TAG).i(
                     "← /chat/history room=%s %d items in %.1fms ts=[%s..%s] nextCursor=%s",
-                    resp.room, entities.size, apiMs,
+                    resp.room,
+                    entities.size,
+                    apiMs,
                     oldestTs?.toString() ?: "-",
                     newestTs?.toString() ?: "-",
                     nextCursor ?: "(end)",
@@ -83,6 +93,7 @@ class HttpChatHistorySource(
             illustId = item.illust_id,
             stickerId = item.sticker_id,
             hasAttachment = item.has_attachment,
+            forwardPreview = item.forward_record?.toString(),
             ts = item.ts,
             state = SendState.Delivered,
             replyToUid = item.reply_to?.uid,

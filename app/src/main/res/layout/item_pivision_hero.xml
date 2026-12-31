@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  特辑详情页顶部画廊幕布 + 28dp 重叠浮岛头卡（对齐 activity_user_v3.xml 构图）：
+  232dp 封面幕布直顶状态栏 + 正向 marginTop="204dp" 28dp 顶圆角浮岛纸片 +
+  分类/日期 + 22sp Bold 标题 + 3 格对称 Bento 指标条 + 可展开/可原位翻译的编辑导语。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/hero_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <!-- 232dp 画廊封面幕布 -->
+    <FrameLayout
+        android:id="@+id/banner_stage"
+        android:layout_width="match_parent"
+        android:layout_height="232dp">
+
+        <View
+            android:id="@+id/banner_placeholder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <ImageView
+            android:id="@+id/banner_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <View
+            android:id="@+id/banner_top_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_gravity="top"
+            android:background="@drawable/bg_v3_banner_top_scrim" />
+
+        <View
+            android:id="@+id/banner_bottom_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="68dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_v3_banner_bottom_scrim" />
+
+        <TextView
+            android:id="@+id/banner_brand_badge"
+            style="@style/textMontserratSemiBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="18dp"
+            android:layout_marginBottom="38dp"
+            android:letterSpacing="0.06"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="@string/pivision_v3_brand_badge"
+            android:textColor="#FFFFFFFF"
+            android:textSize="11sp" />
+    </FrameLayout>
+
+    <!-- 28dp 顶圆角重叠浮岛纸片 -->
+    <FrameLayout
+        android:id="@+id/editorial_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="204dp">
+
+        <LinearLayout
+            android:id="@+id/editorial_header_column"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="10dp">
+
+            <!-- 分类语义胶囊 + 发布日期 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/category_pill"
+                    style="@style/textMontserratBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:textSize="11.5sp"
+                    android:visibility="gone"
+                    tools:text="插画"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/publish_date"
+                    style="@style/textMontserratMedium"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="12.5sp"
+                    android:visibility="gone"
+                    tools:text="2026.12.31"
+                    tools:visibility="visible" />
+            </LinearLayout>
+
+            <!-- 特辑主标题 -->
+            <TextView
+                android:id="@+id/article_title"
+                style="@style/textMontserratBold"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:lineSpacingMultiplier="1.26"
+                android:textColor="@color/v3_text_1"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                tools:text="盛装打扮，华丽登场 - 派对礼服插画特辑 -" />
+
+            <!-- 3 格对称 Editorial Bento 指标卡 -->
+            <LinearLayout
+                android:id="@+id/metrics_bento"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="11dp"
+                android:visibility="gone" />
+
+            <!-- 编辑导语 + 原位翻译微胶囊 -->
+            <LinearLayout
+                android:id="@+id/lead_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/lead_accent_rail"
+                        android:layout_width="3dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginTop="3dp"
+                        android:layout_marginEnd="11dp"
+                        android:layout_marginBottom="3dp" />
+
+                    <TextView
+                        android:id="@+id/lead_text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:lineSpacingMultiplier="1.5"
+                        android:textColor="@color/v3_text_1"
+                        android:textColorLink="?attr/colorPrimary"
+                        android:textSize="14.5sp"
+                        tools:text="华丽的派对场合，当然少不了漂亮的派对礼服。" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/lead_toolbar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/lead_toggle"
+                        style="@style/textMontserratSemiBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:gravity="center"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="11dp"
+                        android:text="@string/v3_desc_expand"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="11.5sp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/lead_translate"
+                        style="@style/textMontserratSemiBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="11dp"
+                        android:text="@string/string_translate_caption"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 含网页互动组件时的温和提示条 -->
+            <LinearLayout
+                android:id="@+id/unsupported_notice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/unsupported_notice_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/pivision_v3_interactive_notice"
+                    android:textSize="12.5sp" />
+
+                <ImageView
+                    android:id="@+id/unsupported_notice_chevron"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_v3_chevron_24" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </FrameLayout>
+
+</FrameLayout>

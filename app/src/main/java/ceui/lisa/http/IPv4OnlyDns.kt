@@ -14,6 +14,8 @@ internal val IPV4_ONLY_HOSTS = setOf(
     "oauth.secure.pixiv.net",
     "www.pixiv.net",
     "comic.pixiv.net",
+    "www.pixivision.net",
+    "embed.pixiv.net",
 )
 
 /**

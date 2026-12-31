@@ -182,7 +182,7 @@ private fun deriveWsBase(httpBase: String): String =
 
 ### 3.1 客户端 → 服务端
 
-#### `msg` — 发消息(唯一的"写"操作)
+#### `msg` — 发消息
 
 公共房:
 ```json
@@ -211,7 +211,27 @@ private fun deriveWsBase(httpBase: String): String =
 {"kind":"msg","room":"global","client_msg_id":"<UUID>","text":"同意","reply_to":{"uid":12345,"client_msg_id":"<原消息 UUID>"}}
 ```
 
-整帧 ≤ **4096 UTF-16 单元**(ASCII ≈ 4 KB / 中文 ≈ 12 KB UTF-8)。超就 `err.frame_too_large`。
+服务端按 `raw.length` 限制整帧最多 12,288 个 UTF-16 单元，超限返回 `err.frame_too_large`。
+
+#### `forward` — 手动逐条转发、合并转发和留言
+
+发给不同收件人的每条消息和留言都使用独立的 `client_msg_id`。`actor` 必须与当前连接的账号相同。目标沿用 `msg` 的 `to_uid` 或 `room`。
+
+```json
+{"kind":"forward","actor":22,"to_uid":33,"client_msg_id":"fwd_example_01","mode":"merge","refs":[[11,"source_01"],[22,"source_02"]],"title":"聊天记录","prefix":"[聊天记录]"}
+{"kind":"forward","actor":22,"to_uid":33,"client_msg_id":"fwd_example_02","mode":"copy","refs":[[11,"source_03"]],"path":[1,0]}
+{"kind":"forward","actor":22,"to_uid":33,"client_msg_id":"fwd_example_03","mode":"comment","text":"请看这段记录"}
+```
+
+- `refs` 中每项为原作者 UID 和原消息 `client_msg_id`。没有客户端 ID 时可用数值型服务端消息 ID。服务端读取同一来源会话中当前用户可见且仍在保留期内的消息。
+- `merge` 最多合并 100 条，按原时间及消息 ID 排序。私聊可用 `names` 提供匿名作者的展示名。服务端保存独立快照，限制为 4 MiB、12 层、500 组相册。超限返回 `forward_too_large`。
+- `copy` 每次复制一条原消息。可选 `path` 是从原卡片开始的逐层下标，从 0 起算。空路径复制整条消息。Android 逐条转发最多选 9 条，最多选 9 个聊天，依次等待回声后再发下一条。每个收件人最后可以收到一条 `comment`，上限为 500 个 UTF-16 单元。
+- 照片由媒体服务按目标重新绑定，保留各相册顺序。缺少原消息或原相册时分别返回 `forward_source_unavailable` 或 `attachment_not_found`，停止当前收件人的后续发送。其他可用收件人继续发送。
+- 成功时服务端在事务提交后广播带 `id` 的 `msg`。超时和手动重试沿用原 ID，已提交的命令只向重试连接回送确认。旧服务返回 `unknown_kind` 时提示暂不支持转发。
+
+合并卡片的 `text` 只含可读摘要。`forward_record` 包含前 4 条预览和 `rid`。私聊历史请求须携带有效签名和会话身份才能返回预览。完整记录通过 `GET /api/v1/chat/records/{rid}?uid=…&ts=…` 加 `X-Shaft-Sign` 读取，签名方式同会话列表。详情接口独立校验会话成员资格，签名失败返回 401，无权访问或记录过期返回 404。Android 保留旧版内嵌记录的读取能力。
+
+上线顺序为 Tokyo 媒体服务、`shaft-api-v2`、Android 客户端。
 
 #### `ping` — 应用层心跳(可选)
 
@@ -256,7 +276,7 @@ private fun deriveWsBase(httpBase: String): String =
 
 **关键**:
 - **`reply_to` 是服务端下发的快照**:接收端不需要本地有那条原消息就能渲染引用块(新装 / 没翻到那么远的历史都一样)。`text:null` 渲染成「原消息已不可用」。点击引用块 → 按 `client_msg_id` 在本地列表里找原消息跳转,找不到就提示不在已加载记录里
-- **没有 server-issued `id`** —— DB autoincrement id 异步分配,广播时还没有。客户端用 `client_msg_id` 做对账锚点;真要拿 `id` 走 `/history`
+- 普通文本可能在落库前广播。客户端用 `client_msg_id` 对账，需获取服务端 `id` 时可拉取 `/history`。手动转发回声始终带 `id`。
 - **自己发的消息也走这条回来** —— UI 应当以这条为渲染源("回声 = 隐式 ACK"),不要双渲染 optimistic + 回声
 - **`room` 字段必看**:单 WS 多会话场景下,客户端按 `room` 分桶到对应聊天窗口
 
@@ -275,7 +295,7 @@ private fun deriveWsBase(httpBase: String): String =
 
 | code | 触发条件 | 客户端建议处理 |
 |---|---|---|
-| `frame_too_large` | 帧 > 4096 UTF-16 单元 | 客户端先卡 4096 别让用户发出 |
+| `frame_too_large` | 帧超过 12,288 个 UTF-16 单元 | 缩短请求后再发 |
 | `bad_json` | 不是合法 JSON | 客户端 bug,记日志 |
 | `bad_envelope` | JSON 不是对象 / 是数组 | 同上 |
 | `unknown_kind` | `kind` 不在 `msg`/`ping` 内 | 同上 |
@@ -649,8 +669,8 @@ val chatWs: OkHttpClient = OkHttpClient.Builder()
 
 | 项 | 现状 | 解决方向 |
 |---|---|---|
-| **1v1 /history 无 ACL** | 任何人知道两个 uid 就能查私聊历史 | 加 `?with_uid=X` 走 HMAC sig,server 派生 room — TODO |
-| 没有 server-issued message id 在广播帧 | 仅 client_msg_id;client 拿 `id` 要 /history | 改同步 INSERT 取 lastInsertRowid 后 publish,延迟 +1ms |
+| 私聊历史默认处于签名观察模式 | 未强制拦截普通历史请求 | 新客户端签名请求。合并记录详情独立强制鉴权 |
+| 普通文本广播可能缺少 `id` | 以 `client_msg_id` 对账 | 转发使用提交后广播 |
 | ~~改名要 reconnect 才生效~~ | ✅ **已修(R7)**:每条广播实时查 display_name,改名立即生效 | — |
 | 单 fork event loop 在 5k+ 全局广播时打满 | `deliverToAll` O(N) | uWebSockets.js 或 cluster + Redis pub/sub |
 | in-memory router 多机不通 | 单机部署 | broker.js 一文件换 Redis 实现 |

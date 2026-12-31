@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_v3_metric_works">Eserler</string>
+    <string name="user_v3_uid_format">UID %1$d</string>
+    <string name="user_v3_premium_chip">★ Premium</string>
+    <string name="user_v3_bio_original">Orijinal</string>
+    <string name="user_v3_muted_banner_text">Bu sanatçının eserleri gizlendi</string>
+    <string name="user_v3_muted_banner_action">Kaldır</string>
+    <string name="user_v3_self_profile_cta">Tam profili görüntüle</string>
+    <string name="user_v3_novel_banner_badge">Son romanın kapağı</string>
+    <string name="user_v3_search_tags_cd">Sanatçı etiketlerini ara</string>
+    <string name="user_v3_mute_subtitle">Eserleri öneri, arama ve sıralamalarda gizle</string>
+    <string name="user_v3_request_open_short">İsteklere açık</string>
+    <string name="user_v3_request_closed_short">Kapalı</string>
+    <string name="user_v3_request_status_label">İstek durumu</string>
+</resources>

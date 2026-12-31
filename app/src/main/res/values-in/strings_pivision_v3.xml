@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pivision_v3_metric_works">Karya</string>
+    <string name="pivision_v3_metric_artists">Kreator</string>
+    <string name="pivision_v3_metric_images">Gambar</string>
+    <string name="pivision_v3_metric_tags">Tag</string>
+    <string name="pivision_v3_metric_related">Terkait</string>
+    <string name="pivision_v3_metric_read_time">Waktu baca</string>
+    <string name="pivision_v3_read_minutes_value">%1$d mnt</string>
+    <string name="pivision_v3_section_tags">Tag artikel</string>
+    <string name="pivision_v3_section_related_default">Fitur terkait</string>
+    <string name="pivision_v3_long_image_badge">Gambar panjang · Lihat penuh ›</string>
+    <string name="pivision_v3_bookmark_artwork">Bookmark karya</string>
+    <string name="pivision_v3_share">Bagikan fitur</string>
+    <string name="pivision_v3_menu_open_webview">Buka di browser aplikasi</string>
+    <string name="pivision_v3_menu_open_external">Buka di browser eksternal</string>
+    <string name="pivision_v3_menu_copy_link">Salin tautan</string>
+    <string name="pivision_v3_menu_refresh">Muat ulang</string>
+    <string name="pivision_v3_footer_view_original">Lihat halaman asli di browser aplikasi</string>
+    <string name="pivision_v3_interactive_notice">Fitur ini memiliki elemen web interaktif. Buka di browser untuk melihat semuanya.</string>
+    <string name="pivision_v3_load_failed_title">Gagal memuat fitur</string>
+    <string name="pivision_v3_load_failed_desc">Periksa jaringan lalu coba lagi, atau buka halaman asli di browser aplikasi.</string>
+    <string name="pivision_v3_retry">Coba lagi</string>
+    <string name="pivision_v3_open_in_webview">Buka web</string>
+    <string name="pivision_v3_question_badge">Pertanyaan</string>
+</resources>

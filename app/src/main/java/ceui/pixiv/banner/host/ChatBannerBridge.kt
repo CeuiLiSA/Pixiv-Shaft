@@ -15,6 +15,7 @@ import ceui.pixiv.chat.api.ChatFrame
 import ceui.pixiv.chat.api.ChatFrameDecoder
 import ceui.pixiv.chat.api.ChatThreadId
 import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.websocket.IncomingMessage
 import kotlinx.coroutines.CancellationException
@@ -108,7 +109,7 @@ class ChatBannerBridge(
             return null
         }
         if (!hasBannerHost()) return null
-        val body = msg.text?.takeIf { it.isNotBlank() }
+        val body = msg.text?.let(ChatForwardRecordCodec::displaySummary)?.takeIf { it.isNotBlank() }
             ?: msg.illustId?.let { context.getString(R.string.chat_banner_shared_illust) }
             ?: return null
         val sender = msg.displayName?.takeIf { it.isNotBlank() } ?: "uid ${msg.uid}"

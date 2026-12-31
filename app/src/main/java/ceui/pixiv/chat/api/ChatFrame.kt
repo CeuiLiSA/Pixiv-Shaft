@@ -4,22 +4,11 @@ import com.google.gson.JsonParser
 import timber.log.Timber
 
 /**
- * Server → client WS frames per `docs/ws-chat-integration.md` §3.2.
- *
- * Four real kinds (`hello`/`msg`/`err`/`pong`) plus a fallback [Unknown]
- * for "got valid envelope but unrecognised kind" so the decoder never
- * silently drops or crashes the stream.
- *
- * **Identity model**: uid (`Long` pixiv user id) is the only identity.
- * The legacy 64-hex `client_id` is gone (`switch from room-subscribe model
- * to uid-routing`).
- */
-/**
  * Reference to (and, inbound, a snapshot of) a quoted message — the
  * `reply_to` object on `msg` frames and `/history` rows.
  *
  * Identity is `(uid, clientMsgId)`: the only handle every message stably
- * has on both ends (WS frames carry no server id), and equal to the quoted
+ * has on both ends (some WS frames lack a server ID), and equal to the quoted
  * row's local `localKey`.
  *
  * Outbound (client → server) only [uid] + [clientMsgId] are sent; the server
@@ -35,6 +24,17 @@ data class ChatReplyRef(
     val text: String? = null,
 )
 
+/**
+ * Server → client WS frames per `docs/ws-chat-integration.md` §3.2.
+ *
+ * Four real kinds (`hello`/`msg`/`err`/`pong`) plus a fallback [Unknown]
+ * for "got valid envelope but unrecognised kind" so the decoder never
+ * silently drops or crashes the stream.
+ *
+ * **Identity model**: uid (`Long` pixiv user id) is the only identity.
+ * The legacy 64-hex `client_id` is gone (`switch from room-subscribe model
+ * to uid-routing`).
+ */
 sealed interface ChatFrame {
 
     /**
@@ -78,6 +78,7 @@ sealed interface ChatFrame {
         val stickerId: Long? = null,
         val hasAttachment: Boolean = false,
         val serverId: Long? = null,
+        val forwardPreview: String? = null,
     ) : ChatFrame
 
     /**
@@ -184,19 +185,22 @@ object ChatFrameDecoder {
                 if (ts == null || uid == null || room == null) {
                     Timber.tag(TAG).w("msg frame missing ts/uid/room: %s", raw.take(120))
                     ChatFrame.Unknown(raw)
-                } else ChatFrame.Msg(
-                    room = room,
-                    uid = uid,
-                    displayName = obj.get("display_name")?.asStringOrNull(),
-                    clientMsgId = obj.get("client_msg_id")?.asStringOrNull(),
-                    text = obj.get("text")?.asStringOrNull(),
-                    illustId = obj.get("illust_id")?.asLongOrNull(),
-                    stickerId = obj.get("sticker_id")?.asLongOrNull(),
-                    hasAttachment = obj.get("has_attachment")?.asBooleanOrNull() == true,
-                    serverId = obj.get("id")?.asLongOrNull(),
-                    ts = ts,
-                    replyTo = obj.get("reply_to")?.let(::decodeReplyTo),
-                )
+                } else {
+                    ChatFrame.Msg(
+                        room = room,
+                        uid = uid,
+                        displayName = obj.get("display_name")?.asStringOrNull(),
+                        clientMsgId = obj.get("client_msg_id")?.asStringOrNull(),
+                        text = obj.get("text")?.asStringOrNull(),
+                        illustId = obj.get("illust_id")?.asLongOrNull(),
+                        stickerId = obj.get("sticker_id")?.asLongOrNull(),
+                        hasAttachment = obj.get("has_attachment")?.asBooleanOrNull() == true,
+                        forwardPreview = obj.get("forward_record")?.takeIf { it.isJsonObject }?.toString(),
+                        serverId = obj.get("id")?.asLongOrNull(),
+                        ts = ts,
+                        replyTo = obj.get("reply_to")?.let(::decodeReplyTo),
+                    )
+                }
             }
             "err" -> ChatFrame.Err(
                 code = obj.get("code")?.asStringOrNull() ?: "unknown",
@@ -213,20 +217,24 @@ object ChatFrameDecoder {
                 if (uid == null || room == null) {
                     Timber.tag(TAG).w("typing frame missing uid/room: %s", raw.take(120))
                     ChatFrame.Unknown(raw)
-                } else ChatFrame.Typing(
-                    room = room,
-                    uid = uid,
-                    displayName = obj.get("display_name")?.asStringOrNull(),
-                    state = obj.get("state")?.asStringOrNull() ?: "start",
-                    ts = obj.get("ts")?.asLongOrNull() ?: 0L,
-                )
+                } else {
+                    ChatFrame.Typing(
+                        room = room,
+                        uid = uid,
+                        displayName = obj.get("display_name")?.asStringOrNull(),
+                        state = obj.get("state")?.asStringOrNull() ?: "start",
+                        ts = obj.get("ts")?.asLongOrNull() ?: 0L,
+                    )
+                }
             }
             "global_send_state" -> {
                 val enabled = obj.get("enabled")?.asBooleanOrNull()
                 if (enabled == null) {
                     Timber.tag(TAG).w("global_send_state missing 'enabled': %s", raw.take(120))
                     ChatFrame.Unknown(raw)
-                } else ChatFrame.GlobalSendState(enabled = enabled)
+                } else {
+                    ChatFrame.GlobalSendState(enabled = enabled)
+                }
             }
             else -> ChatFrame.Unknown(raw).also {
                 Timber.tag(TAG).d("unknown kind=%s — ignored", kind)

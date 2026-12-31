@@ -13,8 +13,6 @@ import ceui.lisa.databinding.CellPivisionRailBinding
 import ceui.lisa.databinding.FragmentPivisionRailFeedBinding
 import ceui.lisa.utils.DensityUtil
 import ceui.lisa.utils.GlideUtil
-import ceui.lisa.utils.Params
-import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.lisa.view.HorizontalSpaceDecoration
 import ceui.pixiv.api.model.Article
 import ceui.pixiv.feeds.FeedArticleRailSkeletonView
@@ -25,10 +23,11 @@ import ceui.pixiv.feeds.FeedSkeletonView
 import ceui.pixiv.feeds.feedRenderer
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.viewBinding
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 发现页「pixivision 特辑」横向货架（feeds 框架版，替代 legacy FragmentPivisionHorizontal +
@@ -63,9 +62,8 @@ class PivisionRailFeedFragment : FeedFragment(R.layout.fragment_pivision_rail_fe
     // 缓存更新 / 宿主刷新后展示最新特辑，不能让 DiffUtil 把旧首卡留在原位。
     override val resetScrollOnRefresh: Boolean = true
 
-    override fun onCreateLayoutManager(): RecyclerView.LayoutManager {
-        return LinearLayoutManager(requireContext(), RecyclerView.HORIZONTAL, false)
-    }
+    override fun onCreateLayoutManager(): RecyclerView.LayoutManager =
+        LinearLayoutManager(requireContext(), RecyclerView.HORIZONTAL, false)
 
     override fun onListReady(listView: RecyclerView) {
         listView.setHasFixedSize(true)
@@ -75,9 +73,8 @@ class PivisionRailFeedFragment : FeedFragment(R.layout.fragment_pivision_rail_fe
         listView.addItemDecoration(HorizontalSpaceDecoration(DensityUtil.dp2px(12.0f)))
     }
 
-    override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView {
-        return FeedArticleRailSkeletonView(requireContext())
-    }
+    override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView =
+        FeedArticleRailSkeletonView(requireContext())
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -115,22 +112,13 @@ class PivisionRailFeedFragment : FeedFragment(R.layout.fragment_pivision_rail_fe
             .load(GlideUtil.getUrl(article.thumbnail))
             .placeholder(R.color.light_bg)
             .into(cell.binding.cover)
-        cell.binding.title.text = article.title ?: ""
+        cell.binding.title.text = PivisionArticleV3Helper.formatDisplayTitle(article.title)
         val label = article.subcategory_label
         cell.binding.category.isVisible = !label.isNullOrEmpty()
         cell.binding.category.text = label ?: ""
     }
 
     private fun openArticle(article: Article) {
-        val url = article.article_url ?: return
-        startActivity(
-            Intent(requireContext(), TemplateActivity::class.java).apply {
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
-                putExtra(Params.URL, url)
-                putExtra(Params.TITLE, getString(R.string.pixiv_special))
-                putExtra(Params.PREFER_PRESERVE, true)
-            },
-        )
+        PivisionArticleNavigation.openArticle(requireContext(), article)
     }
-
 }

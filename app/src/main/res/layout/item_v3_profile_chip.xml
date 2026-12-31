@@ -4,29 +4,27 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_v3_chip"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
     <TextView
         android:id="@+id/chip_label"
+        style="@style/textMontserratSemiBold"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:alpha="0.7"
-        android:letterSpacing="0.08"
-        android:textAllCaps="true"
-        android:textColor="@color/v3_text_3"
-        android:textSize="9sp"
-        android:textStyle="bold" />
+        android:textColor="@color/v3_text_2"
+        android:textSize="11sp" />
 
     <TextView
         android:id="@+id/chip_value"
+        style="@style/textMontserratSemiBold"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
         android:ellipsize="end"
+        android:fontFeatureSettings="tnum"
         android:maxLines="1"
         android:textColor="@color/v3_text_1"
         android:textColorLink="?attr/colorPrimary"
-        android:alpha="0.82"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:textSize="13.5sp" />
 </LinearLayout>

@@ -2,33 +2,38 @@ package ceui.pixiv.chat.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.view.animation.DecelerateInterpolator
-import android.text.method.LinkMovementMethod
-import android.text.util.Linkify
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.provider.Settings
 import android.util.TypedValue
-import ceui.pixiv.witstudio.haptic.WitHaptics
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.text.util.LinkifyCompat
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.utils.GlideUrlChild
-import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.chat.base.BaseListAdapter
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
+import ceui.pixiv.chat.forward.ChatForwardRecord
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.ui.common.keyedDiffCallback
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import com.bumptech.glide.Glide
 import java.text.BreakIterator
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -66,6 +71,14 @@ class ChatMessageAdapter(
     private val onAvatarClick: ((uid: Long) -> Unit)? = null,
     /** Tap on a bubble's quote block → the quoted message's `localKey` (= its client_msg_id). */
     private val onQuoteClick: ((quotedLocalKey: String) -> Unit)? = null,
+    /** Tap on a row while in multi-select mode → toggle that message. */
+    private val onSelectionToggle: ((ChatMessageEntity) -> Unit)? = null,
+    /** Long-press on a row while already in multi-select mode → range select up to that row. */
+    private val onRangeSelect: ((ChatMessageEntity) -> Unit)? = null,
+    /** Tap on a combined-forward 「聊天记录」 card → open detail viewer. */
+    private val onForwardRecordClick: ((ChatMessageEntity, ChatForwardRecord) -> Unit)? = null,
+    /** Process-scoped Hilt attachment cache (eliminates placeholder height jumps & re-fetches). */
+    private val attachmentRepository: ChatAttachmentRepository? = null,
 ) : BaseListAdapter<ChatMessageEntity, ChatMessageAdapter.BubbleHolder>(
     keyedDiffCallback(keySelector = { it.localKey })
 ) {
@@ -76,6 +89,35 @@ class ChatMessageAdapter(
      * scroll brings it in, the bind fires the flash). One-shot.
      */
     private var pendingFlashKey: String? = null
+
+    private var selectionMode: Boolean = false
+    private var selectedKeys: Set<String> = emptySet()
+
+    /**
+     * Update multi-select visual state with targeted partial payloads so
+     * toggling one checkbox animates smoothly at 120fps without rebinding
+     * images, stickers, or text spans.
+     */
+    fun updateSelection(active: Boolean, selected: Set<String>) {
+        val modeChanged = selectionMode != active
+        val oldSelected = selectedKeys
+        selectionMode = active
+        selectedKeys = selected
+
+        if (modeChanged) {
+            if (itemCount > 0) {
+                notifyItemRangeChanged(0, itemCount, PAYLOAD_SELECTION_MODE)
+            }
+            return
+        }
+        val list = currentList
+        for (i in list.indices) {
+            val key = list[i].localKey
+            if ((key in oldSelected) != (key in selected)) {
+                notifyItemChanged(i, PAYLOAD_SELECTION_TOGGLE)
+            }
+        }
+    }
 
     /** Self avatar URL — set once the logged-in user's profile is known. */
     var selfAvatarUrl: String? = null
@@ -154,7 +196,68 @@ class ChatMessageAdapter(
         } else {
             R.layout.chat_bubble_received
         }
-        return BubbleHolder(inflater, parent, layoutRes, viewType == VIEW_TYPE_SENT)
+        return BubbleHolder(
+            inflater = inflater,
+            parent = parent,
+            layoutRes = layoutRes,
+            isSent = viewType == VIEW_TYPE_SENT,
+            attachmentRepository = attachmentRepository,
+        )
+    }
+
+    override fun onBindViewHolder(holder: BubbleHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads)
+            return
+        }
+        val item = getItem(position)
+        val palette = palette(holder.itemView.context)
+        var handled = false
+        for (payload in payloads) {
+            when (payload) {
+                PAYLOAD_SELECTION_MODE -> {
+                    holder.bindSelection(
+                        selectionMode = selectionMode,
+                        selected = item.localKey in selectedKeys,
+                        palette = palette,
+                        animateModeChange = true,
+                        animateCheckChange = false,
+                    )
+                    wireSelectionListeners(holder, item)
+                    handled = true
+                }
+                PAYLOAD_SELECTION_TOGGLE -> {
+                    holder.bindSelection(
+                        selectionMode = selectionMode,
+                        selected = item.localKey in selectedKeys,
+                        palette = palette,
+                        animateModeChange = false,
+                        animateCheckChange = true,
+                    )
+                    wireSelectionListeners(holder, item)
+                    handled = true
+                }
+            }
+        }
+        if (!handled) {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
+    private fun wireSelectionListeners(holder: BubbleHolder, item: ChatMessageEntity) {
+        if (selectionMode) {
+            holder.selectionTouchOverlay.setOnClickListener {
+                onSelectionToggle?.invoke(item)
+            }
+            holder.selectionTouchOverlay.setOnLongClickListener { v ->
+                WitHaptics.prepareLongClick(v)
+                onRangeSelect?.invoke(item)
+                true
+            }
+        } else {
+            holder.selectionTouchOverlay.setOnClickListener(null)
+            holder.selectionTouchOverlay.setOnLongClickListener(null)
+        }
     }
 
     override fun onBindDataViewHolder(holder: BubbleHolder, item: ChatMessageEntity) {
@@ -184,8 +287,13 @@ class ChatMessageAdapter(
             quoteAccent = quoteAccent,
             onAvatarClick = onAvatarClick,
             onQuoteClick = onQuoteClick,
+            selectionMode = selectionMode,
+            isSelected = item.localKey in selectedKeys,
+            onForwardRecordClick = onForwardRecordClick,
         )
+        wireSelectionListeners(holder, item)
         holder.itemView.setOnLongClickListener { v ->
+            if (selectionMode) return@setOnLongClickListener true
             WitHaptics.prepareLongClick(v)
             onLongClick?.invoke(item)
             true
@@ -194,6 +302,7 @@ class ChatMessageAdapter(
         // over its area — forward its long-press to the row, otherwise long-pressing
         // on the quote of a reply bubble silently does nothing.
         holder.quoteView.setOnLongClickListener { v ->
+            if (selectionMode) return@setOnLongClickListener true
             WitHaptics.prepareLongClick(v)
             holder.itemView.performLongClick()
         }
@@ -208,11 +317,23 @@ class ChatMessageAdapter(
         parent: ViewGroup,
         layoutRes: Int,
         private val isSent: Boolean,
+        attachmentRepository: ChatAttachmentRepository? = null,
+        viewerUidProvider: () -> Long = { ceui.pixiv.session.SessionManager.loggedInUid },
     ) : RecyclerView.ViewHolder(inflater.inflate(layoutRes, parent, false)) {
 
         private val bubble: View = itemView.findViewById(R.id.bubble)
+        private val bubbleColumn: View = itemView.findViewById(R.id.bubble_column)
         private val tvContent: TextView = itemView.findViewById(R.id.tv_content)
-        private val attachmentView = ChatAttachmentView(itemView.context).also { image ->
+        private val checkboxSlot: View = itemView.findViewById(R.id.checkbox_slot)
+        private val checkboxCircle: View = itemView.findViewById(R.id.checkbox_circle)
+        private val ivCheckboxTick: ImageView = itemView.findViewById(R.id.iv_checkbox_tick)
+        private val selectionHighlight: View = itemView.findViewById(R.id.selection_highlight)
+        val selectionTouchOverlay: View = itemView.findViewById(R.id.selection_touch_overlay)
+        private val attachmentView = ChatAttachmentView(
+            itemView.context,
+            attachmentRepository,
+            viewerUidProvider,
+        ).also { image ->
             val container = tvContent.parent as ChatMessageBodyLayout
             val density = itemView.resources.displayMetrics.density
             container.addView(image, android.widget.FrameLayout.LayoutParams(
@@ -222,6 +343,14 @@ class ChatMessageAdapter(
                 WitHaptics.prepareLongClick(v)
                 itemView.performLongClick()
             }
+        }
+        private val forwardCardView = ChatForwardCardView(itemView.context).also { card ->
+            val container = tvContent.parent as ChatMessageBodyLayout
+            val density = itemView.resources.displayMetrics.density
+            card.visibility = View.GONE
+            container.addView(card, android.widget.FrameLayout.LayoutParams(
+                (248 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { gravity = if (isSent) android.view.Gravity.END else android.view.Gravity.START })
         }
         private val stickerView = ceui.pixiv.sticker.StickerImageView(itemView.context).also { image ->
             val container = tvContent.parent as ChatMessageBodyLayout
@@ -258,6 +387,9 @@ class ChatMessageAdapter(
             quoteAccent: Int,
             onAvatarClick: ((uid: Long) -> Unit)?,
             onQuoteClick: ((quotedLocalKey: String) -> Unit)?,
+            selectionMode: Boolean = false,
+            isSelected: Boolean = false,
+            onForwardRecordClick: ((ChatMessageEntity, ChatForwardRecord) -> Unit)? = null,
         ) {
             val ctx = itemView.context
             val d = ctx.resources.displayMetrics.density
@@ -266,12 +398,23 @@ class ChatMessageAdapter(
             // A recycled holder may still be mid-flash from a jump-to-quote.
             cancelFlash()
 
+            val forwardRecord = if (msg.stickerId == null) ChatForwardRecordCodec.card(msg) else null
+
             // Content: cap bubble width at ~70% of the screen (narrow phones →
             // tablets stay balanced), render pure-emoji messages jumbo & bubble-
-            // less, and linkify URLs.
-            tvContent.text = text
-            tvContent.visibility = if (msg.stickerId == null && !msg.hasAttachment) View.VISIBLE else View.GONE
-            attachmentView.bind(msg.takeIf { it.hasAttachment })
+            // less, linkify URLs, and render combined-forward bundles as V3 cards
+            // (even when the combined message carries bundled photo attachments).
+            val showAttachment = msg.hasAttachment && forwardRecord == null
+            val showPlainText = msg.stickerId == null && !showAttachment && forwardRecord == null
+            tvContent.text = if (showPlainText) text else ""
+            tvContent.visibility = if (showPlainText) View.VISIBLE else View.GONE
+            attachmentView.bind(msg.takeIf { showAttachment })
+            if (forwardRecord != null) {
+                forwardCardView.visibility = View.VISIBLE
+                forwardCardView.bind(forwardRecord, palette)
+            } else {
+                forwardCardView.visibility = View.GONE
+            }
             stickerView.visibility = if (msg.stickerId != null) View.VISIBLE else View.GONE
             if (msg.stickerId != null) {
                 val isShaftChan = ceui.pixiv.sticker.StickerCatalog.isShaftChanStickerId(msg.stickerId)
@@ -294,11 +437,12 @@ class ChatMessageAdapter(
             tvContent.maxWidth = contentMax
             // A quoted message forces the bubble chrome even for pure-emoji text —
             // the quote block needs a surface to sit on.
-            val jumbo = msg.stickerId == null && !msg.isReply && isJumboEmoji(text)
-            val bareContent = msg.stickerId != null || msg.hasAttachment || jumbo
-            tvContent.setTextColor(if (isSent && !bareContent) Color.WHITE
+            val jumbo = showPlainText && !msg.isReply && isJumboEmoji(text)
+            val bareContent = msg.stickerId != null || showAttachment || jumbo
+            val cardSurface = forwardRecord != null
+            tvContent.setTextColor(if (isSent && !bareContent && !cardSurface) Color.WHITE
                 else ContextCompat.getColor(ctx, R.color.v3_text_1))
-            tvTime.setTextColor(if (isSent && !bareContent) 0xD9FFFFFF.toInt()
+            tvTime.setTextColor(if (isSent && !bareContent && !cardSurface) 0xD9FFFFFF.toInt()
                 else ContextCompat.getColor(ctx, R.color.v3_text_2))
             if (bareContent) {
                 metadata.setBackgroundResource(R.drawable.bg_chat_time_chip)
@@ -307,14 +451,8 @@ class ChatMessageAdapter(
                 metadata.background = null
                 metadata.setPadding(0, 0, 0, 0)
             }
-            bindQuote(msg, selfUid, palette, quoteAccent, contentMax, d, onQuoteClick)
-            val hasLinks = !jumbo && LinkifyCompat.addLinks(tvContent, Linkify.WEB_URLS)
-            if (hasLinks) {
-                tvContent.movementMethod = LinkMovementMethod.getInstance()
-                tvContent.setLinkTextColor(if (isSent) Color.WHITE else palette.primary)
-            } else {
-                tvContent.movementMethod = null
-            }
+            bindQuote(msg, selfUid, palette, quoteAccent, contentMax, d, onQuoteClick, cardSurface)
+            tvContent.bindChatLinks(itemView, showPlainText && !jumbo, if (isSent) Color.WHITE else palette.primary)
             tvContent.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP, if (jumbo) JUMBO_TEXT_SP else NORMAL_TEXT_SP,
             )
@@ -343,50 +481,81 @@ class ChatMessageAdapter(
             itemView.updatePadding(top = (topGapDp * d).toInt(), bottom = (2 * d).toInt())
 
             val padH = (14 * d).toInt()
-            val padV = (9 * d).toInt()
+            val padV = if (cardSurface) (12 * d).toInt() else (9 * d).toInt()
             bubble.elevation = if (bareContent) 0f else d
 
-            if (isSent) {
-                if (bareContent) {
-                    bubble.background = null
-                    bubble.setPadding(0, 0, 0, 0)
+            if (cardSurface) {
+                bubble.setPadding(padH, padV, padH, (10 * d).toInt())
+                val radii = if (isSent) {
+                    floatArrayOf(18 * d, 18 * d, 6 * d, 6 * d, 18 * d, 18 * d, 18 * d, 18 * d)
                 } else {
-                    bubble.setPadding(padH, padV, padH, padV)
-                    // Brand gradient bubble (primary → +40° hue), tail top-right.
-                    bubble.background = GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(palette.primary, palette.scrollProgressMid),
-                    ).apply {
-                        cornerRadii = floatArrayOf(
-                            18 * d, 18 * d, 6 * d, 6 * d, 18 * d, 18 * d, 18 * d, 18 * d,
-                        )
-                    }
+                    floatArrayOf(6 * d, 6 * d, 18 * d, 18 * d, 18 * d, 18 * d, 18 * d, 18 * d)
                 }
-                // Optimistic rows fade until the WS echo confirms; failed rows
-                // surface a red marker (retry is a future affordance).
-                bubble.alpha = if (msg.state == SendState.Sending) 0.6f else 1f
-                ivState?.visibility = if (msg.state == SendState.Failed) View.VISIBLE else View.GONE
+                val bg = GradientDrawable().apply {
+                    cornerRadii = radii
+                    setColor(palette.cardFill)
+                    val strokeW = maxOf(1, ((if (isSent) 1.2f else 0.75f) * d).toInt())
+                    setStroke(strokeW, if (isSent) palette.alpha30 else palette.cardHairline)
+                }
+                val mask = GradientDrawable().apply {
+                    cornerRadii = radii
+                    setColor(Color.WHITE)
+                }
+                bubble.background = RippleDrawable(
+                    ColorStateList.valueOf(palette.alpha15),
+                    bg,
+                    mask,
+                )
+                bubble.alpha = if (isSent && msg.state == SendState.Sending) 0.6f else 1f
+                if (isSent) {
+                    ivState?.visibility = if (msg.state == SendState.Failed) View.VISIBLE else View.GONE
+                } else {
+                    bindReceivedName(tvName, msg, isGroupStart, isGlobal, nameColor)
+                }
+                bubble.isClickable = true
+                bubble.setOnClickListener { v ->
+                    WitHaptics.selection(v)
+                    onForwardRecordClick?.invoke(msg, forwardRecord!!)
+                }
+                bubble.setOnLongClickListener { v ->
+                    WitHaptics.prepareLongClick(v)
+                    itemView.performLongClick()
+                }
             } else {
-                if (bareContent) {
-                    bubble.background = null
-                    bubble.setPadding(0, 0, 0, 0)
-                } else {
-                    bubble.setPadding(padH, padV, padH, padV)
-                    bubble.setBackgroundResource(R.drawable.bg_chat_bubble_received)
-                }
-                bubble.alpha = 1f
-                // Sender name only in the public room (1v1 identifies the peer
-                // in the toolbar), and only at a group start; per-uid colour
-                // for group legibility.
-                tvName?.let { nameView ->
-                    val name = msg.displayName?.takeIf { it.isNotBlank() }
-                    if (isGroupStart && isGlobal && name != null) {
-                        nameView.visibility = View.VISIBLE
-                        nameView.text = name
-                        nameView.setTextColor(nameColor)
+                bubble.setOnClickListener(null)
+                bubble.setOnLongClickListener(null)
+                bubble.isClickable = false
+                bubble.isLongClickable = false
+                if (isSent) {
+                    if (bareContent) {
+                        bubble.background = null
+                        bubble.setPadding(0, 0, 0, 0)
                     } else {
-                        nameView.visibility = View.GONE
+                        bubble.setPadding(padH, padV, padH, padV)
+                        // Brand gradient bubble (primary → +40° hue), tail top-right.
+                        bubble.background = GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            intArrayOf(palette.primary, palette.scrollProgressMid),
+                        ).apply {
+                            cornerRadii = floatArrayOf(
+                                18 * d, 18 * d, 6 * d, 6 * d, 18 * d, 18 * d, 18 * d, 18 * d,
+                            )
+                        }
                     }
+                    // Optimistic rows fade until the WS echo confirms; failed rows
+                    // surface a red marker (retry is a future affordance).
+                    bubble.alpha = if (msg.state == SendState.Sending) 0.6f else 1f
+                    ivState?.visibility = if (msg.state == SendState.Failed) View.VISIBLE else View.GONE
+                } else {
+                    if (bareContent) {
+                        bubble.background = null
+                        bubble.setPadding(0, 0, 0, 0)
+                    } else {
+                        bubble.setPadding(padH, padV, padH, padV)
+                        bubble.setBackgroundResource(R.drawable.bg_chat_bubble_received)
+                    }
+                    bubble.alpha = 1f
+                    bindReceivedName(tvName, msg, isGroupStart, isGlobal, nameColor)
                 }
             }
 
@@ -406,6 +575,147 @@ class ChatMessageAdapter(
                     iv.setOnClickListener(null)
                     iv.isClickable = false
                 }
+            }
+
+            bindSelection(
+                selectionMode = selectionMode,
+                selected = isSelected,
+                palette = palette,
+                animateModeChange = false,
+                animateCheckChange = false,
+            )
+        }
+
+        private fun bindReceivedName(
+            nameView: TextView?,
+            msg: ChatMessageEntity,
+            isGroupStart: Boolean,
+            isGlobal: Boolean,
+            nameColor: Int,
+        ) {
+            nameView ?: return
+            val name = msg.displayName?.takeIf { it.isNotBlank() }
+            if (isGroupStart && isGlobal && name != null) {
+                nameView.visibility = View.VISIBLE
+                nameView.text = name
+                nameView.setTextColor(nameColor)
+            } else {
+                nameView.visibility = View.GONE
+            }
+        }
+
+        fun bindSelection(
+            selectionMode: Boolean,
+            selected: Boolean,
+            palette: V3Palette,
+            animateModeChange: Boolean,
+            animateCheckChange: Boolean,
+        ) {
+            val ctx = itemView.context
+            val d = ctx.resources.displayMetrics.density
+            val animationsOn = areAnimationsEnabled(ctx)
+
+            selectionTouchOverlay.visibility = if (selectionMode) View.VISIBLE else View.GONE
+
+            // Preserve bubble breathing room when the 34dp left checkbox column slides in.
+            val sideMarginPx = ((if (selectionMode) 22 else 56) * d).toInt()
+            bubbleColumn.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                if (isSent) {
+                    if (marginStart != sideMarginPx) marginStart = sideMarginPx
+                } else {
+                    if (marginEnd != sideMarginPx) marginEnd = sideMarginPx
+                }
+            }
+
+            if (selectionMode) {
+                if (checkboxSlot.visibility != View.VISIBLE) {
+                    checkboxSlot.visibility = View.VISIBLE
+                    if (animateModeChange && animationsOn) {
+                        checkboxSlot.animate().cancel()
+                        checkboxSlot.alpha = 0f
+                        checkboxSlot.translationX = -12f * d
+                        checkboxSlot.animate()
+                            .alpha(1f)
+                            .translationX(0f)
+                            .setDuration(190L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    } else {
+                        checkboxSlot.alpha = 1f
+                        checkboxSlot.translationX = 0f
+                    }
+                }
+                if (selected) {
+                    checkboxCircle.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(palette.primary)
+                    }
+                    ivCheckboxTick.visibility = View.VISIBLE
+                    ivCheckboxTick.imageTintList = ColorStateList.valueOf(palette.onPrimary)
+                    if (animateCheckChange && animationsOn) {
+                        checkboxCircle.animate().cancel()
+                        checkboxCircle.scaleX = 0.72f
+                        checkboxCircle.scaleY = 0.72f
+                        checkboxCircle.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220L)
+                            .setInterpolator(OvershootInterpolator(2.2f))
+                            .start()
+                    } else {
+                        checkboxCircle.scaleX = 1f
+                        checkboxCircle.scaleY = 1f
+                    }
+                } else {
+                    val strokePx = maxOf(2, (1.8f * d).toInt())
+                    checkboxCircle.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(V3Palette.withAlpha(palette.cardFill, 0.75f))
+                        setStroke(strokePx, ContextCompat.getColor(ctx, R.color.v3_border_1))
+                    }
+                    ivCheckboxTick.visibility = View.GONE
+                    checkboxCircle.animate().cancel()
+                    checkboxCircle.scaleX = 1f
+                    checkboxCircle.scaleY = 1f
+                }
+
+                // Tinted rounded row backdrop for selected messages (allocate only when needed)
+                if (selected) {
+                    selectionHighlight.background = GradientDrawable().apply {
+                        cornerRadius = 14f * d
+                        setColor(V3Palette.withAlpha(palette.primary, if (palette.isDark) 0.14f else 0.08f))
+                    }
+                    selectionHighlight.visibility = View.VISIBLE
+                    if (animateCheckChange && animationsOn) {
+                        selectionHighlight.animate().cancel()
+                        selectionHighlight.animate()
+                            .alpha(1f)
+                            .setDuration(150L)
+                            .start()
+                    } else {
+                        selectionHighlight.alpha = 1f
+                    }
+                } else if (selectionHighlight.visibility == View.VISIBLE) {
+                    if (animateCheckChange && animationsOn) {
+                        selectionHighlight.animate().cancel()
+                        selectionHighlight.animate()
+                            .alpha(0f)
+                            .setDuration(130L)
+                            .withEndAction { selectionHighlight.visibility = View.GONE }
+                            .start()
+                    } else {
+                        selectionHighlight.alpha = 0f
+                        selectionHighlight.visibility = View.GONE
+                    }
+                }
+            } else {
+                checkboxSlot.animate().cancel()
+                checkboxSlot.visibility = View.GONE
+                checkboxSlot.alpha = 1f
+                checkboxSlot.translationX = 0f
+                selectionHighlight.animate().cancel()
+                selectionHighlight.alpha = 0f
+                selectionHighlight.visibility = View.GONE
             }
         }
 
@@ -429,6 +739,7 @@ class ChatMessageAdapter(
             contentMax: Int,
             d: Float,
             onQuoteClick: ((quotedLocalKey: String) -> Unit)?,
+            cardSurface: Boolean,
         ) {
             val quotedKey = msg.replyToCmid
             if (quotedKey == null) {
@@ -445,7 +756,7 @@ class ChatMessageAdapter(
                 else -> "匿名_${msg.replyToUid}"   // server's anonymous-name convention
             }
             tvQuoteName.text = name
-            val excerpt = msg.replyToText
+            val excerpt = msg.replyToText?.let(ChatForwardRecordCodec::displaySummary)
             val unavailable = excerpt == null
             tvQuoteText.text = if (unavailable) ctx.getString(R.string.chat_reply_unavailable)
                                else excerpt!!.replace('\n', ' ')
@@ -461,8 +772,8 @@ class ChatMessageAdapter(
             val barColor: Int
             val nameColor: Int
             val textColor: Int
-            // Sticker replies have no gradient underneath: use the readable tonal quote style.
-            if (isSent && msg.stickerId == null) {
+            // Sticker replies and forward-record cards have no gradient underneath: use tonal quote style.
+            if (isSent && msg.stickerId == null && !cardSurface) {
                 fill = 0x38FFFFFF
                 stroke = 0
                 barColor = Color.WHITE
@@ -568,7 +879,20 @@ class ChatMessageAdapter(
         const val VIEW_TYPE_SENT = 0
         const val VIEW_TYPE_RECEIVED = 1
         private const val PAYLOAD_AVATAR = "avatar"
+        private const val PAYLOAD_SELECTION_MODE = "selection_mode"
+        private const val PAYLOAD_SELECTION_TOGGLE = "selection_toggle"
         private const val PENDING_FLASH_TTL_MS = 2_000L
+
+        private fun areAnimationsEnabled(context: Context): Boolean =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ValueAnimator.areAnimatorsEnabled()
+            } else {
+                Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) != 0f
+            }
 
         /** Below this gap, consecutive messages share one time group. */
         private const val TIME_GROUP_GAP_MS = 5 * 60 * 1000L

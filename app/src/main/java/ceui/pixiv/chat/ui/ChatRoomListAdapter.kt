@@ -14,6 +14,7 @@ import ceui.lisa.databinding.ChatItemRoomHeroBinding
 import ceui.lisa.utils.GlideUrlChild
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.chat.base.BaseListAdapter
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.ui.common.keyedDiffCallback
 import com.bumptech.glide.Glide
 
@@ -136,7 +137,7 @@ class ChatRoomListAdapter(
          * direction reads at a glance.
          */
         private fun buildPreview(ctx: Context, item: ChatRoomEntry): String {
-            val body = item.previewText
+            val body = ChatForwardRecordCodec.displaySummary(item.previewText)
             if (body.isBlank()) return ""
             val selfUid = ceui.pixiv.session.SessionManager.loggedInUid
             return when {

@@ -16,6 +16,11 @@ import ceui.pixiv.chat.core.ChatMessageStore
 import ceui.pixiv.chat.core.ChatMessageStream
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
+import ceui.pixiv.chat.forward.ChatForwardOrdering
+import ceui.pixiv.chat.ui.ChatAttachmentRepository
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
+import ceui.pixiv.chat.forward.ForwardMode
+import ceui.pixiv.chat.forward.ForwardTarget
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.MediaUploadResume
 import ceui.pixiv.shaftapi.MediaUploader
@@ -33,6 +38,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.UUID
@@ -85,6 +92,7 @@ class ChatListViewModel(
      */
     private val typingFrames: Flow<ChatFrame.Typing>,
     private val pageSize: Int = 30,
+    private val attachmentRepository: ChatAttachmentRepository? = null,
 ) : ViewModel() {
 
     /** Derived from `(selfUid, toUid)` per doc §3.2. Single source of truth for the filter. */
@@ -149,6 +157,148 @@ class ChatListViewModel(
      */
     private val _replyTarget = MutableStateFlow<ChatMessageEntity?>(null)
     val replyTarget: StateFlow<ChatMessageEntity?> = _replyTarget.asStateFlow()
+
+    // ── Multi-select state (survives rotation + pagination) ─────────────
+
+    data class MultiSelectState(
+        val active: Boolean = false,
+        val selectedKeys: Set<String> = emptySet(),
+        val lastSelectedKey: String? = null,
+    ) {
+        val count: Int get() = selectedKeys.size
+    }
+
+    enum class ToggleOutcome { SELECTED, DESELECTED, LIMIT_REACHED, IGNORED }
+
+    /** Survives configuration changes while Mode -> Target -> Confirm sheets are open. */
+    data class PendingForwardState(
+        val messages: List<ChatMessageEntity>,
+        val mode: ForwardMode,
+        val targets: List<ForwardTarget> = emptyList(),
+        val isSingleDirect: Boolean = false,
+    )
+
+    var pendingForward: PendingForwardState? = null
+
+    private val _multiSelect = MutableStateFlow(MultiSelectState())
+    val multiSelect: StateFlow<MultiSelectState> = _multiSelect.asStateFlow()
+
+    /**
+     * Retains full entities for keys selected across paginated pages so even
+     * off-window selections stay available for chronological forwarding/copying.
+     */
+    private val selectedMessageCache = LinkedHashMap<String, ChatMessageEntity>()
+
+    fun enterMultiSelect(initialMessage: ChatMessageEntity) {
+        selectedMessageCache.clear()
+        selectedMessageCache[initialMessage.localKey] = initialMessage
+        _multiSelect.value = MultiSelectState(
+            active = true,
+            selectedKeys = setOf(initialMessage.localKey),
+            lastSelectedKey = initialMessage.localKey,
+        )
+    }
+
+    fun exitMultiSelect() {
+        selectedMessageCache.clear()
+        _multiSelect.value = MultiSelectState()
+    }
+
+    /** Toggle selection of [msg], enforcing WeChat's 100-message cap. */
+    fun toggleSelection(msg: ChatMessageEntity): ToggleOutcome {
+        val current = _multiSelect.value
+        if (!current.active) return ToggleOutcome.IGNORED
+        val next = LinkedHashSet(current.selectedKeys)
+        val outcome = if (next.remove(msg.localKey)) {
+            selectedMessageCache.remove(msg.localKey)
+            ToggleOutcome.DESELECTED
+        } else {
+            if (next.size >= ChatForwardRecordCodec.MAX_MULTI_SELECT_COUNT) {
+                return ToggleOutcome.LIMIT_REACHED
+            }
+            next.add(msg.localKey)
+            selectedMessageCache[msg.localKey] = msg
+            ToggleOutcome.SELECTED
+        }
+        _multiSelect.value = current.copy(
+            selectedKeys = next,
+            lastSelectedKey = if (outcome == ToggleOutcome.SELECTED) msg.localKey else next.lastOrNull(),
+        )
+        return outcome
+    }
+
+    /**
+     * WeChat / Telegram style range selection: selects every loaded message
+     * inclusively between `lastSelectedKey` and [targetMessage], up to [ChatForwardRecordCodec.MAX_MULTI_SELECT_COUNT].
+     * Returns `(addedCount, hitLimit)`.
+     */
+    fun selectRangeTo(targetMessage: ChatMessageEntity): Pair<Int, Boolean> {
+        val current = _multiSelect.value
+        if (!current.active) return 0 to false
+        val anchor = current.lastSelectedKey ?: return when (toggleSelection(targetMessage)) {
+            ToggleOutcome.SELECTED -> 1 to false
+            ToggleOutcome.LIMIT_REACHED -> 0 to true
+            else -> 0 to false
+        }
+        val list = messages.value
+        val rangeKeys = ChatForwardOrdering.selectRange(list, anchor, targetMessage.localKey)
+        if (rangeKeys.isEmpty()) return 0 to false
+        val byKey = list.associateBy { it.localKey }
+        val next = LinkedHashSet(current.selectedKeys)
+        var added = 0
+        var hitLimit = false
+        var lastAddedKey: String? = null
+        for (key in rangeKeys) {
+            if (key in next) continue
+            if (next.size >= ChatForwardRecordCodec.MAX_MULTI_SELECT_COUNT) {
+                hitLimit = true
+                break
+            }
+            next.add(key)
+            added++
+            lastAddedKey = key
+            byKey[key]?.let { selectedMessageCache[key] = it }
+        }
+        _multiSelect.value = current.copy(
+            selectedKeys = next,
+            lastSelectedKey = lastAddedKey ?: if (targetMessage.localKey in next) targetMessage.localKey else current.lastSelectedKey,
+        )
+        return added to hitLimit
+    }
+
+    fun clearSelection() {
+        val current = _multiSelect.value
+        if (!current.active) return
+        selectedMessageCache.clear()
+        _multiSelect.value = current.copy(selectedKeys = emptySet(), lastSelectedKey = null)
+    }
+
+    /**
+     * Returns all selected messages in strict chronological order (oldest -> newest),
+     * matching their visual top-to-bottom order regardless of click order.
+     */
+    fun selectedMessagesChronologically(): List<ChatMessageEntity> {
+        val keys = _multiSelect.value.selectedKeys
+        if (keys.isEmpty()) return emptyList()
+        val liveList = messages.value
+        val liveByKey = liveList.associateBy { it.localKey }
+        val resolved = keys.mapNotNull { key -> liveByKey[key] ?: selectedMessageCache[key] }
+        return ChatForwardOrdering.sortChronologically(resolved, liveList)
+    }
+
+    fun deleteSelectedMessages() {
+        val keys = _multiSelect.value.selectedKeys.toSet()
+        if (keys.isEmpty()) return
+        if (_replyTarget.value?.localKey in keys) {
+            _replyTarget.value = null
+        }
+        exitMultiSelect()
+        viewModelScope.launch {
+            for (key in keys) {
+                store.deleteByLocalKey(key)
+            }
+        }
+    }
 
     internal sealed interface PhotoState {
         data object Idle : PhotoState
@@ -215,7 +365,15 @@ class ChatListViewModel(
                         return@launch
                     }
                 }
+                val displayAspects = ArrayList<Float>(photos.size)
+                var allAspectsResolved = true
                 for (photo in photos) {
+                    val aspect = ChatAttachmentRepository.readDisplayAspect(resolver, photo.uri)
+                    if (aspect != null) {
+                        displayAspects.add(aspect)
+                    } else {
+                        allAspectsResolved = false
+                    }
                     if (photo.mediaId != null) continue
                     check(SessionManager.loggedInUid == selfUid)
                     photo.mediaId = MediaUploader.upload(
@@ -226,6 +384,9 @@ class ChatListViewModel(
                     updateProgress()
                 }
                 check(SessionManager.loggedInUid == selfUid)
+                if (allAspectsResolved && displayAspects.size == photos.size) {
+                    attachmentRepository?.seedUploadedAspects(selfUid, album.messageId, displayAspects)
+                }
                 val reply = album.quote?.clientMsgId?.let { ChatReplyRef(album.quote.uid, it) }
                 val acknowledgement = CompletableDeferred<Boolean>()
                 photoAcknowledgement = acknowledgement
@@ -258,6 +419,7 @@ class ChatListViewModel(
         )
         startLiveSync()
         startPeerTypingObserver()
+        startAttachmentPrefetch()
         viewModelScope.launch { initialLoad() }
     }
 
@@ -566,6 +728,7 @@ class ChatListViewModel(
     }
 
     fun trimWindow() {
+        if (_multiSelect.value.active) return
         if (windowSize.value > pageSize) {
             Timber.tag(TAG_PERF).d("trimWindow: %d → %d", windowSize.value, pageSize)
             windowSize.value = pageSize
@@ -691,6 +854,32 @@ class ChatListViewModel(
      *
      * Skipped for global-room VMs — typing isn't a thing there.
      */
+    private fun startAttachmentPrefetch() {
+        val repo = attachmentRepository ?: return
+        if (selfUid <= 0L) return
+        val seen = HashSet<String>()
+        val gate = Semaphore(ATTACHMENT_PREFETCH_CONCURRENCY)
+        viewModelScope.launch {
+            messages.collect { list ->
+                var launched = 0
+                for (msg in list) {
+                    if (launched >= ATTACHMENT_PREFETCH_BATCH) break
+                    val ref = msg.clientMsgId?.takeIf { it.isNotBlank() } ?: continue
+                    if (!msg.hasAttachment || msg.state != SendState.Delivered || msg.forwardPreview != null) continue
+                    val key = "${msg.uid}:$ref"
+                    if (!seen.add(key)) continue
+                    if (repo.peekPhotos(selfUid, msg.uid, ref) != null) continue
+                    launched++
+                    launch {
+                        gate.withPermit {
+                            repo.prefetch(selfUid, msg.uid, ref)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun startPeerTypingObserver() {
         if (toUid == null) return
         viewModelScope.launch {
@@ -746,6 +935,10 @@ class ChatListViewModel(
         fun canReplyTo(msg: ChatMessageEntity): Boolean =
             msg.clientMsgId != null && msg.state == SendState.Delivered
 
+        /** Only server-confirmed messages may be forwarded (WeChat parity: blocks Sending/Failed rows). */
+        fun canForward(msg: ChatMessageEntity): Boolean =
+            msg.state == SendState.Delivered
+
         /**
          * How often we re-send a `typing:start` frame while user keeps
          * typing. Server bucket is 10 frames / 10s; 4 s keeps us at 1/4 s
@@ -761,6 +954,8 @@ class ChatListViewModel(
          * indicator continuously lit while the peer is actively typing.
          */
         private const val PEER_TYPING_TIMEOUT_MS = 5_000L
+        private const val ATTACHMENT_PREFETCH_CONCURRENCY = 3
+        private const val ATTACHMENT_PREFETCH_BATCH = 10
     }
 }
 

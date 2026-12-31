@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 章节标题：3.5dp × 16dp 主题竖条 + 18sp Bold（H1）或 15.5sp SemiBold（H2） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/column_wrap"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="18dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="6dp">
+
+    <View
+        android:id="@+id/accent_bar"
+        android:layout_width="3.5dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="9dp" />
+
+    <TextView
+        android:id="@+id/heading_text"
+        style="@style/textMontserratBold"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:lineSpacingMultiplier="1.32"
+        android:textColor="@color/v3_text_1"
+        android:textSize="18sp"
+        tools:text="评审介绍" />
+</LinearLayout>

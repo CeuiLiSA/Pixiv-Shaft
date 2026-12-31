@@ -34,17 +34,18 @@ import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.chat.ui.ChatForwardDetailFragment
 import ceui.pixiv.chat.ui.ChatRoomListFragment
 import ceui.pixiv.chat.ui.DemoChatListFragment
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
 import ceui.pixiv.plaza.ui.PlazaComposeFragment
 import ceui.pixiv.plaza.ui.PlazaFragment
 import ceui.pixiv.plaza.ui.PlazaPostDetailFragment
+import ceui.pixiv.qrlogin.QrLoginDisplayFragment
+import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.services.appServices
 import ceui.pixiv.snapshot.SnapshotBackfillFragment
 import ceui.pixiv.snapshot.SnapshotManagerFragment
-import ceui.pixiv.qrlogin.QrLoginDisplayFragment
-import ceui.pixiv.qrlogin.QrLoginScanFragment
 import ceui.pixiv.transfer.DeviceTransferFragment
 import ceui.pixiv.ui.account.AccountSwitchV3Fragment
 import ceui.pixiv.ui.account.EmailBackupV3Fragment
@@ -127,12 +128,12 @@ import ceui.pixiv.ui.recommend.WallpaperRankFragment
 import ceui.pixiv.ui.recommend.YearRankFragment
 import ceui.pixiv.ui.settings.AiTranslateSettingsFragment
 import ceui.pixiv.ui.settings.Aria2SettingsFragment
+import ceui.pixiv.ui.settings.CloudSyncSettingsFragment
 import ceui.pixiv.ui.settings.DownloadPathSettingsFragment
 import ceui.pixiv.ui.settings.ManageStorageSettingsFragment
 import ceui.pixiv.ui.settings.NovelHeaderSettingsFragment
 import ceui.pixiv.ui.settings.ThemeColorFeedFragment
 import ceui.pixiv.ui.settings.ViewerDismissTuningFragment
-import ceui.pixiv.ui.settings.CloudSyncSettingsFragment
 import ceui.pixiv.ui.settings.WebDavSettingsFragment
 import ceui.pixiv.ui.synonym.SynonymDictFragment
 import ceui.pixiv.ui.translate.ComicTextDetectorDownloadFragment
@@ -205,6 +206,15 @@ object TemplateRouteFactory {
             TemplateRoute.RECOMMENDED_USERS ->
                 RecmdUserFeedFragment.newInstance(intent.getStringExtra(Params.USER_MODEL))
             TemplateRoute.PIXIVISION -> FragmentPv()
+            TemplateRoute.PIXIVISION_ARTICLE ->
+                ceui.pixiv.ui.pivision.PivisionArticleFragment.newInstance(
+                    url = intent.getStringExtra(Params.URL).orEmpty(),
+                    title = intent.getStringExtra(Params.TITLE),
+                    thumbnailUrl = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_THUMBNAIL),
+                    publishDate = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_PUBLISH_DATE),
+                    categoryLabel = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_CATEGORY_LABEL),
+                    categorySlug = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_CATEGORY_SLUG),
+                )
             // 搜索本身由 WebView 发（引擎都在 Cloudflare 质询后面，见 ReverseImage），
             // 这里只是把引擎上传页和待搜图片转交过去。
             TemplateRoute.REVERSE_IMAGE_SEARCH ->
@@ -651,6 +661,12 @@ object TemplateRouteFactory {
             }
             // 显式「打开全员公屏」入口：会话列表点 Global 行用。不带 peer_uid 走 CHAT 会回到列表本身。
             TemplateRoute.CHAT_GLOBAL_ROOM -> DemoChatListFragment()
+            TemplateRoute.CHAT_FORWARD_DETAIL -> ChatForwardDetailFragment.newInstance(
+                path = intent.getIntArrayExtra(ChatForwardDetailFragment.ARG_PATH) ?: intArrayOf(),
+                recordJson = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_JSON).orEmpty(),
+                ownerUid = intent.getLongExtra(ChatForwardDetailFragment.ARG_RECORD_OWNER_UID, 0L),
+                messageRef = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_MESSAGE_REF),
+            )
             TemplateRoute.PLAZA -> PlazaFragment().apply {
                 val objId = intent.getLongExtra(PlazaFragment.ARG_OBJECT_ID, 0L)
                 val objType = intent.getStringExtra(PlazaFragment.ARG_OBJECT_TYPE)
@@ -810,8 +826,8 @@ object TemplateRouteFactory {
 
     /** 按判定结果在主线程构造对应收藏页，不再触发任何同步 Room 查询。 */
     @JvmStatic
-    fun createBookmarkCollectionFragment(route: TemplateRoute, openLibrary: Boolean): Fragment {
-        return when (route) {
+    fun createBookmarkCollectionFragment(route: TemplateRoute, openLibrary: Boolean): Fragment =
+        when (route) {
             TemplateRoute.MY_ILLUST_COLLECTION -> {
                 if (openLibrary) {
                     ceui.pixiv.ui.library.BookmarkLibraryFragment.newInstance()
@@ -830,7 +846,6 @@ object TemplateRouteFactory {
             }
             else -> throw IllegalArgumentException("Not a bookmark collection route: $route")
         }
-    }
 }
 
 /**
