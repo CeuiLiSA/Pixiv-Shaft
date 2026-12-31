@@ -73,6 +73,7 @@ import timber.log.Timber;
 public class Manager {
 
     private final Context mContext = Shaft.getContext();
+    private final DownloadPageEncoder pageEncoder = new DownloadPageEncoder();
     /**
      * 下载列表。用 {@link CopyOnWriteArrayList}：写入（add/remove/clear）仍走
      * {@code synchronized (this)} 保证复合操作原子（去重 + add），但任何线程的遍历
@@ -512,7 +513,7 @@ public class Manager {
             DownloadingEntity entity = new DownloadingEntity();
             entity.setFileName(item.getName());
             entity.setUuid(item.getUuid());
-            entity.setTaskGson(Shaft.sGson.toJson(item));
+            entity.setTaskGson(pageEncoder.encodeTask(item));
             AppDatabase.getAppDatabase(Shaft.getContext()).downloadDao().insertDownloading(entity);
         } catch (Throwable t) {
             Common.showLog("persistDownloading failed: " + t.getMessage());
@@ -1442,7 +1443,7 @@ public class Manager {
                     }
 
                     DownloadEntity record = new DownloadEntity();
-                    record.setIllustGson(ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(downloadItem.getIllust()));
+                    record.setIllustGson(pageEncoder.encodeRecord(downloadItem.getIllust()));
                     record.setFileName(downloadItem.getName());
                     record.setDownloadTime(System.currentTimeMillis());
                     record.setMetadataFetchedAt(downloadItem.getIllust().getMetadataFetchedAt());
@@ -1453,7 +1454,7 @@ public class Manager {
                     // The receipt survives process death after publication, even if the Room write fails.
                     if (DownloadMetadata.from(context).publish(record, downloadItem.getUuid(), factory::finishWrite)) {
                         downloadEntity = record;
-                        ManagerReactive.pokeDoneTable();
+                        ManagerReactive.pokeDoneTable(record.getIllustId());
                     }
                 }
             } catch (DownloadMetadata.RecordWriteException failure) {

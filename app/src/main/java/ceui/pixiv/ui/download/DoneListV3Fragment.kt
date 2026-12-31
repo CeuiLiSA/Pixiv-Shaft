@@ -34,6 +34,7 @@ import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.core.PageData
+import ceui.lisa.database.DoneDownloadCard
 import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.DownloadEntity
 import ceui.pixiv.download.DownloadCardMetadata
@@ -116,6 +117,7 @@ class DoneListV3Fragment : Fragment() {
     private var isRefreshingPage = false
     private var needsOffscreenCountSync = false
     private var pageGeneration = 0
+    private var appliedChange: Long? = null
     private var loadNextPageJob: Job? = null
     private var openDetailJob: Job? = null
     private var doneScrollListener: RecyclerView.OnScrollListener? = null
@@ -244,23 +246,20 @@ class DoneListV3Fragment : Fragment() {
         val groups: List<DownloadGroup>,
         val rowsRead: Int,
         val hasMore: Boolean,
+        val changeSequence: Long? = null,
     )
 
     /** Page by work. One lookahead row tells us whether to append without recounting on each scroll. */
-    private suspend fun readDonePage(query: String?, limit: Int, offset: Int): DonePage? = withContext(Dispatchers.IO) {
+    private suspend fun readDonePage(
+        query: String?, limit: Int, offset: Int,
+        previous: List<DownloadGroup> = emptyList(), changedWork: Long? = null,
+    ): DonePage? = withContext(Dispatchers.IO) {
         val task = coroutineContext
         try {
             val window = dao.getDoneCards(Params.NOVEL_KEY, query, limit + 1, offset)
             task.ensureActive()
             val cards = window.take(limit)
-            val entities = cards.chunked(900)
-                .flatMap { dao.getDownloadsByFileNames(it.map { card -> card.fileName }) }
-                .associateBy { it.fileName }
-            val details = downloadMetadata.readCardPage(entities.values) { task.ensureActive() }
-            val groups = cards.mapNotNull { card ->
-                val latest = entities[card.fileName] ?: return@mapNotNull null
-                DownloadGroup(card.cardKey, latest, card.pageCount, card.cardKey.startsWith("novel:"), details[card.fileName])
-            }
+            val groups = readDoneGroups(cards, dao, downloadMetadata, previous, changedWork) { task.ensureActive() }
             task.ensureActive()
             DonePage(groups, cards.size, window.size > limit)
         } catch (cancelled: CancellationException) {
@@ -309,7 +308,8 @@ class DoneListV3Fragment : Fragment() {
                             sharedVm.publishDoneCardCount(0)
                             flowOf(DonePage(emptyList(), 0, false))
                         } else {
-                            ManagerReactive.doneTableInvalidations.transform {
+                            var first = true
+                            ManagerReactive.doneChanges.transform { change ->
                                 pageGeneration++
                                 loadNextPageJob?.cancel()
                                 loadNextPageJob = null
@@ -317,14 +317,18 @@ class DoneListV3Fragment : Fragment() {
                                 needsOffscreenCountSync = true
                                 val mode = DoneLayoutMode.fromInt(Shaft.sSettings.doneListLayoutMode)
                                 val firstPage = maxOf(MIN_FIRST_PAGE_SIZE, estimateFirstScreenHolders(list.context, mode))
-                                val page = readDonePage(query, maxOf(firstPage, nextPageOffset), 0)
-                                emit(page ?: DonePage(emptyList(), 0, false))
+                                val changed = if (first || query != null) null else change.changedWorkAfter(appliedChange)
+                                first = false
+                                val previous = if (changed == null) emptyList() else loadedGroups.toList()
+                                val page = readDonePage(query, maxOf(firstPage, nextPageOffset), 0, previous, changed)
+                                emit(page?.copy(changeSequence = change.sequence) ?: DonePage(emptyList(), 0, false))
                                 updateVisibleCount(query)
                             }
                         }
                     }
                 }
             }.collect { page ->
+                appliedChange = page.changeSequence
                 isRefreshingPage = false
                 loadedGroups.clear()
                 loadedGroups.addAll(page.groups)
@@ -655,6 +659,35 @@ internal data class DownloadGroup(
     val isNovel: Boolean,
     val metadata: DownloadCardMetadata? = null,
 )
+
+// Always use the current SQL order and page counts. A completion can move a work to the top,
+// replace a file of the same name, or change a multi-page work's representative.
+internal fun readDoneGroups(
+    cards: List<DoneDownloadCard>, dao: DownloadDao, metadata: DownloadMetadata,
+    previous: List<DownloadGroup> = emptyList(), changedWork: Long? = null, checkActive: () -> Unit = {},
+): List<DownloadGroup> {
+    val cached = if (changedWork == null) emptyMap() else previous.associateBy { it.key }
+    val reusable = HashMap<String, DownloadGroup>()
+    val missing = if (cached.isEmpty()) cards else cards.filter { card ->
+        val old = cached[card.cardKey]
+        if (old?.metadata != null && old.latest.illustId != changedWork &&
+            old.latest.fileName == card.fileName && old.latest.downloadTime == card.downloadTime &&
+            old.pageCount == card.pageCount
+        ) {
+            reusable[card.cardKey] = old
+            false
+        } else true
+    }
+    val entities = missing.chunked(900).flatMap { batch ->
+        checkActive()
+        dao.getDownloadsByFileNames(batch.map { it.fileName })
+    }.associateBy { it.fileName }
+    val details = metadata.readCardPage(entities.values, checkActive)
+    return cards.mapNotNull { card ->
+        val latest = entities[card.fileName] ?: return@mapNotNull reusable[card.cardKey]
+        DownloadGroup(card.cardKey, latest, card.pageCount, card.cardKey.startsWith("novel:"), details[card.fileName])
+    }
+}
 
 private fun parseDownloadIllust(json: String?): Illust? = runCatching {
     Shaft.sGson.fromJson(json, Illust::class.java)
