@@ -88,7 +88,7 @@ class BookmarkMirrorMetadataTest {
         val row = put()
         assertEquals(revision, row.metadataRevision)
         assertFalse(row.payloadJson.contains("Complete description"))
-        val hydrated = gson.fromJson(metadata.materialize(listOf(row)).single().payloadJson, Illust::class.java)
+        val hydrated = requireNotNull(metadata.readIllusts(listOf(row)).single())
         assertEquals(art.caption, hydrated.caption)
         assertEquals(row.totalView, hydrated.total_view)
         assertEquals(row.totalBookmarks, hydrated.total_bookmarks)
@@ -109,7 +109,31 @@ class BookmarkMirrorMetadataTest {
         downloads.clearAll()
         downloads.reclaimRetiredDownloads()
         assertNotNull(store.read(key, revision))
-        assertEquals(art.caption, gson.fromJson(metadata.materialize(listOf(row)).single().payloadJson, Illust::class.java).caption)
+        assertEquals(art.caption, requireNotNull(metadata.readIllusts(listOf(row)).single()).caption)
+    }
+
+    @Test fun typedPageReadsPreserveViewerStateAndPositionsAcrossInlineMissingAndCorruptRows() {
+        val history = LocalHistoryMetadata(store)
+        val old = art.copy(total_view = 55, is_bookmarked = false, user = art.user?.copy(is_followed = true))
+        assertTrue(history.record(db, HistoryRecord(11, "manga", 42, 10, "Title", gson.toJson(old)), null))
+        val shared = put()
+        val inline = BookmarkMirrorMapper.fromIllust(shelf, art.copy(id = 77), 1, 1, 20).row
+        val rows = listOf(shared, inline.copy(payloadJson = "{broken"), inline, shared.copy(metadataRevision = "gone"))
+        val actual = metadata.readIllusts(rows)
+        assertEquals(art, actual.first())
+        assertEquals(gson.fromJson(inline.payloadJson, Illust::class.java), actual[2])
+        assertEquals(gson.fromJson(shared.payloadJson, Illust::class.java), actual[3])
+        assertEquals(listOf(42L, null, 77L, 42L), actual.map { it?.id })
+        assertEquals(art.is_bookmarked, actual.first()?.is_bookmarked)
+        assertEquals(art.user?.is_followed, actual.first()?.user?.is_followed)
+        assertEquals(art.total_view, actual.first()?.total_view)
+
+        val novel = novelRow()
+        metadata.writePage(listOf(novel.row), novel.tags)
+        val attached = requireNotNull(dao.findRow(novelShelf.key, 42))
+        val novels = metadata.readNovels(listOf(attached, novel.row))
+        assertEquals("Novel description", novels.first()?.caption)
+        assertEquals(novels.first(), novels.last())
     }
 
     @Test fun backfillPreservesOrderTagsAndLegacyPreviewThenUsesLightweightCover() {
@@ -138,10 +162,9 @@ class BookmarkMirrorMetadataTest {
         assertEquals(art.image_urls?.medium, tag.previewUrl)
         assertNull(tag.legacyPayloadJson)
         assertEquals(art.image_urls?.medium, dao.findLatestPreviewForTag(shelf.key, "color")?.previewUrl)
-        val materialized = metadata.materialize(listOf(row, novelStored, following.row))
-        assertEquals("manga", gson.fromJson(materialized[0].payloadJson, Illust::class.java).type)
-        assertEquals("Novel description", gson.fromJson(materialized[1].payloadJson, Novel::class.java).caption)
-        assertEquals(following.row.payloadJson, materialized[2].payloadJson)
+        assertEquals("manga", metadata.readIllusts(listOf(row)).single()?.type)
+        assertEquals("Novel description", metadata.readNovels(listOf(novelStored)).single()?.caption)
+        assertEquals(following.row.payloadJson, dao.findRow(following.row.shelfKey, 42)?.payloadJson)
     }
 
     @Test fun movingAndPruningReleaseOnlyTheRemovedShelfPins() {
@@ -182,7 +205,7 @@ class BookmarkMirrorMetadataTest {
         val scoped = requireNotNull(dao.findRow(otherShelf.key, 42))
         assertNotNull(scoped.metadataRevision)
         assertNotEquals(publicRevision, scoped.metadataRevision)
-        val hydrated = gson.fromJson(metadata.materialize(listOf(scoped)).single().payloadJson, Illust::class.java)
+        val hydrated = requireNotNull(metadata.readIllusts(listOf(scoped)).single())
         assertEquals(false, hydrated.visible)
         assertNull(hydrated.caption)
         assertNull(hydrated.image_urls)
@@ -197,14 +220,14 @@ class BookmarkMirrorMetadataTest {
         assertNotEquals(visible.metadataRevision, scoped.metadataRevision)
         assertEquals(1, store.sharedSnapshots(key).size)
         assertEquals(visible.metadataRevision, store.sharedSnapshots(key).single().revision)
-        val hydrated = gson.fromJson(metadata.materialize(listOf(scoped)).single().payloadJson, Illust::class.java)
+        val hydrated = requireNotNull(metadata.readIllusts(listOf(scoped)).single())
         assertEquals(false, hydrated.visible)
         assertNull(hydrated.caption)
         assertNull(hydrated.image_urls)
 
         store.removeConsumer("bookmark_mirror:shared:${shelf.key}", key)
         store.reclaimCooled(afterCooldown())
-        val fallback = gson.fromJson(metadata.materialize(listOf(visible)).single().payloadJson, Illust::class.java)
+        val fallback = requireNotNull(metadata.readIllusts(listOf(visible)).single())
         assertEquals(art.id, fallback.id)
         assertEquals(art.title, fallback.title)
         assertEquals(art.image_urls?.medium, fallback.image_urls?.medium)
@@ -222,10 +245,10 @@ class BookmarkMirrorMetadataTest {
             val rows = dao.rowsAfter(shelf.key, after, 30)
             if (rows.isEmpty()) break
             after = rows.last().bookmarkSeq
-            ids += metadata.materialize(rows).map { row ->
-                assertNotNull(row.metadataRevision)
-                assertTrue(row.payloadJson.contains("Complete description"))
-                row.targetId
+            assertTrue(rows.all { it.metadataRevision != null })
+            ids += metadata.readIllusts(rows).map { work ->
+                assertEquals("Complete description", work?.caption)
+                requireNotNull(work).id
             }
         }
         assertEquals((1L..97L).toList(), ids)

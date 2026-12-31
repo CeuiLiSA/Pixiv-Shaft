@@ -114,25 +114,29 @@ class BookmarkLibraryFeedSource(
         } else {
             emptyMap()
         }
-        val materialized = if (mirrorMetadata != null && rows.any { it.metadataRevision != null }) {
-            withContext(Dispatchers.IO) { mirrorMetadata.materialize(rows) }
-        } else rows
+        val metadata = mirrorMetadata?.takeIf { rows.any { row -> row.metadataRevision != null } }
+        val illusts = if (metadata != null && contentType == MirrorContentType.ILLUST) {
+            withContext(Dispatchers.IO) { metadata.readIllusts(rows) }
+        } else null
+        val novels = if (metadata != null && contentType == MirrorContentType.NOVEL) {
+            withContext(Dispatchers.IO) { metadata.readNovels(rows) }
+        } else null
         val items: List<FeedItem> = withContext(Dispatchers.Default) {
             val positiveTerms = when (val parsed = BooleanQueryParser.parse(filter.keyword)) {
                 is BooleanQueryResult.Parsed -> parsed.positiveTerms
                 else -> emptyList()
             }
-            materialized.mapNotNull { row ->
+            rows.mapIndexedNotNull { index, row ->
                 when (contentType) {
                     MirrorContentType.ILLUST ->
                         IllustFeedItem.of(
-                            BookmarkLibraryRepo.toIllust(row),
+                            if (illusts != null) illusts[index] else BookmarkLibraryRepo.toIllust(row),
                             skipR18Filter = filter.age != AgeFilter.ANY,
                             skipAiFilter = filter.ai != AiFilter.ANY,
                             skipVisibleFilter = true,
                         )
                     MirrorContentType.NOVEL ->
-                        BookmarkLibraryRepo.toNovel(row)?.let { novel ->
+                        (if (novels != null) novels[index] else BookmarkLibraryRepo.toNovel(row))?.let { novel ->
                             NovelFeedItem.of(
                                 novel,
                                 skipR18Filter = filter.age != AgeFilter.ANY,

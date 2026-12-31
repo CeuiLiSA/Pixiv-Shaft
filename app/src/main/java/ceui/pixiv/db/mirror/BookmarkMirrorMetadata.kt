@@ -1,8 +1,11 @@
 package ceui.pixiv.db.mirror
 
 import androidx.annotation.WorkerThread
+import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
+import ceui.loxia.Novel
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
@@ -142,23 +145,41 @@ class BookmarkMirrorMetadata @Inject constructor(
         return page.lastOrNull()?.rowId
     }
 
-    internal fun materialize(rows: List<BookmarkMirrorEntity>): List<BookmarkMirrorEntity> {
-        val refs = rows.mapNotNullTo(linkedSetOf(), ::reference)
-        if (refs.isEmpty()) return rows
-        val values = finishPublication(emptyMap()) { store.readAll(refs) }
+    internal fun readIllusts(rows: List<BookmarkMirrorEntity>): List<Illust?> = readWorks(rows, Illust::class.java)
+
+    internal fun readNovels(rows: List<BookmarkMirrorEntity>): List<Novel?> = readWorks(rows, Novel::class.java)
+
+    // 直接把补齐账号字段的树交给 Gson，省去序列化整份作品再解析成卡片的往返。
+    private fun <T> readWorks(rows: List<BookmarkMirrorEntity>, type: Class<T>): List<T?> {
+        val values = readValues(rows)
         return rows.map { row ->
-            val raw = reference(row)?.let(values::get) ?: return@map row
-            finishPublication(row) {
-                val content = JsonParser.parseString(raw).asJsonObject
-                val summary = JsonParser.parseString(row.payloadJson).asJsonObject
-                for (field in rowFields) restoreField(content, summary, field)
-                val author = content["user"] as? JsonObject
-                val authorSummary = summary["user"] as? JsonObject
-                if (author != null) {
-                    for (field in viewerFields) restoreField(author, authorSummary, field)
-                }
-                row.copy(payloadJson = content.toString())
+            val content = restoreContent(row, values)
+            finishPublication(null) {
+                if (content == null) Shaft.sGson.fromJson(row.payloadJson, type) else Shaft.sGson.fromJson(content, type)
             }
+        }
+    }
+
+    private fun readValues(rows: List<BookmarkMirrorEntity>): Map<WorkMetadataStore.Reference, String> {
+        val refs = rows.mapNotNullTo(linkedSetOf(), ::reference)
+        return if (refs.isEmpty()) emptyMap() else finishPublication(emptyMap()) { store.readAll(refs) }
+    }
+
+    private fun restoreContent(
+        row: BookmarkMirrorEntity,
+        values: Map<WorkMetadataStore.Reference, String>,
+    ): JsonObject? {
+        val raw = reference(row)?.let(values::get) ?: return null
+        return finishPublication(null) {
+            val content = JsonParser.parseString(raw).asJsonObject
+            val summary = JsonParser.parseString(row.payloadJson).asJsonObject
+            for (field in rowFields) restoreField(content, summary, field)
+            val author = content["user"] as? JsonObject
+            val authorSummary = summary["user"] as? JsonObject
+            if (author != null) {
+                for (field in viewerFields) restoreField(author, authorSummary, field)
+            }
+            content
         }
     }
 
