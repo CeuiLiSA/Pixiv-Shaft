@@ -17,6 +17,7 @@ import ceui.pixiv.chat.core.ChatMessageStream
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.SendState
 import ceui.pixiv.chat.forward.ChatForwardOrdering
+import ceui.pixiv.chat.ui.ChatAttachmentRepository
 import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.chat.forward.ForwardMode
 import ceui.pixiv.chat.forward.ForwardTarget
@@ -37,6 +38,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.UUID
@@ -89,6 +92,7 @@ class ChatListViewModel(
      */
     private val typingFrames: Flow<ChatFrame.Typing>,
     private val pageSize: Int = 30,
+    private val attachmentRepository: ChatAttachmentRepository? = null,
 ) : ViewModel() {
 
     /** Derived from `(selfUid, toUid)` per doc §3.2. Single source of truth for the filter. */
@@ -361,7 +365,15 @@ class ChatListViewModel(
                         return@launch
                     }
                 }
+                val displayAspects = ArrayList<Float>(photos.size)
+                var allAspectsResolved = true
                 for (photo in photos) {
+                    val aspect = ChatAttachmentRepository.readDisplayAspect(resolver, photo.uri)
+                    if (aspect != null) {
+                        displayAspects.add(aspect)
+                    } else {
+                        allAspectsResolved = false
+                    }
                     if (photo.mediaId != null) continue
                     check(SessionManager.loggedInUid == selfUid)
                     photo.mediaId = MediaUploader.upload(
@@ -372,6 +384,9 @@ class ChatListViewModel(
                     updateProgress()
                 }
                 check(SessionManager.loggedInUid == selfUid)
+                if (allAspectsResolved && displayAspects.size == photos.size) {
+                    attachmentRepository?.seedUploadedAspects(selfUid, album.messageId, displayAspects)
+                }
                 val reply = album.quote?.clientMsgId?.let { ChatReplyRef(album.quote.uid, it) }
                 val acknowledgement = CompletableDeferred<Boolean>()
                 photoAcknowledgement = acknowledgement
@@ -404,6 +419,7 @@ class ChatListViewModel(
         )
         startLiveSync()
         startPeerTypingObserver()
+        startAttachmentPrefetch()
         viewModelScope.launch { initialLoad() }
     }
 
@@ -838,6 +854,32 @@ class ChatListViewModel(
      *
      * Skipped for global-room VMs — typing isn't a thing there.
      */
+    private fun startAttachmentPrefetch() {
+        val repo = attachmentRepository ?: return
+        if (selfUid <= 0L) return
+        val seen = HashSet<String>()
+        val gate = Semaphore(ATTACHMENT_PREFETCH_CONCURRENCY)
+        viewModelScope.launch {
+            messages.collect { list ->
+                var launched = 0
+                for (msg in list) {
+                    if (launched >= ATTACHMENT_PREFETCH_BATCH) break
+                    val ref = msg.clientMsgId?.takeIf { it.isNotBlank() } ?: continue
+                    if (!msg.hasAttachment || msg.state != SendState.Delivered || msg.forwardPreview != null) continue
+                    val key = "${msg.uid}:$ref"
+                    if (!seen.add(key)) continue
+                    if (repo.peekPhotos(selfUid, msg.uid, ref) != null) continue
+                    launched++
+                    launch {
+                        gate.withPermit {
+                            repo.prefetch(selfUid, msg.uid, ref)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun startPeerTypingObserver() {
         if (toUid == null) return
         viewModelScope.launch {
@@ -912,6 +954,8 @@ class ChatListViewModel(
          * indicator continuously lit while the peer is actively typing.
          */
         private const val PEER_TYPING_TIMEOUT_MS = 5_000L
+        private const val ATTACHMENT_PREFETCH_CONCURRENCY = 3
+        private const val ATTACHMENT_PREFETCH_BATCH = 10
     }
 }
 

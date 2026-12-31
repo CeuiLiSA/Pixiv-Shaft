@@ -114,6 +114,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
 
     @Inject lateinit var forwardManager: ChatForwardManager
 
+    @Inject lateinit var attachmentRepository: ChatAttachmentRepository
+
     @Inject lateinit var chatMessageDaoLazy: Lazy<ChatMessageDao>
 
     /** `null` → global room. Long > 0 → peer uid for 1v1. */
@@ -139,6 +141,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
             },
             typingSender = gateway::sendTyping,
             typingFrames = gateway.typingFrames,
+            attachmentRepository = attachmentRepository,
         )
     }
 
@@ -348,6 +351,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
                 }
             },
             onForwardRecordClick = { msg, record -> openForwardRecordDetail(msg, record) },
+            attachmentRepository = attachmentRepository,
         ).also { this.chatAdapter = it }
         val footerAdapter = PagingFooterAdapter().apply {
             onRetry = { viewModel.retryPaging() }

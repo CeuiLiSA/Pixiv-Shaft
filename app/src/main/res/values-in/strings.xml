@@ -3634,6 +3634,7 @@
 
     <string name="chat_send_image">Kirim foto</string>
     <string name="chat_image_message">[Foto]</string>
+    <string name="chat_long_image_badge">Panjang</string>
     <string name="chat_image_failed">Foto tidak dapat dikirim</string>
     <string name="chat_image_retry">Coba lagi</string>
     <string name="chat_image_upload_progress">Mengunggah foto, %1$d dari %2$d</string>

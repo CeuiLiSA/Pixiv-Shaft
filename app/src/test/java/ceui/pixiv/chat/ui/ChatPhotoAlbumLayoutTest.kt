@@ -60,17 +60,75 @@ class ChatPhotoAlbumLayoutTest {
     @Test
     fun supportedAlbumsFillTheirWidthWithoutOverlapping() {
         val aspects = listOf(2.4f, 0.5f, 1f, 1.25f, 0.7f, 2f, 0.4f, 1.6f, 1f)
-        for (width in listOf(160, 220, 440)) for (count in 1..9) {
-            val cells = layoutChatPhotoAlbum(width, 2, 48, aspects.take(count))
-            assertEquals(count, cells.size)
-            assertEquals(width, cells.maxOf { it.x + it.width })
-            for ((index, cell) in cells.withIndex()) {
-                assertTrue(cell.width >= 48 && cell.height >= 48)
-                for (other in cells.drop(index + 1)) assertTrue(
-                    cell.x + cell.width <= other.x || other.x + other.width <= cell.x ||
-                        cell.y + cell.height <= other.y || other.y + other.height <= cell.y,
-                )
+        for (width in listOf(160, 220, 440)) {
+            for (count in 1..9) {
+                val cells = layoutChatPhotoAlbum(width, 2, 48, aspects.take(count))
+                assertEquals(count, cells.size)
+                assertEquals(width, cells.maxOf { it.x + it.width })
+                for ((index, cell) in cells.withIndex()) {
+                    assertTrue(cell.width >= 48 && cell.height >= 48)
+                    for (other in cells.drop(index + 1)) {
+                        assertTrue(
+                            cell.x + cell.width <= other.x || other.x + other.width <= cell.x ||
+                                cell.y + cell.height <= other.y || other.y + other.height <= cell.y,
+                        )
+                    }
+                }
             }
         }
+    }
+
+    @Test
+    fun singlePhoneScreenshotShrinksBubbleWidthToHugExactAspectRatio() {
+        val phoneScreenshot = layoutSingleChatPhoto(
+            maxWidth = 212,
+            maxHeight = 264,
+            minWidth = 108,
+            minHeight = 88,
+            aspect = 9f / 20f,
+        )
+        assertEquals(119, phoneScreenshot.width)
+        assertEquals(264, phoneScreenshot.height)
+        assertEquals(ChatPhotoCropMode.CENTER_CROP, phoneScreenshot.cropMode)
+        assertTrue(!phoneScreenshot.isLongImage)
+
+        val portraitIllust = layoutSingleChatPhoto(
+            maxWidth = 212,
+            maxHeight = 264,
+            minWidth = 108,
+            minHeight = 88,
+            aspect = 3f / 4f,
+        )
+        assertEquals(198, portraitIllust.width)
+        assertEquals(264, portraitIllust.height)
+        assertEquals(ChatPhotoCropMode.CENTER_CROP, portraitIllust.cropMode)
+        assertTrue(!portraitIllust.isLongImage)
+    }
+
+    @Test
+    fun singleLongScreenshotClampsToSlimCardWithTopCropAndBadge() {
+        val longScreenshot = layoutSingleChatPhoto(
+            maxWidth = 212,
+            maxHeight = 264,
+            minWidth = 108,
+            minHeight = 88,
+            aspect = 0.25f,
+        )
+        assertEquals(108, longScreenshot.width)
+        assertEquals(264, longScreenshot.height)
+        assertEquals(ChatPhotoCropMode.TOP_CROP, longScreenshot.cropMode)
+        assertTrue(longScreenshot.isLongImage)
+
+        val panorama = layoutSingleChatPhoto(
+            maxWidth = 212,
+            maxHeight = 264,
+            minWidth = 108,
+            minHeight = 88,
+            aspect = 4.0f,
+        )
+        assertEquals(212, panorama.width)
+        assertEquals(88, panorama.height)
+        assertEquals(ChatPhotoCropMode.CENTER_CROP, panorama.cropMode)
+        assertTrue(panorama.isLongImage)
     }
 }

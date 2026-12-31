@@ -3754,6 +3754,7 @@
 
     <string name="chat_send_image">Fotoğraf gönder</string>
     <string name="chat_image_message">[Fotoğraf]</string>
+    <string name="chat_long_image_badge">Uzun</string>
     <string name="chat_image_failed">Fotoğraflar gönderilemedi</string>
     <string name="chat_image_retry">Tekrar dene</string>
     <string name="chat_image_upload_progress">Fotoğraflar yükleniyor, %1$d / %2$d</string>

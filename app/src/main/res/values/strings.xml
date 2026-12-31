@@ -4066,6 +4066,7 @@
 
     <string name="chat_send_image">发送图片</string>
     <string name="chat_image_message">[图片]</string>
+    <string name="chat_long_image_badge">长图</string>
     <string name="chat_image_failed">图片发送失败</string>
     <string name="chat_image_retry">重试</string>
     <string name="chat_image_upload_progress">正在上传图片，%1$d / %2$d</string>

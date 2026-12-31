@@ -8,7 +8,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -20,7 +19,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
@@ -108,6 +106,8 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
 
     @Inject lateinit var forwardManager: ChatForwardManager
 
+    @Inject lateinit var attachmentRepository: ChatAttachmentRepository
+
     private val binding by viewBinding(ChatFragmentForwardDetailBinding::bind)
 
     private val detailViewModel: DetailForwardStateViewModel by viewModels()
@@ -138,7 +138,12 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         val created = CompletableDeferred<List<PlazaImage>>()
         bundledPhotosDeferred = created
         return try {
-            val loaded = ChatImageViewer.images(owner, ref).take(9)
+            val viewer = SessionManager.loggedInUid
+            val loaded = if (viewer > 0L) {
+                attachmentRepository.loadPhotos(viewer, owner, ref)
+            } else {
+                ChatImageViewer.images(owner, ref).take(9)
+            }
             created.complete(loaded)
             loaded
         } catch (e: CancellationException) {
@@ -217,6 +222,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
             recordOwnerUid = recordOwnerUid,
             recordMessageRef = recordMessageRef,
             bundledPhotosLoader = if (recordOwnerUid > 0L && recordMessageRef != null) ::loadBundledPhotos else null,
+            attachmentRepository = attachmentRepository,
             onAvatarClick = { uid -> openUserProfile(uid) },
             onIllustClick = { id -> context?.let { openIllust(it, id) } },
             onNestedRecordClick = { index -> openNestedRecord(index) },
@@ -496,6 +502,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         private val recordOwnerUid: Long,
         private val recordMessageRef: String?,
         private val bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
+        private val attachmentRepository: ChatAttachmentRepository? = null,
         private val onAvatarClick: (Long) -> Unit,
         private val onIllustClick: (Long) -> Unit,
         private val onNestedRecordClick: (Int) -> Unit,
@@ -592,6 +599,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                         recordOwnerUid = recordOwnerUid,
                         recordMessageRef = recordMessageRef,
                         bundledPhotosLoader = bundledPhotosLoader,
+                        attachmentRepository = attachmentRepository,
                         onAvatarClick = onAvatarClick,
                         onIllustClick = onIllustClick,
                         onNestedRecordClick = onNestedRecordClick,
@@ -820,7 +828,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 attachmentView = RecordAttachmentView(ctx).apply { visibility = View.GONE }
                 col.addView(
                     attachmentView,
-                    LinearLayout.LayoutParams(dp(236f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         topMargin = dp(6f)
                     },
                 )
@@ -879,6 +887,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 recordOwnerUid: Long,
                 recordMessageRef: String?,
                 bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
+                attachmentRepository: ChatAttachmentRepository?,
                 onAvatarClick: (Long) -> Unit,
                 onIllustClick: (Long) -> Unit,
                 onNestedRecordClick: (Int) -> Unit,
@@ -979,6 +988,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                             recordOwnerUid = recordOwnerUid,
                             recordMessageRef = recordMessageRef,
                             bundledPhotosLoader = bundledPhotosLoader,
+                            attachmentRepository = attachmentRepository,
                         ),
                         ts = item.ts,
                         palette = palette,
@@ -1065,6 +1075,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         val recordOwnerUid: Long,
         val recordMessageRef: String?,
         val bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
+        val attachmentRepository: ChatAttachmentRepository?,
     ) {
         val cacheKey: String
             get() = "${item.bundledMediaIndices}|${item.attachmentRef?.authorUid}:${item.attachmentRef?.messageRef}|$recordOwnerUid:$recordMessageRef"
@@ -1109,9 +1120,25 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
             currentKey = key
             currentTs = ts
             visibility = VISIBLE
-            showPlaceholder(palette)
+
+            val viewer = SessionManager.loggedInUid
+            val directRef = if (spec.item.bundledMediaIndices.isEmpty()) spec.item.attachmentRef else null
+            if (viewer > 0L && directRef != null) {
+                val cachedPhotos = spec.attachmentRepository?.peekPhotos(viewer, directRef.authorUid, directRef.messageRef)
+                if (!cachedPhotos.isNullOrEmpty()) {
+                    tag = STATE_LOADED
+                    renderPhotos(directRef, ts, cachedPhotos, viewer, palette)
+                    return
+                }
+                val cachedAspects = spec.attachmentRepository?.peekAspects(viewer, directRef.authorUid, directRef.messageRef)
+                showPlaceholder(palette, cachedAspects)
+            } else {
+                showPlaceholder(palette, null)
+            }
             loadIfAttached(spec, key, ts, palette)
         }
+
+        private var placeholderAnimator: android.animation.ValueAnimator? = null
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
@@ -1120,11 +1147,50 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
             if (loadJob?.isActive != true && tag != STATE_LOADED && tag != STATE_FALLBACK) {
                 loadIfAttached(spec, key, currentTs, chatPalette(context))
             }
+            startPlaceholderShimmerIfNeeded()
         }
 
         override fun onDetachedFromWindow() {
             loadJob?.cancel()
+            stopPlaceholderShimmer()
             super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            if (isShown) startPlaceholderShimmerIfNeeded() else stopPlaceholderShimmer()
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            if (isShown) startPlaceholderShimmerIfNeeded() else stopPlaceholderShimmer()
+        }
+
+        private fun startPlaceholderShimmerIfNeeded() {
+            if (!isAttachedToWindow || !isShown || tag == STATE_LOADED || tag == STATE_FALLBACK) return
+            val shimmer = (getChildAt(0)?.background as? ChatPhotoShimmerDrawable) ?: return
+            val motionOn = android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) != 0f
+            if (!motionOn) return
+            placeholderAnimator?.cancel()
+            placeholderAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1300L
+                interpolator = android.view.animation.LinearInterpolator()
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                addUpdateListener { anim ->
+                    shimmer.shimmerFraction = anim.animatedFraction
+                }
+                start()
+            }
+        }
+
+        private fun stopPlaceholderShimmer() {
+            placeholderAnimator?.cancel()
+            placeholderAnimator = null
+            (getChildAt(0)?.background as? ChatPhotoShimmerDrawable)?.shimmerFraction = -1f
         }
 
         private fun loadIfAttached(
@@ -1163,6 +1229,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         )
 
         private suspend fun resolvePhotos(spec: RecordAttachmentSpec): ResolvedPhotos? {
+            val viewer = SessionManager.loggedInUid
             val item = spec.item
             if (item.bundledMediaIndices.isNotEmpty() &&
                 spec.bundledPhotosLoader != null &&
@@ -1179,35 +1246,46 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 }
             }
             val ref = item.attachmentRef ?: return null
-            val photos = ChatImageViewer.images(ref.authorUid, ref.messageRef).take(9)
+            val repo = spec.attachmentRepository
+            val photos = if (viewer > 0L && repo != null) {
+                repo.loadPhotos(viewer, ref.authorUid, ref.messageRef)
+            } else {
+                ChatImageViewer.images(ref.authorUid, ref.messageRef).take(9)
+            }
             return if (photos.isEmpty()) null else ResolvedPhotos(ref, photos)
         }
 
-        private fun showPlaceholder(palette: V3Palette) {
+        private fun showPlaceholder(palette: V3Palette, knownAspects: List<Float>?) {
             tag = null
-            val placeholderColor = ColorUtils.compositeColors(
-                if (palette.isDark) palette.alpha15 else palette.alpha08,
-                palette.cardFill,
-            )
-            val icon = checkNotNull(ContextCompat.getDrawable(context, R.drawable.ic_setcat_photo)).mutate().apply {
-                setTint(palette.textAccent)
-                alpha = 140
+            val shimmer = ChatPhotoShimmerDrawable(context, palette)
+            val (wPx, hPx) = if (knownAspects != null && knownAspects.size == 1) {
+                val spec = layoutSingleChatPhoto(
+                    maxWidth = dp(212f),
+                    maxHeight = dp(264f),
+                    minWidth = dp(108f),
+                    minHeight = dp(88f),
+                    aspect = knownAspects[0],
+                )
+                spec.width to spec.height
+            } else if (!knownAspects.isNullOrEmpty()) {
+                val cells = layoutChatPhotoAlbum(dp(236f), dp(2f), dp(48f), knownAspects)
+                val cw = cells.maxOfOrNull { it.x + it.width } ?: dp(236f)
+                val ch = cells.maxOfOrNull { it.y + it.height } ?: dp(184f)
+                cw to ch
+            } else {
+                dp(156f) to dp(184f)
             }
             val view = View(context).apply {
-                background = LayerDrawable(
-                    arrayOf(
-                        GradientDrawable().apply {
-                            cornerRadius = 14f * density
-                            setColor(placeholderColor)
-                        },
-                        icon,
-                    ),
-                ).apply {
-                    setLayerSize(1, dp(22f), dp(22f))
-                    setLayerGravity(1, Gravity.CENTER)
+                background = shimmer
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, v.width, v.height, 14f * density)
+                    }
                 }
             }
-            addView(view, LayoutParams(dp(180f), dp(116f)))
+            addView(view, LayoutParams(wPx, hPx))
+            startPlaceholderShimmerIfNeeded()
         }
 
         private fun showFallbackBadge(palette: V3Palette) {
@@ -1262,20 +1340,29 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 state = SendState.Delivered,
             )
             val album = object : ViewGroup(context) {
-                private val ratios = photos.map { p ->
-                    if (p.width > 0 && p.height > 0) p.width.toFloat() / p.height else 1f
+                private val repo = currentSpec?.attachmentRepository
+                private val ratios = photos.mapIndexed { idx, p ->
+                    val persisted = if (currentSpec?.item?.bundledMediaIndices.isNullOrEmpty()) {
+                        repo?.peekAspects(viewer, ref.authorUid, ref.messageRef)?.takeIf { it.size == photos.size }
+                    } else {
+                        null
+                    }
+                    persisted?.getOrNull(idx)
+                        ?: if (p.width > 0 && p.height > 0) p.width.toFloat() / p.height else 1f
                 }.toMutableList()
                 private var cells = emptyList<ChatPhotoCell>()
+                private var showLongBadge = false
+                private val overlayPainter = ChatPhotoOverlayPainter(context, palette, 14f * density)
 
                 init {
                     background = GradientDrawable().apply {
                         cornerRadius = 14f * density
-                        setColor(palette.alpha08)
+                        setColor(if (photos.size > 1) ContextCompat.getColor(context, R.color.v3_bg) else Color.TRANSPARENT)
                     }
                     clipToOutline = true
                     photos.forEachIndexed { index, photo ->
-                        val iv = AppCompatImageView(context).apply {
-                            scaleType = if (photos.size == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+                        val shimmer = ChatPhotoShimmerDrawable(context, palette)
+                        val iv = ChatPhotoTileView(context, shimmer, onDrawableChanged = {}).apply {
                             setOnClickListener {
                                 ChatImageViewer.open(syntheticEntity, photos, index, this)
                             }
@@ -1303,6 +1390,9 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                                         val r = resource.intrinsicWidth.toFloat() / resource.intrinsicHeight
                                         if (abs(r / ratios[index] - 1f) > 0.02f) {
                                             ratios[index] = r
+                                            if (currentSpec?.item?.bundledMediaIndices.isNullOrEmpty()) {
+                                                repo?.recordDecodedAspect(viewer, ref.authorUid, ref.messageRef, index, photos.size, r)
+                                            }
                                             requestLayout()
                                         }
                                     }
@@ -1321,16 +1411,38 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 }
 
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                    val w = MeasureSpec.getSize(widthMeasureSpec)
-                    cells = layoutChatPhotoAlbum(w, dp(2f), dp(48f), ratios)
+                    val maxW = dp(236f)
+                    val avail = MeasureSpec.getSize(widthMeasureSpec).takeIf { it > 0 }?.let { minOf(it, maxW) } ?: maxW
+                    if (photos.size == 1) {
+                        val spec = layoutSingleChatPhoto(
+                            maxWidth = minOf(avail, dp(212f)),
+                            maxHeight = dp(264f),
+                            minWidth = minOf(dp(108f), avail),
+                            minHeight = dp(88f),
+                            aspect = ratios[0],
+                        )
+                        val tile = getChildAt(0) as? ChatPhotoTileView
+                        tile?.topCrop = spec.cropMode == ChatPhotoCropMode.TOP_CROP
+                        showLongBadge = spec.isLongImage
+                        cells = listOf(ChatPhotoCell(0, 0, spec.width, spec.height))
+                        getChildAt(0).measure(
+                            MeasureSpec.makeMeasureSpec(spec.width, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(spec.height, MeasureSpec.EXACTLY),
+                        )
+                        setMeasuredDimension(spec.width, spec.height)
+                        return
+                    }
+                    showLongBadge = false
+                    cells = layoutChatPhotoAlbum(avail, dp(2f), dp(48f), ratios)
                     cells.forEachIndexed { i, cell ->
                         getChildAt(i).measure(
                             MeasureSpec.makeMeasureSpec(cell.width, MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(cell.height, MeasureSpec.EXACTLY),
                         )
                     }
+                    val cw = cells.maxOfOrNull { it.x + it.width } ?: avail
                     val h = cells.maxOfOrNull { it.y + it.height } ?: 0
-                    setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
+                    setMeasuredDimension(cw, resolveSize(h, heightMeasureSpec))
                 }
 
                 override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -1338,11 +1450,23 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                         getChildAt(i).layout(cell.x, cell.y, cell.x + cell.width, cell.y + cell.height)
                     }
                 }
+
+                override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                    super.dispatchDraw(canvas)
+                    overlayPainter.draw(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        isRtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+                        showLongBadge = showLongBadge && photos.size == 1,
+                    )
+                }
             }
-            addView(album, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(album, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         private fun clearContent() {
+            stopPlaceholderShimmer()
             for (i in 0 until childCount) {
                 val child = getChildAt(i)
                 if (child is ViewGroup) {

@@ -3742,6 +3742,7 @@
 
     <string name="chat_send_image">사진 보내기</string>
     <string name="chat_image_message">[사진]</string>
+    <string name="chat_long_image_badge">긴 이미지</string>
     <string name="chat_image_failed">사진을 보내지 못했습니다</string>
     <string name="chat_image_retry">다시 시도</string>
     <string name="chat_image_upload_progress">사진 업로드 중, %1$d / %2$d</string>

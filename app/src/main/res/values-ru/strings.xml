@@ -3782,6 +3782,7 @@
 
     <string name="chat_send_image">Отправить фотографии</string>
     <string name="chat_image_message">[Фото]</string>
+    <string name="chat_long_image_badge">Длинное</string>
     <string name="chat_image_failed">Не удалось отправить фотографии</string>
     <string name="chat_image_retry">Повторить</string>
     <string name="chat_image_upload_progress">Загрузка фотографий, %1$d из %2$d</string>

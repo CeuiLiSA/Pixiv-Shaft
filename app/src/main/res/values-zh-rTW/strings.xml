@@ -3742,6 +3742,7 @@
 
     <string name="chat_send_image">傳送圖片</string>
     <string name="chat_image_message">[圖片]</string>
+    <string name="chat_long_image_badge">長圖</string>
     <string name="chat_image_failed">圖片傳送失敗</string>
     <string name="chat_image_retry">重試</string>
     <string name="chat_image_upload_progress">正在上傳圖片，%1$d / %2$d</string>

@@ -77,6 +77,8 @@ class ChatMessageAdapter(
     private val onRangeSelect: ((ChatMessageEntity) -> Unit)? = null,
     /** Tap on a combined-forward 「聊天记录」 card → open detail viewer. */
     private val onForwardRecordClick: ((ChatMessageEntity, ChatForwardRecord) -> Unit)? = null,
+    /** Process-scoped Hilt attachment cache (eliminates placeholder height jumps & re-fetches). */
+    private val attachmentRepository: ChatAttachmentRepository? = null,
 ) : BaseListAdapter<ChatMessageEntity, ChatMessageAdapter.BubbleHolder>(
     keyedDiffCallback(keySelector = { it.localKey })
 ) {
@@ -194,7 +196,13 @@ class ChatMessageAdapter(
         } else {
             R.layout.chat_bubble_received
         }
-        return BubbleHolder(inflater, parent, layoutRes, viewType == VIEW_TYPE_SENT)
+        return BubbleHolder(
+            inflater = inflater,
+            parent = parent,
+            layoutRes = layoutRes,
+            isSent = viewType == VIEW_TYPE_SENT,
+            attachmentRepository = attachmentRepository,
+        )
     }
 
     override fun onBindViewHolder(holder: BubbleHolder, position: Int, payloads: MutableList<Any>) {
@@ -309,6 +317,8 @@ class ChatMessageAdapter(
         parent: ViewGroup,
         layoutRes: Int,
         private val isSent: Boolean,
+        attachmentRepository: ChatAttachmentRepository? = null,
+        viewerUidProvider: () -> Long = { ceui.pixiv.session.SessionManager.loggedInUid },
     ) : RecyclerView.ViewHolder(inflater.inflate(layoutRes, parent, false)) {
 
         private val bubble: View = itemView.findViewById(R.id.bubble)
@@ -319,7 +329,11 @@ class ChatMessageAdapter(
         private val ivCheckboxTick: ImageView = itemView.findViewById(R.id.iv_checkbox_tick)
         private val selectionHighlight: View = itemView.findViewById(R.id.selection_highlight)
         val selectionTouchOverlay: View = itemView.findViewById(R.id.selection_touch_overlay)
-        private val attachmentView = ChatAttachmentView(itemView.context).also { image ->
+        private val attachmentView = ChatAttachmentView(
+            itemView.context,
+            attachmentRepository,
+            viewerUidProvider,
+        ).also { image ->
             val container = tvContent.parent as ChatMessageBodyLayout
             val density = itemView.resources.displayMetrics.density
             container.addView(image, android.widget.FrameLayout.LayoutParams(

@@ -46,10 +46,11 @@ class ChatBubbleTimeRenderTest {
                     ts = 1_789_524_660_000, hasAttachment = true))
                 val density = context.resources.displayMetrics.density
                 val width = (240 * density).roundToInt()
-                album.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                album.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                album.layout(0, 0, width, album.measuredHeight)
-                assertEquals((width / 1.5f).roundToInt(), album.height)
+                album.layout(0, 0, album.measuredWidth, album.measuredHeight)
+                assertEquals((156 * density).roundToInt(), album.width)
+                assertEquals((184 * density).roundToInt(), album.height)
                 val cell = album.getChildAt(0) as ImageView
                 val bitmap = Bitmap.createBitmap(album.width, album.height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bitmap)
@@ -62,12 +63,12 @@ class ChatBubbleTimeRenderTest {
                     bitmap.eraseColor(pageColor)
                     canvas.save()
                     canvas.clipPath(outline)
-                    album.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    album.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                    album.layout(0, 0, width, album.measuredHeight)
+                    album.layout(0, 0, album.measuredWidth, album.measuredHeight)
                     album.draw(canvas)
                     canvas.restore()
-                    return bitmap.getPixel(width / 4, album.height / 4)
+                    return bitmap.getPixel(album.width / 4, album.height / 4)
                 }
                 val loadingColor = drawSample()
                 colors += loadingColor
