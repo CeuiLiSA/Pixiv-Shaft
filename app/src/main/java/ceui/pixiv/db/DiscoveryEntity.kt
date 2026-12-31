@@ -17,5 +17,6 @@ data class DiscoveryEntity(
     val source: String,
     val collectedTime: Long = System.currentTimeMillis(),
     val shown: Boolean = false,
-    val authorId: Long = 0
+    val authorId: Long = 0,
+    val metadataRevision: String? = null,
 )

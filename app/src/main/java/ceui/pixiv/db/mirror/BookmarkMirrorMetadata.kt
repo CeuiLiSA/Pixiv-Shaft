@@ -7,7 +7,8 @@ import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
-import com.google.gson.JsonElement
+import ceui.pixiv.workmeta.coversWorkSnapshot
+import ceui.pixiv.workmeta.isPublicWorkSnapshot
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.locks.ReentrantLock
@@ -197,7 +198,7 @@ class BookmarkMirrorMetadata @Inject constructor(
             val inputs = drafts.map { draft ->
                 val matching = candidates[draft.key].orEmpty().firstOrNull { ref ->
                     val candidate = bodies[ref]?.let(::parse) ?: return@firstOrNull false
-                    isShareable(candidate) && covers(candidate, draft.body)
+                    candidate.isPublicWorkSnapshot() && candidate.coversWorkSnapshot(draft.body, rowFields)
                 }
                 val time = draft.row.syncedAt
                 val engagement = if (draft.shareable) {
@@ -247,7 +248,7 @@ class BookmarkMirrorMetadata @Inject constructor(
         val preview = row.previewUrl ?: (urls?.get("medium") ?: urls?.get("square_medium"))
             ?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
         return Draft(row, WorkMetadataKey(kind, row.targetId), body, raw, summary.toString(), preview,
-            row.isVisible && isShareable(body))
+            row.isVisible && body.isPublicWorkSnapshot())
     }
 
     private inline fun finishPublication(work: () -> Unit) = finishPublication(Unit, work)
@@ -292,21 +293,6 @@ class BookmarkMirrorMetadata @Inject constructor(
         fun parse(raw: String): JsonObject? = runCatching {
             JsonParser.parseString(raw).takeIf { it.isJsonObject }?.asJsonObject
         }.getOrNull()
-
-        fun isShareable(body: JsonObject): Boolean =
-            body["visible"]?.takeIf { it.isJsonPrimitive }?.asBoolean == true &&
-                (body["restrict"]?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: 0) == 0 &&
-                body["restriction_attributes"]?.let { it.isJsonArray && it.asJsonArray.size() == 0 } != false
-
-        fun covers(candidate: JsonObject, source: JsonObject): Boolean = source.entrySet().all { (name, value) ->
-            name in rowFields || contains(candidate[name], value)
-        }
-
-        fun contains(candidate: JsonElement?, source: JsonElement): Boolean = when {
-            source.isJsonNull -> true
-            candidate is JsonObject && source is JsonObject -> covers(candidate, source)
-            else -> candidate == source
-        }
 
         fun restoreField(target: JsonObject, summary: JsonObject?, field: String) {
             val value = summary?.get(field)

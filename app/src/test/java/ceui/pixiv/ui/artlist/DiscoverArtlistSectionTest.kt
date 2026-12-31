@@ -28,8 +28,7 @@ import ceui.pixiv.api.API
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.PixshaftApi
@@ -799,7 +798,7 @@ class DiscoverArtlistSectionTest {
         val app = RuntimeEnvironment.getApplication()
         return DiscoverViewModel(
             appContext = app,
-            discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+            discoveryPool = discoveryPoolForTest(app),
             settingsProvider = SettingsProvider { Settings() },
             apiProvider = Provider { error("Unused") },
             pixshaftApiProvider = Provider { error("Unused") },

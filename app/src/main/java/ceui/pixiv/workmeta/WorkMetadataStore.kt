@@ -124,15 +124,16 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     internal fun readAll(
         references: Set<Reference>,
         timing: ReadTiming?,
+        cacheMisses: Boolean = true,
         checkActive: () -> Unit = {},
     ): Map<Reference, String> = buildMap {
         checkActive()
-        val misses = linkedMapOf<Reference, CacheLoad>()
+        val misses = linkedMapOf<Reference, CacheLoad?>()
         synchronized(decodedValues) {
             for (reference in references) {
                 val text = decodedValues.get(reference)
                 if (text == null) {
-                    misses[reference] = startCacheLoad(reference)
+                    misses[reference] = if (cacheMisses) startCacheLoad(reference) else null
                 } else {
                     if (timing != null) timing.cacheHits++
                     put(reference, text)
@@ -157,7 +158,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
         } finally {
             synchronized(decodedValues) {
-                misses.forEach { (reference, load) -> finishCacheLoad(reference, load, get(reference)) }
+                misses.forEach { (reference, load) ->
+                    if (load != null) finishCacheLoad(reference, load, get(reference))
+                }
             }
         }
     }

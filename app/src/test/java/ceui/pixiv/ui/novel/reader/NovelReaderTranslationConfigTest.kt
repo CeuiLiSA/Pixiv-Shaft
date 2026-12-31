@@ -8,8 +8,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.session.WebSessionManagerTest.MemoryMMKV
 import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.translate.AiTranslator
@@ -45,7 +44,7 @@ class NovelReaderTranslationConfigTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         val store = ViewModelStore()
-        val model = NovelReaderV3ViewModel(1373L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1373L, discoveryPoolForTest(app))
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 2, "原文")))
         fun enqueue(text: String) {
@@ -97,7 +96,7 @@ class NovelReaderTranslationConfigTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         val store = ViewModelStore()
-        val model = NovelReaderV3ViewModel(1397L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1397L, discoveryPoolForTest(app))
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 2, "原文")))
         val observed = mutableListOf<NovelReaderV3ViewModel.TranslationState>()
@@ -139,7 +138,7 @@ class NovelReaderTranslationConfigTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         val store = ViewModelStore()
-        val model = NovelReaderV3ViewModel(13970L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(13970L, discoveryPoolForTest(app))
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 2, "原文")))
         try {

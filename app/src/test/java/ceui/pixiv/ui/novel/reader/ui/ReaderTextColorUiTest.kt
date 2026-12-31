@@ -19,8 +19,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment
@@ -157,7 +156,7 @@ class ReaderTextColorUiTest {
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
-        val model = NovelReaderV3ViewModel(1142L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1142L, discoveryPoolForTest(app))
         // Keep network and pagination suspended; inspect what the real Fragment sends to its paginator.
         ReflectionHelpers.getField<MutableLiveData<NovelReaderV3ViewModel.LoadState>>(model, "_loadState").value =
             NovelReaderV3ViewModel.LoadState.Loading

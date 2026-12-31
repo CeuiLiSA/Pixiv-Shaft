@@ -7,8 +7,7 @@ import androidx.room.Room
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.novel.reader.model.TranslationRole
 import ceui.pixiv.ui.novel.reader.settings.ReaderParagraphSpacingMigrationTest.MemoryMMKV
@@ -58,7 +57,7 @@ class NovelReaderTargetLanguageTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         val store = ViewModelStore()
-        val model = NovelReaderV3ViewModel(1401L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1401L, discoveryPoolForTest(app))
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 4, "こんにちは")))
         fun enqueue(text: String) {
@@ -126,7 +125,7 @@ class NovelReaderTargetLanguageTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
         val store = ViewModelStore()
-        val model = NovelReaderV3ViewModel(1402L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1402L, discoveryPoolForTest(app))
             .also { store.put("reader", it) }
         ReflectionHelpers.setField(model, "tokens", listOf(ContentToken.Paragraph(0, 4, "こんにちは")))
         try {

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "65a5733c17039e82c385e3654f6d1ace",
+    "identityHash": "0c2c39b4dc13804e219a7b7cbd36b93f",
     "entities": [
       {
         "tableName": "illust_table",
@@ -583,7 +583,7 @@
       },
       {
         "tableName": "discovery_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`illustId` INTEGER NOT NULL, `illustJson` TEXT NOT NULL, `score` REAL NOT NULL, `source` TEXT NOT NULL, `collectedTime` INTEGER NOT NULL, `shown` INTEGER NOT NULL, `authorId` INTEGER NOT NULL, PRIMARY KEY(`illustId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`illustId` INTEGER NOT NULL, `illustJson` TEXT NOT NULL, `score` REAL NOT NULL, `source` TEXT NOT NULL, `collectedTime` INTEGER NOT NULL, `shown` INTEGER NOT NULL, `authorId` INTEGER NOT NULL, `metadataRevision` TEXT, PRIMARY KEY(`illustId`))",
         "fields": [
           {
             "fieldPath": "illustId",
@@ -626,6 +626,11 @@
             "columnName": "authorId",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "metadataRevision",
+            "columnName": "metadataRevision",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3266,7 +3271,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '65a5733c17039e82c385e3654f6d1ace')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0c2c39b4dc13804e219a7b7cbd36b93f')"
     ]
   }
 }

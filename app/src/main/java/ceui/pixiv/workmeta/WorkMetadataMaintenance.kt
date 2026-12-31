@@ -17,6 +17,7 @@ import ceui.lisa.utils.Params
 import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.db.WatchLaterRepository
+import ceui.pixiv.db.discovery.DiscoveryMetadata
 import ceui.pixiv.db.mirror.BookmarkMirrorMetadata
 import ceui.pixiv.download.DownloadMetadata
 import dagger.hilt.EntryPoint
@@ -40,6 +41,7 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         fun localHistoryMetadata(): LocalHistoryMetadata
         fun watchLater(): WatchLaterRepository
         fun bookmarkMirrorMetadata(): BookmarkMirrorMetadata
+        fun discoveryMetadata(): DiscoveryMetadata
         fun workMetadataStore(): WorkMetadataStore
     }
 
@@ -56,6 +58,13 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
                     return@withContext Result.retry()
                 }
                 sharingProgress(applicationContext).edit().putBoolean(MIRROR_COMPLETE, true).apply()
+                return@withContext Result.success()
+            }
+            if (inputData.getBoolean(INITIAL_DISCOVERY, false)) {
+                if (!adoptDiscovery(dependencies.discoveryMetadata()) { task.ensureActive() }) {
+                    return@withContext Result.retry()
+                }
+                sharingProgress(applicationContext).edit().putBoolean(DISCOVERY_COMPLETE, true).apply()
                 return@withContext Result.success()
             }
             val downloads = dependencies.downloadMetadata()
@@ -87,6 +96,8 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             if (sharingProgress(applicationContext).getBoolean(MIRROR_COMPLETE, false) &&
                 !adoptMirror(mirror) { task.ensureActive() }
             ) return@withContext Result.retry()
+            val discovery = dependencies.discoveryMetadata()
+            discovery.reconcilePins { task.ensureActive() }
             val watchLater = dependencies.watchLater()
             watchLater.reconcilePins { task.ensureActive() }
             if (sharingProgress(applicationContext).getBoolean(WATCH_LATER_COMPLETE, false) &&
@@ -158,6 +169,23 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         return false
     }
 
+    private fun adoptDiscovery(repository: DiscoveryMetadata, checkActive: () -> Unit): Boolean {
+        val progress = sharingProgress(applicationContext)
+        val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
+        var after = progress.getLong(DISCOVERY_CURSOR, 0L)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkActive()
+            val cursor = repository.adoptPage(after, checkActive)
+            if (cursor == null) {
+                progress.edit().remove(DISCOVERY_CURSOR).apply()
+                return true
+            }
+            after = cursor
+            progress.edit().putLong(DISCOVERY_CURSOR, after).apply()
+        }
+        return false
+    }
+
     private fun adoptWatchLater(repository: WatchLaterRepository, checkActive: () -> Unit): Boolean {
         val progress = sharingProgress(applicationContext)
         val deadline = SystemClock.elapsedRealtime() + RECLAIM_BUDGET_MS
@@ -186,6 +214,9 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
         private const val INITIAL_WATCH_LATER = "initial_watch_later"
         private const val WATCH_LATER_COMPLETE = "watch_later_complete"
         private const val SHARING_COMPLETE = "sharing_complete"
+        private const val INITIAL_DISCOVERY = "initial_discovery"
+        private const val DISCOVERY_COMPLETE = "discovery_complete"
+        private const val DISCOVERY_CURSOR = "discovery_cursor"
         private const val INITIAL_MIRROR = "initial_bookmark_mirror"
         private const val MIRROR_COMPLETE = "bookmark_mirror_complete"
         private const val MIRROR_CURSOR = "bookmark_mirror_cursor"
@@ -215,6 +246,14 @@ class WorkMetadataMaintenance(context: Context, params: WorkerParameters) : Coro
             val manager = WorkManager.getInstance(context)
             manager.enqueueUniquePeriodicWork("work_metadata_maintenance", ExistingPeriodicWorkPolicy.KEEP, request)
             val progress = sharingProgress(context)
+            if (!progress.getBoolean(DISCOVERY_COMPLETE, false)) {
+                val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
+                    .setInputData(workDataOf(INITIAL_DISCOVERY to true))
+                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+                    .setInitialDelay(10, TimeUnit.SECONDS)
+                    .build()
+                manager.enqueueUniqueWork("work_metadata_discovery", ExistingWorkPolicy.KEEP, adoption)
+            }
             if (!progress.getBoolean(MIRROR_COMPLETE, false)) {
                 val adoption = OneTimeWorkRequestBuilder<WorkMetadataMaintenance>()
                     .setInputData(workDataOf(INITIAL_MIRROR to true))

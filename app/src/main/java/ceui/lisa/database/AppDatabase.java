@@ -1052,6 +1052,7 @@ public abstract class AppDatabase extends RoomDatabase {
             addMetadataColumn(db, "general_table", "metadataRevision");
             addMetadataColumn(db, "bookmark_mirror_table", "metadataRevision");
             addMetadataColumn(db, "bookmark_mirror_table", "previewUrl");
+            addMetadataColumn(db, "discovery_table", "metadataRevision");
             addMetadataColumn(db, "illust_download_table", "metadataRevision");
             addMetadataColumn(db, "illust_download_table", "metadataSearchText");
             addMetadataColumn(db, "browse_history", "metadata_revision");

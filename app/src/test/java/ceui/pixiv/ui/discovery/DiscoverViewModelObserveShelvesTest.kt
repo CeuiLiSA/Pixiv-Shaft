@@ -13,8 +13,7 @@ import ceui.loxia.User
 import ceui.pixiv.api.API
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.shaftapi.PixshaftApi
 import ceui.pixiv.ui.artlist.Artlist
@@ -112,7 +111,7 @@ class DiscoverViewModelObserveShelvesTest {
 
             val vm = DiscoverViewModel(
                 appContext = app,
-                discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+                discoveryPool = discoveryPoolForTest(app),
                 settingsProvider = SettingsProvider { Settings() },
                 apiProvider = Provider { fakeApi },
                 pixshaftApiProvider = Provider {
@@ -237,7 +236,7 @@ class DiscoverViewModelObserveShelvesTest {
 
             val vm = DiscoverViewModel(
                 appContext = app,
-                discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+                discoveryPool = discoveryPoolForTest(app),
                 settingsProvider = SettingsProvider { Settings() },
                 apiProvider = Provider { fakeApi },
                 pixshaftApiProvider = Provider {

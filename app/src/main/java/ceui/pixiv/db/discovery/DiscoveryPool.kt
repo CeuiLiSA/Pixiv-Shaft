@@ -1,23 +1,25 @@
 package ceui.pixiv.db.discovery
 
-import android.content.Context
+import android.os.SystemClock
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
+import ceui.pixiv.db.DiscoveryRank
 import ceui.pixiv.session.SessionManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.LinkedList
 import java.util.Random
 import kotlin.math.ln
 import kotlin.math.pow
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,16 +29,16 @@ import javax.inject.Singleton
  */
 @Singleton
 class DiscoveryPool @Inject constructor(
-    @ApplicationContext app: Context,
+    private val db: AppDatabase,
     private val profileManager: ProfileManager,
+    private val metadata: DiscoveryMetadata,
 ) {
-
-    private val app: Context = app.applicationContext
 
     companion object {
         private const val TAG = "Discovery/Pool"
         private const val MAX_POOL_SIZE = 2000
         private const val MAX_RECENT_IDS = 800
+        private const val RESCORE_PAGE_SIZE = 32
     }
 
     init {
@@ -58,7 +60,6 @@ class DiscoveryPool @Inject constructor(
         scope.launch {
             val t = System.currentTimeMillis()
             try {
-                val db = AppDatabase.getAppDatabase(app)
                 val dao = db.discoveryDao()
 
                 pooledIds.addAll(dao.getUnshownIds(MAX_POOL_SIZE, 0))
@@ -110,7 +111,6 @@ class DiscoveryPool @Inject constructor(
                         profile.mutedTags.size, profile.mutedAuthors.size, profile.avoidedTags.size)
                 }
 
-                val db = AppDatabase.getAppDatabase(app)
                 val dao = db.discoveryDao()
                 refreshAccountSeenIds(db)
                 val gson = Shaft.sGson
@@ -119,12 +119,14 @@ class DiscoveryPool @Inject constructor(
                 var skipBookmarked = 0; var skipMutedAuthor = 0; var skipMutedTag = 0
                 var skipAvoided = 0; var skipLowQuality = 0
                 val entities = mutableListOf<DiscoveryEntity>()
+                val pendingIds = mutableSetOf<Long>()
+                val fetchedAt = mutableMapOf<Long, Long>()
 
                 for (illust in illusts) {
                     val illustId = illust.id
                     if (illustId <= 0) { skipInvalid++; continue }
                     if (illustId in legacySeenIds || illustId in accountSeenIds) { skipSeen++; continue }
-                    if (illustId in pooledIds) { skipPooled++; continue }
+                    if (illustId in pooledIds || illustId in pendingIds) { skipPooled++; continue }
                     if (illust.is_bookmarked == true) { skipBookmarked++; continue }
 
                     val userId = illust.user?.id ?: 0L
@@ -161,16 +163,13 @@ class DiscoveryPool @Inject constructor(
                         source, illustId, illust.title ?: "?", illust.user?.name ?: "?", score, detail)
 
                     entities.add(DiscoveryEntity(illustId, gson.toJson(illust), score, source, authorId = userId))
-                    pooledIds.add(illustId)
+                    pendingIds.add(illustId)
+                    if (illust.metadataFetchedAt > 0L) fetchedAt[illustId] = illust.metadataFetchedAt
                     accepted++
                 }
 
-                if (entities.isNotEmpty()) dao.insertAll(entities)
-                val curSize = dao.count()
-                if (curSize > MAX_POOL_SIZE) {
-                    dao.trimToSize(MAX_POOL_SIZE)
-                    Timber.d("$TAG collect [%s] TRIM %d -> %d", source, curSize, MAX_POOL_SIZE)
-                }
+                metadata.publish(entities, MAX_POOL_SIZE, fetchedAt)
+                pooledIds.addAll(pendingIds)
 
                 Timber.d("$TAG collect [%s] <<< accepted=%d skip(invalid=%d seen=%d pooled=%d bookmarked=%d mutedAuthor=%d mutedTag=%d avoided=%d lowQ=%d) pool(total=%d unshown=%d)",
                     source, accepted, skipInvalid, skipSeen, skipPooled, skipBookmarked,
@@ -259,16 +258,6 @@ class DiscoveryPool @Inject constructor(
         return s
     }
 
-    fun getDiscoveryFeed(limit: Int = 50, offset: Int = 0): List<DiscoveryEntity> {
-        return try {
-            val r = AppDatabase.getAppDatabase(app).discoveryDao().getUnshown(limit, offset)
-            Timber.d("$TAG getDiscoveryFeed limit=$limit offset=$offset -> ${r.size}")
-            r
-        } catch (e: Exception) {
-            Timber.e(e, "$TAG getDiscoveryFeed failed"); emptyList()
-        }
-    }
-
     // 使用有界 LinkedList 替代 mutableSet + 全量清除，避免 cliff-drop 重复
     private val recentLock = Any()
     private val recentlyReturnedIds = LinkedList<Long>()
@@ -291,36 +280,29 @@ class DiscoveryPool @Inject constructor(
      * 多样化推荐 feed：从候选池加权随机采样 + 画师去重，
      * 打破纯 score DESC 的信息茧房。
      */
-    fun getDiscoveryFeedDiversified(limit: Int = 50): List<DiscoveryEntity> {
+    internal fun getDiscoveryFeedDiversified(limit: Int = 50): List<DiscoveryWork> {
         return try {
-            val candidateSize = limit * 4
-            val dao = AppDatabase.getAppDatabase(app).discoveryDao()
+            val started = SystemClock.elapsedRealtime()
             val snapshot = synchronized(recentLock) { recentlyReturnedSet.toSet() }
-            val candidates = dao.getUnshown(candidateSize, 0)
-                .filter { it.illustId !in snapshot }
-
-            if (candidates.isEmpty()) {
-                Timber.d("$TAG diversifiedFeed: no candidates")
-                return emptyList()
-            }
-            if (candidates.size <= limit) {
-                Timber.d("$TAG diversifiedFeed: only ${candidates.size} candidates, returning all")
-                candidates.forEach { addRecentId(it.illustId) }
-                return candidates
-            }
-
-            val result = weightedDiverseSample(candidates, limit)
-            result.forEach { addRecentId(it.illustId) }
-
-            Timber.d("$TAG diversifiedFeed: sampled ${result.size} from ${candidates.size} candidates")
+            val candidates = db.discoveryDao().unshownRanks(limit * 4).filter { it.illustId !in snapshot }
+            val selected = if (candidates.size <= limit) candidates else weightedDiverseSample(candidates, limit)
+            val ranked = SystemClock.elapsedRealtime()
+            val result = metadata.readSelected(selected.map { it.illustId })
+            result.forEach { addRecentId(it.row.illustId) }
+            Timber.d(
+                "%s diversifiedFeed: candidates=%d selected=%d hydrated=%d rankMs=%d hydrateMs=%d",
+                TAG, candidates.size, selected.size, result.size, ranked - started,
+                SystemClock.elapsedRealtime() - ranked,
+            )
             result
         } catch (e: Exception) {
-            Timber.e(e, "$TAG diversifiedFeed failed"); emptyList()
+            Timber.e(e, "$TAG diversifiedFeed failed")
+            emptyList()
         }
     }
 
-    private fun weightedDiverseSample(candidates: List<DiscoveryEntity>, limit: Int): List<DiscoveryEntity> {
-        val result = mutableListOf<DiscoveryEntity>()
+    private fun weightedDiverseSample(candidates: List<DiscoveryRank>, limit: Int): List<DiscoveryRank> {
+        val result = mutableListOf<DiscoveryRank>()
         val authorCount = mutableMapOf<Long, Int>()
         val remaining = candidates.toMutableList()
         val maxPerAuthor = 2
@@ -366,21 +348,24 @@ class DiscoveryPool @Inject constructor(
             if (debounceMs > 0) delay(debounceMs)
             try {
                 val profile = profileManager.cached() ?: return@launch
-                val db = AppDatabase.getAppDatabase(app)
                 val dao = db.discoveryDao()
-                val gson = Shaft.sGson
-                val unshown = dao.getAllUnshown()
                 val pendingUpdates = mutableListOf<Pair<Long, Float>>()
-
-                for (entity in unshown) {
-                    try {
-                        val illust = gson.fromJson(entity.illustJson, Illust::class.java) ?: continue
+                var after = 0L
+                var checked = 0
+                while (true) {
+                    ensureActive()
+                    val page = dao.unshownAfter(after, RESCORE_PAGE_SIZE)
+                    if (page.isEmpty()) break
+                    for ((row, illust) in metadata.materialize(page, forScoring = true)) {
                         val newScore = scoreDetailed(illust, profile).total
-                        if (kotlin.math.abs(newScore - entity.score) > 0.5f) {
-                            pendingUpdates.add(entity.illustId to newScore)
+                        if (kotlin.math.abs(newScore - row.score) > 0.5f) {
+                            pendingUpdates.add(row.illustId to newScore)
                         }
-                    } catch (_: Exception) {}
+                    }
+                    checked += page.size
+                    after = page.last().illustId
                 }
+                ensureActive()
 
                 if (pendingUpdates.isNotEmpty()) {
                     db.runInTransaction {
@@ -389,7 +374,9 @@ class DiscoveryPool @Inject constructor(
                         }
                     }
                 }
-                Timber.d("$TAG rescorePool: checked=${unshown.size}, updated=${pendingUpdates.size}")
+                Timber.d("$TAG rescorePool: checked=$checked, updated=${pendingUpdates.size}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Timber.e(e, "$TAG rescorePool failed")
             }
@@ -399,7 +386,7 @@ class DiscoveryPool @Inject constructor(
     fun markShown(illustId: Long) {
         scope.launch {
             try {
-                AppDatabase.getAppDatabase(app).discoveryDao().markShown(illustId)
+                db.discoveryDao().markShown(illustId)
                 Timber.d("$TAG markShown $illustId")
             } catch (e: Exception) {
                 Timber.e(e, "$TAG markShown failed $illustId")
@@ -409,12 +396,12 @@ class DiscoveryPool @Inject constructor(
 
     /** 候选池在库总条数（含已展示的）。同步 Room 查询——调用方自己切 IO。 */
     fun totalCount(): Int {
-        return AppDatabase.getAppDatabase(app).discoveryDao().count()
+        return db.discoveryDao().count()
     }
 
     fun getStats(): String {
         return try {
-            val dao = AppDatabase.getAppDatabase(app).discoveryDao()
+            val dao = db.discoveryDao()
             "pool(total=${dao.count()}, unshown=${dao.countUnshown()}), " +
                 "mem(pooled=${pooledIds.size}, seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}), init=$initialized"
         } catch (e: Exception) { "error: ${e.message}" }

@@ -215,7 +215,7 @@ class DownloadMetadata @Inject constructor(
             it.fileName to readSource(it)
         }
         val references = sources.values.mapNotNullTo(linkedSetOf(), ReadSource::reference)
-        val values = store.readAll(references, timing, checkActive)
+        val values = store.readAll(references, timing, checkActive = checkActive)
         return sources.mapValues { (_, source) -> source.reference?.let(values::get) ?: source.fallback }
     }
 
