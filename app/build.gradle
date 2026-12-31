@@ -186,6 +186,9 @@ android {
             buildConfigField "boolean", "IS_DEBUG_MODE", "false"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             testProguardFiles 'proguard-test-rules.pro'
+            if (android.testBuildType == 'release') {
+                proguardFile 'src/androidTest/ugoira-test-target.pro'
+            }
             signingConfig = hasShaftKeystore ? signingConfigs.shaft : signingConfigs.debug
 
             applicationIdSuffix ".pshaft"
