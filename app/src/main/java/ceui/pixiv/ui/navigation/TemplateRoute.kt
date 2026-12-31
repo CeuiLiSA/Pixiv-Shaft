@@ -190,6 +190,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     SYNONYM_DICT("同义词词典"),
     CHAT("聊天室"),
     CHAT_GLOBAL_ROOM("聊天-全员公屏"),
+    CHAT_FORWARD_DETAIL("聊天记录"),
     PLAZA("广场"),
     PLAZA_COMPOSE("发帖"),
     PLAZA_REPORT("广场举报"),

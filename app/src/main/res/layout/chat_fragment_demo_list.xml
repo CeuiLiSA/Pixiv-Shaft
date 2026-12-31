@@ -14,7 +14,7 @@
         android:id="@+id/state_layout"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        app:layout_constraintBottom_toTopOf="@id/composer"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar_barrier"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/toolbar">
@@ -29,6 +29,13 @@
 
     </ceui.pixiv.chat.base.widget.StateLayout>
 
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/bottom_bar_barrier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="top"
+        app:constraint_referenced_ids="composer,multi_select_bar" />
+
     <include
         android:id="@+id/composer"
         layout="@layout/chat_view_composer"
@@ -37,6 +44,133 @@
         app:layout_constraintBottom_toTopOf="@id/emoji_panel"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- 多选模式底部操作栏(V3 主题底 + 实色主按钮「转发」+ 浅色「复制 / 删除」圆角块)。 -->
+    <LinearLayout
+        android:id="@+id/multi_select_bar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:id="@+id/btn_multi_forward"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp">
+
+            <ImageView
+                android:id="@+id/iv_multi_forward"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/chat_ic_forward" />
+
+            <TextView
+                android:id="@+id/tv_multi_forward"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textSize="15sp"
+                tools:text="转发 · 3" />
+
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/btn_multi_copy"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="10dp"
+            android:clickable="true"
+            android:contentDescription="@string/chat_action_copy"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/iv_multi_copy"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/chat_ic_content_copy" />
+
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/btn_multi_delete"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:clickable="true"
+            android:contentDescription="@string/chat_action_delete"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/iv_multi_delete"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/chat_ic_delete" />
+
+        </FrameLayout>
+
+    </LinearLayout>
+
+    <!-- 正在转发进度浮窗胶囊(逐条转发多条消息时展示实时进度)。 -->
+    <LinearLayout
+        android:id="@+id/forward_progress_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar_barrier"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        tools:visibility="visible">
+
+        <com.google.android.material.progressindicator.CircularProgressIndicator
+            android:id="@+id/forward_progress_spinner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:indeterminate="true"
+            app:indicatorSize="14dp"
+            app:trackThickness="2dp" />
+
+        <TextView
+            android:id="@+id/tv_forward_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:textColor="@color/v3_text_1"
+            android:textSize="12.5sp"
+            tools:text="正在转发给 小明 (2/5)…" />
+
+    </LinearLayout>
 
     <!-- 「N 条新消息」胶囊:向上翻历史时来新消息才浮现,点一下回到底部。 -->
     <TextView
@@ -51,8 +185,8 @@
         android:gravity="center_vertical"
         android:includeFontPadding="false"
         android:paddingStart="12dp"
-        android:paddingEnd="14dp"
         android:paddingTop="8dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="8dp"
         android:textColor="@color/v3_text_1"
         android:textSize="12sp"
@@ -60,16 +194,16 @@
         android:visibility="gone"
         app:drawableStartCompat="@drawable/ic_baseline_keyboard_arrow_down_24"
         app:drawableTint="@color/v3_text_1"
-        app:layout_constraintBottom_toTopOf="@id/composer"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar_barrier"
         app:layout_constraintEnd_toEndOf="parent"
         tools:text="3 条新消息"
         tools:visibility="visible" />
 
     <ceui.pixiv.sticker.InlineStickerContainer
         android:id="@+id/emoji_panel"
-        android:background="@color/v3_menu_bg"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:background="@color/v3_menu_bg"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

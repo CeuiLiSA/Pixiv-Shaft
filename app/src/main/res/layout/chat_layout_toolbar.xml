@@ -56,4 +56,20 @@
 
     </LinearLayout>
 
+    <!-- 多选模式右侧快捷清空胶囊(默认 GONE,仅多选模式且已选≥1条时出现)。 -->
+    <TextView
+        android:id="@+id/toolbar_end_action"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="12dp"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:minWidth="48dp"
+        android:paddingHorizontal="12dp"
+        android:textSize="13sp"
+        android:visibility="gone"
+        tools:text="清空"
+        tools:visibility="visible" />
+
 </androidx.appcompat.widget.Toolbar>

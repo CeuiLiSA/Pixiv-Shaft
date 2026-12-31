@@ -1,20 +1,34 @@
 package ceui.pixiv.chat.ui
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import ceui.pixiv.witstudio.haptic.WitHaptics
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.appcompat.widget.Toolbar
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +38,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.v3Font
 import ceui.lisa.R
 import ceui.lisa.activities.UActivity
 import ceui.lisa.databinding.ChatFragmentDemoListBinding
@@ -45,9 +61,17 @@ import ceui.pixiv.chat.base.viewModels
 import ceui.pixiv.chat.data.ChatDatabase
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.data.RoomChatMessageStore
+import ceui.pixiv.chat.forward.ChatForwardManager
+import ceui.pixiv.chat.forward.ChatForwardRecord
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
+import ceui.pixiv.chat.forward.ForwardEvent
+import ceui.pixiv.chat.forward.ForwardMode
+import ceui.pixiv.chat.forward.ForwardProgress
+import ceui.pixiv.chat.forward.ForwardTarget
 import ceui.pixiv.chat.vm.ChatListViewModel
 import ceui.pixiv.chat.api.ShaftChatGateway
 import ceui.pixiv.chat.data.ChatMessageDao
+import ceui.pixiv.ui.common.ToolbarThemeColors
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -84,6 +108,8 @@ import timber.log.Timber
 class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
 
     @Inject lateinit var gateway: ShaftChatGateway
+
+    @Inject lateinit var forwardManager: ChatForwardManager
 
     @Inject lateinit var chatMessageDaoLazy: Lazy<ChatMessageDao>
 
@@ -192,6 +218,16 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
     private val titleView: TextView?
         get() = view?.findViewById(R.id.toolbar_title)
 
+    private val subtitleView: TextView?
+        get() = view?.findViewById(R.id.toolbar_subtitle)
+
+    private val toolbarEndAction: TextView?
+        get() = view?.findViewById(R.id.toolbar_end_action)
+
+    private var multiSelectBackCallback: OnBackPressedCallback? = null
+    private var multiSelectBarVisible = false
+    private var lastToolbarMultiSelectActive: Boolean? = null
+
     /** Send button gating (doc §12): WS Connected + has text + not rate-limited. */
     private var wsConnected = false
     private var rateLimitCoolDown = false
@@ -253,9 +289,19 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             },
         )
 
-        // ── Input ────────────────────────────────────────────────────
+        // ── Input & Multi-select dock ────────────────────────────────
         setupInput()
         setupReplyBar()
+        setupMultiSelectBar()
+        setupForwardProgressPill()
+
+        val backCb = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                viewModel.exitMultiSelect()
+            }
+        }
+        multiSelectBackCallback = backCb
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCb)
 
         // ── RecyclerView ─────────────────────────────────────────────
         // Adapter compares msg.uid against selfUid for right-vs-left bubble.
@@ -267,6 +313,38 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             onLongClick = { msg -> showMessageActions(msg) },
             onAvatarClick = { uid -> openUserProfile(uid) },
             onQuoteClick = { quotedKey -> jumpToMessage(quotedKey) },
+            onSelectionToggle = { msg ->
+                when (viewModel.toggleSelection(msg)) {
+                    ChatListViewModel.ToggleOutcome.SELECTED -> WitHaptics.toggle(binding.recyclerView, true)
+                    ChatListViewModel.ToggleOutcome.DESELECTED -> WitHaptics.toggle(binding.recyclerView, false)
+                    ChatListViewModel.ToggleOutcome.LIMIT_REACHED -> {
+                        WitHaptics.reject(binding.recyclerView)
+                        Toaster.showShort(
+                            getString(
+                                R.string.chat_multi_select_limit_toast,
+                                ChatForwardRecordCodec.MAX_MULTI_SELECT_COUNT,
+                            ),
+                        )
+                    }
+                    ChatListViewModel.ToggleOutcome.IGNORED -> Unit
+                }
+            },
+            onRangeSelect = { msg ->
+                val (added, hitLimit) = viewModel.selectRangeTo(msg)
+                if (hitLimit) {
+                    WitHaptics.reject(binding.recyclerView)
+                    Toaster.showShort(
+                        getString(
+                            R.string.chat_multi_select_limit_toast,
+                            ChatForwardRecordCodec.MAX_MULTI_SELECT_COUNT,
+                        ),
+                    )
+                } else if (added > 0) {
+                    WitHaptics.confirm(binding.recyclerView)
+                    Toaster.showShort(getString(R.string.chat_multi_range_selected, added))
+                }
+            },
+            onForwardRecordClick = { record -> openForwardRecordDetail(record) },
         ).also { this.chatAdapter = it }
         val footerAdapter = PagingFooterAdapter().apply {
             onRetry = { viewModel.retryPaging() }
@@ -305,6 +383,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
 
         binding.stateLayout.setOnRetryClickListener { viewModel.retry() }
         setupMessageActionResult()
+        setupForwardSheetResults()
 
         // Self avatar — available synchronously from the cached profile.
         // Peer avatar — fetched lazily (1v1 only); no-op in the global room.
@@ -315,7 +394,9 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             // the per-bubble avatar tap (wired by the adapter) is still
             // the primary affordance for opening the peer profile.
             view.findViewById<View>(R.id.toolbar_title)?.setOnClickListener {
-                openUserProfile(peerUid)
+                if (!viewModel.multiSelect.value.active) {
+                    openUserProfile(peerUid)
+                }
             }
             fetchPeerProfile(peerUid, chatAdapter)
         }
@@ -333,6 +414,9 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             launch { observeMarkRead() }
             launch { observePeerTyping() }
             launch { observeReplyTarget() }
+            launch { observeMultiSelect(chatAdapter) }
+            launch { observeForwardProgress() }
+            launch { observeForwardEvents() }
         }
     }
 
@@ -419,9 +503,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 .getOrNull() ?: return@launch
             user.name?.takeIf { it.isNotBlank() }?.let { name ->
                 baseTitle = name
-                // 只有当前不在 typing 状态时才直接覆盖 title;typing 中
-                // peerTyping observer 会用更新后的 baseTitle 在 stop 时恢复。
-                if (viewModel.peerTyping.value.isTyping.not()) {
+                // 只有当前不在 typing 且不在多选态时才直接覆盖 title
+                if (!viewModel.peerTyping.value.isTyping && !viewModel.multiSelect.value.active) {
                     titleView?.text = name
                 }
             }
@@ -443,6 +526,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             // Own messages need no name; others show who is being quoted, as on the bubble.
             sender = msg.displayName.takeIf { msg.uid != SessionManager.loggedInUid },
             canReply = ChatListViewModel.canReplyTo(msg),
+            canForward = ChatListViewModel.canForward(msg),
         ).show(childFragmentManager, MessageActionsSheet.TAG)
     }
 
@@ -460,20 +544,615 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         when (action) {
             MessageActionsSheet.ACTION_COPY -> copyMessage(localKey)
             MessageActionsSheet.ACTION_REPLY -> startReply(localKey)
-            MessageActionsSheet.ACTION_FORWARD -> {
-                Toaster.showShort("转发（TODO）")
-            }
+            MessageActionsSheet.ACTION_FORWARD -> startSingleMessageForward(localKey)
+            MessageActionsSheet.ACTION_MULTI_SELECT -> startMultiSelect(localKey)
             MessageActionsSheet.ACTION_DELETE -> confirmDeleteMessage(localKey)
         }
     }
 
     private fun copyMessage(localKey: String) {
-        val text = viewModel.messages.value
-            .find { it.localKey == localKey }
-            ?.text ?: return
+        val msg = viewModel.messages.value.find { it.localKey == localKey } ?: return
+        val record = ChatForwardRecordCodec.decode(msg.text)
+        val text = if (record != null) {
+            ChatForwardRecordCodec.formatRecordTranscript(
+                record = record,
+                imagePlaceholder = getString(R.string.chat_image_message),
+                stickerPlaceholder = getString(R.string.sticker_message),
+                recordPrefix = getString(R.string.chat_forward_record_prefix),
+            )
+        } else {
+            msg.text ?: return
+        }
         val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
-        Toaster.showShort("已复制")
+        Toaster.showShort(getString(R.string.chat_copied_toast))
+    }
+
+    // ── Multi-select & Forwarding (WeChat-exact flow + V3 UI) ───────────
+
+    private fun startMultiSelect(initialLocalKey: String) {
+        val msg = viewModel.messages.value.find { it.localKey == initialLocalKey } ?: return
+        panelCoordinator?.dismiss()
+        WitHaptics.contextOpen(binding.root)
+        viewModel.enterMultiSelect(msg)
+    }
+
+    private fun startSingleMessageForward(localKey: String) {
+        val msg = viewModel.messages.value.find { it.localKey == localKey } ?: return
+        if (!ChatListViewModel.canForward(msg)) {
+            Toaster.showShort(getString(R.string.chat_forward_unsent_blocked))
+            return
+        }
+        if (!wsConnected) {
+            Toaster.showShort(getString(R.string.chat_forward_not_connected))
+            return
+        }
+        viewModel.pendingForward = ChatListViewModel.PendingForwardState(
+            messages = listOf(msg),
+            mode = ForwardMode.ONE_BY_ONE,
+            isSingleDirect = true,
+        )
+        ChatForwardTargetSheet.newInstance(
+            modeBadge = getString(R.string.chat_forward_single_badge),
+            currentRoom = viewModel.room,
+        ).show(childFragmentManager, ChatForwardTargetSheet.FRAGMENT_TAG)
+    }
+
+    private fun startMultiSelectForward() {
+        val selected = viewModel.selectedMessagesChronologically()
+        if (selected.isEmpty()) return
+        if (selected.any { !ChatListViewModel.canForward(it) }) {
+            WitHaptics.reject(binding.btnMultiForward)
+            Toaster.showShort(getString(R.string.chat_forward_unsent_blocked))
+            return
+        }
+        if (!wsConnected) {
+            Toaster.showShort(getString(R.string.chat_forward_not_connected))
+            return
+        }
+        val recordTitle = buildCombinedRecordTitle()
+        val preview = buildChronologicalPreviewLines(selected, maxLines = 3)
+        ChatForwardModeSheet.newInstance(
+            count = selected.size,
+            recordTitle = recordTitle,
+            previewLines = preview,
+        ).show(childFragmentManager, ChatForwardModeSheet.TAG)
+    }
+
+    private fun setupForwardSheetResults() {
+        childFragmentManager.setFragmentResultListener(
+            ChatForwardModeSheet.REQUEST_KEY, viewLifecycleOwner,
+        ) { _, bundle ->
+            val modeName = bundle.getString(ChatForwardModeSheet.RESULT_MODE)
+                ?: return@setFragmentResultListener
+            val mode = runCatching { ForwardMode.valueOf(modeName) }.getOrNull()
+                ?: return@setFragmentResultListener
+            val selected = viewModel.selectedMessagesChronologically()
+            if (selected.isEmpty()) return@setFragmentResultListener
+            viewModel.pendingForward = ChatListViewModel.PendingForwardState(
+                messages = selected,
+                mode = mode,
+                isSingleDirect = false,
+            )
+            val badge = when (mode) {
+                ForwardMode.ONE_BY_ONE -> getString(R.string.chat_forward_mode_badge_one_by_one, selected.size)
+                ForwardMode.COMBINED -> getString(R.string.chat_forward_mode_badge_combined, selected.size)
+            }
+            ChatForwardTargetSheet.newInstance(
+                modeBadge = badge,
+                currentRoom = viewModel.room,
+            ).show(childFragmentManager, ChatForwardTargetSheet.FRAGMENT_TAG)
+        }
+
+        childFragmentManager.setFragmentResultListener(
+            ChatForwardTargetSheet.REQUEST_KEY, viewLifecycleOwner,
+        ) { _, bundle ->
+            val pending = viewModel.pendingForward ?: return@setFragmentResultListener
+            val targets = ChatForwardTargetSheet.parseTargets(
+                bundle,
+                globalFallbackTitle = getString(R.string.chat_room_global_title),
+            )
+            if (targets.isEmpty()) return@setFragmentResultListener
+            val updated = pending.copy(targets = targets)
+            viewModel.pendingForward = updated
+            showForwardConfirmDialog(updated)
+        }
+
+        childFragmentManager.setFragmentResultListener(
+            ChatForwardConfirmDialog.REQUEST_KEY, viewLifecycleOwner,
+        ) { _, bundle ->
+            val pending = viewModel.pendingForward ?: return@setFragmentResultListener
+            viewModel.pendingForward = null
+            if (pending.targets.isEmpty()) return@setFragmentResultListener
+            val comment = bundle.getString(ChatForwardConfirmDialog.RESULT_COMMENT)
+            executeForward(pending, pending.targets, comment)
+        }
+    }
+
+    private fun showForwardConfirmDialog(pending: ChatListViewModel.PendingForwardState) {
+        if (pending.targets.isEmpty()) return
+        val messages = pending.messages
+        val recordTitle = buildCombinedRecordTitle()
+        val previewBadge: String
+        val previewLines: List<String>
+        val totalCount: Int
+
+        if (pending.isSingleDirect && messages.size == 1) {
+            val single = messages.first()
+            val nested = ChatForwardRecordCodec.decode(single.text)
+            if (nested != null) {
+                previewBadge = "${getString(R.string.chat_forward_record_prefix)} ${nested.title}"
+                previewLines = nested.previewLines(
+                    maxLines = 4,
+                    imagePlaceholder = getString(R.string.chat_image_message),
+                    stickerPlaceholder = getString(R.string.sticker_message),
+                    recordPrefix = getString(R.string.chat_forward_record_prefix),
+                )
+                totalCount = nested.totalCount
+            } else {
+                previewBadge = ""
+                previewLines = listOf(singlePreviewSnippet(single))
+                totalCount = 1
+            }
+        } else if (pending.mode == ForwardMode.COMBINED) {
+            previewBadge = "${getString(R.string.chat_forward_record_prefix)} $recordTitle"
+            previewLines = buildChronologicalPreviewLines(messages, maxLines = 4)
+            totalCount = messages.size
+        } else {
+            previewBadge = getString(R.string.chat_forward_confirm_one_by_one_badge, messages.size)
+            previewLines = buildChronologicalPreviewLines(messages, maxLines = 4)
+            totalCount = messages.size
+        }
+
+        ChatForwardConfirmDialog.newInstance(
+            targets = pending.targets,
+            previewBadge = previewBadge,
+            previewLines = previewLines,
+            totalCount = totalCount,
+        ).show(childFragmentManager, ChatForwardConfirmDialog.TAG)
+    }
+
+    private fun executeForward(
+        pending: ChatListViewModel.PendingForwardState,
+        targets: List<ForwardTarget>,
+        comment: String?,
+    ) {
+        val selfUid = SessionManager.loggedInUid
+        if (selfUid <= 0L) return
+        val selfDisplayName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
+        val peerDisplayName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() }
+        val newestFirst = viewModel.messages.value
+
+        if (viewModel.multiSelect.value.active) {
+            viewModel.exitMultiSelect()
+        }
+
+        if (pending.mode == ForwardMode.COMBINED) {
+            forwardManager.forwardCombined(
+                targets = targets,
+                title = buildCombinedRecordTitle(),
+                messages = pending.messages,
+                newestFirstOrder = newestFirst,
+                comment = comment,
+                selfUid = selfUid,
+                selfDisplayName = selfDisplayName,
+                peerDisplayName = peerDisplayName,
+                isGlobalRoom = isGlobalRoom,
+                imagePlaceholder = getString(R.string.chat_image_message),
+                stickerPlaceholder = getString(R.string.sticker_message),
+                recordPrefix = getString(R.string.chat_forward_record_prefix),
+            )
+        } else {
+            forwardManager.forwardOneByOne(
+                targets = targets,
+                messages = pending.messages,
+                newestFirstOrder = newestFirst,
+                comment = comment,
+                selfUid = selfUid,
+                imageFallbackText = getString(R.string.chat_image_message),
+                stickerFallbackText = getString(R.string.sticker_message),
+            )
+        }
+        if (targets.any { it.roomId(selfUid) == viewModel.room }) {
+            scrollToBottomOnNextUpdate = true
+        }
+    }
+
+    private fun buildCombinedRecordTitle(): String {
+        val selfUid = SessionManager.loggedInUid
+        val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
+            ?: viewModel.messages.value.firstOrNull { it.uid == selfUid }?.displayName
+        return ChatForwardRecordCodec.buildCombinedTitle(
+            isGlobalRoom = isGlobalRoom,
+            selfUid = selfUid,
+            selfDisplayName = selfName,
+            peerUid = peerUidArg,
+            peerDisplayName = baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") },
+            globalTitle = getString(R.string.chat_forward_record_title_global),
+            dmTitleBuilder = { s, p -> getString(R.string.chat_forward_record_title_dm, s, p) },
+        )
+    }
+
+    private fun buildChronologicalPreviewLines(
+        orderedMessages: List<ChatMessageEntity>,
+        maxLines: Int,
+    ): List<String> {
+        val selfUid = SessionManager.loggedInUid
+        val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.chat_self_label)
+        return orderedMessages.take(maxLines).map { msg ->
+            val sender = when {
+                msg.uid == selfUid -> msg.displayName?.takeIf { it.isNotBlank() } ?: selfName
+                !msg.displayName.isNullOrBlank() -> msg.displayName
+                !isGlobalRoom && baseTitle.isNotBlank() -> baseTitle
+                else -> "匿名_${msg.uid}"
+            }
+            "$sender: ${singlePreviewSnippet(msg)}"
+        }
+    }
+
+    private fun singlePreviewSnippet(msg: ChatMessageEntity): String = when {
+        ChatForwardRecordCodec.isForwardRecord(msg.text) -> ChatForwardRecordCodec.displaySummary(msg.text)
+        msg.hasAttachment -> getString(R.string.chat_image_message)
+        msg.stickerId != null -> getString(R.string.sticker_message)
+        else -> msg.text.orEmpty().replace('\n', ' ').trim()
+    }
+
+    private fun copySelectedMessages() {
+        val selected = viewModel.selectedMessagesChronologically()
+        if (selected.isEmpty()) return
+        val selfUid = SessionManager.loggedInUid
+        val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
+        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() }
+        val text = ChatForwardRecordCodec.formatCopyTranscript(
+            messages = selected,
+            newestFirstOrder = viewModel.messages.value,
+            selfUid = selfUid,
+            selfDisplayName = selfName,
+            peerDisplayName = peerName,
+            isGlobalRoom = isGlobalRoom,
+            imagePlaceholder = getString(R.string.chat_image_message),
+            stickerPlaceholder = getString(R.string.sticker_message),
+            recordPrefix = getString(R.string.chat_forward_record_prefix),
+        )
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("messages", text))
+        WitHaptics.confirm(binding.root)
+        Toaster.showShort(getString(R.string.chat_multi_copied_toast, selected.size))
+        viewModel.exitMultiSelect()
+    }
+
+    private fun confirmDeleteSelectedMessages() {
+        val count = viewModel.multiSelect.value.count
+        if (count <= 0) return
+        WitDialog.MessageDialogBuilder(requireContext())
+            .setTitle(getString(R.string.chat_multi_delete_title))
+            .setMessage(getString(R.string.chat_multi_delete_message, count))
+            .addAction(getString(android.R.string.cancel)) { d, _ -> d.dismiss() }
+            .addAction(0, getString(R.string.chat_action_delete), WitDialogAction.ACTION_PROP_NEGATIVE) { d, _ ->
+                d.dismiss()
+                viewModel.deleteSelectedMessages()
+                Toaster.showShort(getString(R.string.chat_multi_deleted_toast, count))
+            }
+            .create()
+            .show()
+    }
+
+    private fun openForwardRecordDetail(record: ChatForwardRecord) {
+        val ctx = context ?: return
+        startActivity(ChatForwardDetailFragment.buildIntent(ctx, record))
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupMultiSelectBar() {
+        val ctx = requireContext()
+        val palette = chatPalette(ctx)
+        val d = resources.displayMetrics.density
+        val hairline = maxOf(1, (0.5f * d).toInt())
+        val surface = palette.chatComposerSurface()
+
+        binding.multiSelectBar.background = LayerDrawable(
+            arrayOf(
+                GradientDrawable().apply { setColor(palette.cardHairline) },
+                GradientDrawable().apply { setColor(surface) },
+            ),
+        ).apply { setLayerInset(1, 0, hairline, 0, 0) }
+
+        val baseBottom = binding.multiSelectBar.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.multiSelectBar) { v, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            v.updatePadding(bottom = baseBottom + bottom)
+            insets
+        }
+
+        binding.tvMultiForward.typeface = ctx.v3Font(600)
+
+        fun attachPressScale(v: View) {
+            v.setOnTouchListener { target, ev ->
+                if (!target.isEnabled) return@setOnTouchListener false
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> target.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80L).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        target.animate().scaleX(1f).scaleY(1f).setDuration(130L).start()
+                }
+                false
+            }
+        }
+        attachPressScale(binding.btnMultiForward)
+        attachPressScale(binding.btnMultiCopy)
+        attachPressScale(binding.btnMultiDelete)
+
+        binding.btnMultiForward.setOnClickListener { v ->
+            WitHaptics.selection(v)
+            startMultiSelectForward()
+        }
+        binding.btnMultiCopy.setOnClickListener { v ->
+            WitHaptics.selection(v)
+            copySelectedMessages()
+        }
+        binding.btnMultiDelete.setOnClickListener { v ->
+            WitHaptics.selection(v)
+            confirmDeleteSelectedMessages()
+        }
+
+        // Toolbar "清空" pill setup
+        val hostContext = activity ?: ctx
+        val onBar = ToolbarThemeColors.foreground(hostContext)
+        toolbarEndAction?.apply {
+            text = getString(R.string.chat_multi_clear_selection)
+            typeface = ctx.v3Font(600)
+            setTextColor(onBar)
+            background = RippleDrawable(
+                ColorStateList.valueOf(V3Palette.withAlpha(onBar, 0.22f)),
+                GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(V3Palette.withAlpha(onBar, 0.16f))
+                },
+                GradientDrawable().apply { cornerRadius = 999f; setColor(Color.WHITE) },
+            )
+            setOnClickListener { v ->
+                WitHaptics.tick(v)
+                viewModel.clearSelection()
+            }
+        }
+
+        refreshMultiSelectBarVisuals(count = 0)
+    }
+
+    private fun refreshMultiSelectBarVisuals(count: Int) {
+        val ctx = requireContext()
+        val palette = chatPalette(ctx)
+        val d = resources.displayMetrics.density
+        val surface = palette.chatComposerSurface()
+        val hasSelection = count > 0
+
+        binding.btnMultiForward.isEnabled = hasSelection
+        binding.btnMultiCopy.isEnabled = hasSelection
+        binding.btnMultiDelete.isEnabled = hasSelection
+
+        val forwardBg = if (hasSelection) {
+            palette.pillPrimary(999f)
+        } else {
+            GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(ColorUtils.compositeColors(palette.alpha15, surface))
+            }
+        }
+        val forwardFg = if (hasSelection) {
+            palette.onPrimary
+        } else {
+            V3Palette.withAlpha(palette.textAccent, 0.45f)
+        }
+        binding.btnMultiForward.background = RippleDrawable(
+            ColorStateList.valueOf(V3Palette.withAlpha(forwardFg, 0.22f)),
+            forwardBg,
+            GradientDrawable().apply { cornerRadius = 999f; setColor(Color.WHITE) },
+        )
+        binding.ivMultiForward.imageTintList = ColorStateList.valueOf(forwardFg)
+        binding.tvMultiForward.setTextColor(forwardFg)
+        binding.tvMultiForward.text = if (hasSelection) {
+            getString(R.string.chat_multi_forward_with_count, count)
+        } else {
+            getString(R.string.chat_action_forward)
+        }
+
+        val squircle = 16f * d
+        val copyAccent = palette.textAccent
+        binding.btnMultiCopy.background = RippleDrawable(
+            ColorStateList.valueOf(palette.alpha20),
+            GradientDrawable().apply {
+                cornerRadius = squircle
+                setColor(ColorUtils.compositeColors(palette.alpha15, surface))
+            },
+            GradientDrawable().apply { cornerRadius = squircle; setColor(Color.WHITE) },
+        )
+        binding.ivMultiCopy.imageTintList = ColorStateList.valueOf(copyAccent)
+        binding.btnMultiCopy.alpha = if (hasSelection) 1f else 0.42f
+
+        val danger = ContextCompat.getColor(ctx, R.color.v3_danger)
+        binding.btnMultiDelete.background = RippleDrawable(
+            ColorStateList.valueOf(V3Palette.withAlpha(danger, 0.20f)),
+            GradientDrawable().apply {
+                cornerRadius = squircle
+                setColor(ColorUtils.compositeColors(V3Palette.withAlpha(danger, 0.14f), surface))
+            },
+            GradientDrawable().apply { cornerRadius = squircle; setColor(Color.WHITE) },
+        )
+        binding.ivMultiDelete.imageTintList = ColorStateList.valueOf(danger)
+        binding.btnMultiDelete.alpha = if (hasSelection) 1f else 0.42f
+    }
+
+    private fun setupForwardProgressPill() {
+        val ctx = requireContext()
+        val palette = chatPalette(ctx)
+        val d = resources.displayMetrics.density
+        binding.forwardProgressPill.background = GradientDrawable().apply {
+            cornerRadius = 999f
+            setColor(palette.cardFill)
+            setStroke(maxOf(1, (0.75f * d).toInt()), palette.cardHairline)
+        }
+        binding.forwardProgressSpinner.setIndicatorColor(palette.textAccent)
+        binding.forwardProgressSpinner.trackColor = palette.alpha15
+        binding.tvForwardProgress.typeface = ctx.v3Font(600)
+    }
+
+    private suspend fun observeMultiSelect(adapter: ChatMessageAdapter) {
+        viewModel.multiSelect.collect { state ->
+            multiSelectBackCallback?.isEnabled = state.active
+            adapter.updateSelection(state.active, state.selectedKeys)
+            applyMultiSelectChrome(state)
+        }
+    }
+
+    private fun applyMultiSelectChrome(state: ChatListViewModel.MultiSelectState) {
+        val hostContext = activity ?: requireContext()
+        val onBar = ToolbarThemeColors.foreground(hostContext)
+        val toolbar = view?.findViewById<Toolbar>(R.id.toolbar)
+        val d = resources.displayMetrics.density
+        val modeChanged = lastToolbarMultiSelectActive != state.active
+        lastToolbarMultiSelectActive = state.active
+
+        if (state.active) {
+            titleView?.text = if (state.count > 0) {
+                getString(R.string.chat_multi_selected_count, state.count)
+            } else {
+                getString(R.string.chat_multi_select_title)
+            }
+            subtitleView?.apply {
+                isVisible = true
+                text = getString(R.string.chat_multi_range_hint)
+            }
+            toolbarEndAction?.isVisible = state.count > 0
+            if (modeChanged) {
+                toolbar?.apply {
+                    navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_close_black_24dp)
+                        ?.mutate()?.apply { setTint(onBar) }
+                    setNavigationOnClickListener {
+                        WitHaptics.tick(this)
+                        viewModel.exitMultiSelect()
+                    }
+                }
+            }
+            refreshMultiSelectBarVisuals(state.count)
+
+            if (!multiSelectBarVisible) {
+                multiSelectBarVisible = true
+                binding.composer.root.visibility = View.GONE
+                binding.emojiPanel.visibility = View.GONE
+                binding.multiSelectBar.apply {
+                    animate().cancel()
+                    alpha = 0f
+                    translationY = 22f * d
+                    visibility = View.VISIBLE
+                    ViewCompat.requestApplyInsets(this)
+                    animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(200L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+            }
+        } else {
+            toolbarEndAction?.isVisible = false
+            subtitleView?.visibility = View.GONE
+            if (modeChanged) {
+                toolbar?.apply {
+                    navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_toolbar_back_24)
+                        ?.mutate()?.apply { setTint(onBar) }
+                    setNavigationOnClickListener {
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+            // Restore normal toolbar title (respecting active peer typing state)
+            val typing = viewModel.peerTyping.value
+            titleView?.text = if (typing.isTyping) {
+                val name = typing.displayName?.takeIf { it.isNotBlank() }
+                if (name != null) getString(R.string.chat_peer_typing, name)
+                else getString(R.string.chat_peer_typing_anon)
+            } else {
+                baseTitle
+            }
+
+            if (multiSelectBarVisible) {
+                multiSelectBarVisible = false
+                binding.multiSelectBar.apply {
+                    animate().cancel()
+                    animate()
+                        .alpha(0f)
+                        .translationY(18f * d)
+                        .setDuration(150L)
+                        .withEndAction {
+                            if (!multiSelectBarVisible) visibility = View.GONE
+                        }
+                        .start()
+                }
+                binding.composer.root.apply {
+                    animate().cancel()
+                    alpha = 0f
+                    visibility = View.VISIBLE
+                    animate().alpha(1f).setDuration(170L).start()
+                }
+            }
+        }
+    }
+
+    private suspend fun observeForwardProgress() {
+        forwardManager.progress.collect { state ->
+            when (state) {
+                ForwardProgress.Idle -> {
+                    binding.forwardProgressPill.isVisible = false
+                }
+                is ForwardProgress.Sending -> {
+                    binding.forwardProgressPill.isVisible = true
+                    binding.tvForwardProgress.text = getString(
+                        R.string.chat_forward_sending_progress,
+                        state.targetTitle,
+                        (state.completed + 1).coerceAtMost(state.total),
+                        state.total,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun observeForwardEvents() {
+        forwardManager.events.collect { event ->
+            when (event) {
+                is ForwardEvent.Completed -> {
+                    WitHaptics.confirm(binding.root)
+                    val msg = when {
+                        event.failedCount > 0 -> getString(
+                            R.string.chat_forward_partial_toast,
+                            event.sentCount,
+                            event.failedCount,
+                        )
+                        event.targetCount > 1 -> getString(
+                            R.string.chat_forward_success_multi_targets_toast,
+                            event.targetTitle,
+                            event.targetCount,
+                        )
+                        event.sentCount > 1 -> getString(
+                            R.string.chat_forward_success_multi_toast,
+                            event.sentCount,
+                            event.targetTitle,
+                        )
+                        else -> getString(R.string.chat_forward_success_toast, event.targetTitle)
+                    }
+                    Toaster.showShort(msg)
+                }
+                is ForwardEvent.Failed -> {
+                    WitHaptics.reject(binding.root)
+                    val errText = event.serverMessage?.takeIf { it.isNotBlank() }
+                        ?: when (event.reasonCode) {
+                            ChatForwardManager.CODE_DISCONNECTED -> getString(R.string.chat_forward_not_connected)
+                            else -> friendlyChatErrorMessage(ChatFrame.Err(event.reasonCode, null, null))
+                        }
+                    Toaster.showShort(errText)
+                }
+            }
+        }
     }
 
     private fun confirmDeleteMessage(localKey: String) {
@@ -532,7 +1211,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 else -> "匿名_${target.uid}"
             }
             binding.composer.tvReplyBarName.text = getString(R.string.chat_reply_bar_title, name)
-            binding.composer.tvReplyBarText.text = target.text.orEmpty().replace('\n', ' ')
+            binding.composer.tvReplyBarText.text =
+                ChatForwardRecordCodec.displaySummary(target.text).replace('\n', ' ')
             showReplyBar()
         }
     }
@@ -716,6 +1396,9 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
      */
     private suspend fun observeServerErrors() {
         gateway.errorFrames.collectLatest { err ->
+            // In-flight forward frames are owned and retried by ChatForwardManager;
+            // suppress duplicate source-room error toasts and Failed markers for them.
+            if (forwardManager.isOwnedClientMsgId(err.clientMsgId)) return@collectLatest
             val photoError = viewModel.rejectPhotoSend(err.clientMsgId)
             // global_send_disabled = 管理员关闭了公共聊天室发言:重试无意义,这条
             // 消息从未被接受,直接移除该乐观行(否则会留一条看着像已发的气泡)。
@@ -803,6 +1486,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
      */
     private suspend fun observePeerTyping() {
         viewModel.peerTyping.collect { state ->
+            if (viewModel.multiSelect.value.active) return@collect
             val tv = titleView ?: return@collect
             tv.text = if (state.isTyping) {
                 val name = state.displayName?.takeIf { it.isNotBlank() }
@@ -908,6 +1592,9 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
     override fun onDestroyView() {
         photoRetryDialog?.dismiss()
         photoRetryDialog = null
+        multiSelectBackCallback = null
+        multiSelectBarVisible = false
+        lastToolbarMultiSelectActive = null
         view?.findViewById<RecyclerView>(R.id.recycler_view)?.adapter = null
         chatAdapter = null
         inlineStickers?.setActive(false)

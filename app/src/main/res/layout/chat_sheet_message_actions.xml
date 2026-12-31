@@ -82,6 +82,10 @@
             android:id="@+id/action_forward"
             layout="@layout/chat_item_message_action" />
 
+        <include
+            android:id="@+id/action_multi_select"
+            layout="@layout/chat_item_message_action" />
+
     </LinearLayout>
 
     <!-- 破坏性操作单独成组,和常用操作隔开一段,避免顺手误点。 -->

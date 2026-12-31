@@ -1,0 +1,335 @@
+package ceui.pixiv.chat.forward
+
+import ceui.pixiv.chat.api.ChatFrameEncoder
+import ceui.pixiv.chat.data.ChatMessageEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatForwardOrderingAndCodecTest {
+
+    private fun msg(
+        key: String,
+        uid: Long = 10L,
+        name: String? = "User$uid",
+        text: String? = "msg-$key",
+        ts: Long,
+        serverId: Long? = null,
+        stickerId: Long? = null,
+        illustId: Long? = null,
+        hasAttachment: Boolean = false,
+        replyToUid: Long? = null,
+        replyToCmid: String? = null,
+        replyToName: String? = null,
+        replyToText: String? = null,
+    ) = ChatMessageEntity(
+        localKey = key,
+        serverId = serverId,
+        clientMsgId = key,
+        uid = uid,
+        room = "global",
+        displayName = name,
+        text = text,
+        illustId = illustId,
+        stickerId = stickerId,
+        hasAttachment = hasAttachment,
+        ts = ts,
+        replyToUid = replyToUid,
+        replyToCmid = replyToCmid,
+        replyToDisplayName = replyToName,
+        replyToText = replyToText,
+    )
+
+    @Test
+    fun `sortChronologically always outputs oldest to newest regardless of selection click order`() {
+        val m1 = msg("k1", ts = 1_000L, serverId = 1L)
+        val m2 = msg("k2", ts = 2_000L, serverId = 2L)
+        val m3 = msg("k3", ts = 3_000L, serverId = 3L)
+        val m4 = msg("k4", ts = 4_000L, serverId = 4L)
+
+        // Newest-first as emitted by ChatMessageDao
+        val newestFirst = listOf(m4, m3, m2, m1)
+        // User tapped m3 -> m1 -> m4 -> m2
+        val clicked = listOf(m3, m1, m4, m2)
+
+        val sorted = ChatForwardOrdering.sortChronologically(clicked, newestFirst)
+        assertEquals(listOf("k1", "k2", "k3", "k4"), sorted.map { it.localKey })
+    }
+
+    @Test
+    fun `sortChronologically breaks identical timestamp ties by serverId then visual order`() {
+        // Same timestamp, distinct serverIds
+        val a = msg("cmid-b", ts = 5_000L, serverId = 10L)
+        val b = msg("cmid-a", ts = 5_000L, serverId = 11L)
+        assertEquals(
+            listOf("cmid-b", "cmid-a"),
+            ChatForwardOrdering.sortChronologically(listOf(b, a)).map { it.localKey },
+        )
+
+        // Same timestamp, no serverIds (e.g. fresh WS echoes) — visual order in newest-first list wins:
+        // index 2 (oldest visually) -> index 1 -> index 0 (newest visually)
+        val oldest = msg("z-oldest", ts = 9_000L, serverId = null)
+        val middle = msg("a-middle", ts = 9_000L, serverId = null)
+        val newest = msg("m-newest", ts = 9_000L, serverId = null)
+        val newestFirst = listOf(newest, middle, oldest)
+
+        val sorted = ChatForwardOrdering.sortChronologically(listOf(newest, oldest, middle), newestFirst)
+        assertEquals(listOf("z-oldest", "a-middle", "m-newest"), sorted.map { it.localKey })
+    }
+
+    @Test
+    fun `selectRange covers both upward and downward inclusive bounds`() {
+        val list = listOf(
+            msg("m5", ts = 5000),
+            msg("m4", ts = 4000),
+            msg("m3", ts = 3000),
+            msg("m2", ts = 2000),
+            msg("m1", ts = 1000),
+        )
+        assertEquals(
+            setOf("m4", "m3", "m2"),
+            ChatForwardOrdering.selectRange(list, anchorKey = "m2", targetKey = "m4"),
+        )
+        assertEquals(
+            setOf("m4", "m3", "m2"),
+            ChatForwardOrdering.selectRange(list, anchorKey = "m4", targetKey = "m2"),
+        )
+    }
+
+    @Test
+    fun `codec round-trips rich messages in exact chronological order including nested records`() {
+        val innerRecord = ChatForwardRecordCodec.buildRecord(
+            title = "内层聊天记录",
+            messages = listOf(
+                msg("in2", uid = 2L, name = "Bob", text = "第二句", ts = 2000L),
+                msg("in1", uid = 1L, name = "Alice", text = "第一句", ts = 1000L),
+            ),
+            selfUid = 1L,
+            selfDisplayName = "Alice",
+            peerDisplayName = "Bob",
+            isGlobalRoom = false,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        val innerEncoded = ChatForwardRecordCodec.encode(innerRecord)
+
+        val outerMessages = listOf(
+            msg("m4", uid = 2L, name = "Bob", text = innerEncoded, ts = 1_700_000_040_000L),
+            msg(
+                "m2",
+                uid = 2L,
+                name = "Bob",
+                text = "[图片]",
+                ts = 1_700_000_020_000L,
+                hasAttachment = true,
+            ),
+            msg(
+                "m1",
+                uid = 1L,
+                name = "Alice",
+                text = "你好呀",
+                ts = 1_700_000_010_000L,
+                illustId = 123456L,
+            ),
+            msg(
+                "m3",
+                uid = 1L,
+                name = "Alice",
+                text = "[贴纸]",
+                ts = 1_700_000_030_000L,
+                stickerId = 42L,
+                replyToUid = 2L,
+                replyToCmid = "m2",
+                replyToName = "Bob",
+                replyToText = "[图片]",
+            ),
+        )
+
+        val record = ChatForwardRecordCodec.buildRecord(
+            title = "Alice和Bob的聊天记录",
+            messages = outerMessages,
+            selfUid = 1L,
+            selfDisplayName = "Alice",
+            peerDisplayName = "Bob",
+            isGlobalRoom = false,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        val wire = ChatForwardRecordCodec.encode(record)
+        assertTrue(ChatForwardRecordCodec.isForwardRecord(wire))
+        assertTrue(wire.length <= ChatForwardRecordCodec.MAX_WIRE_LENGTH)
+
+        val decoded = ChatForwardRecordCodec.decode(wire)
+        assertNotNull(decoded)
+        decoded!!
+        assertEquals("Alice和Bob的聊天记录", decoded.title)
+        assertEquals(4, decoded.totalCount)
+        assertEquals(0, decoded.omittedCount)
+        assertEquals(4, decoded.items.size)
+
+        // Exact chronological order verified
+        assertEquals(listOf("你好呀", "[图片]", "[贴纸]", "内层聊天记录"), decoded.items.map { it.text })
+        assertEquals(123456L, decoded.items[0].illustId)
+        assertEquals(ChatForwardAttachmentRef(2L, "m2"), decoded.items[1].attachmentRef)
+        assertEquals(42L, decoded.items[2].stickerId)
+        assertEquals(ChatForwardQuote("Bob", "[图片]"), decoded.items[2].quote)
+
+        val nested = decoded.items[3].nestedRecord
+        assertNotNull(nested)
+        assertEquals("内层聊天记录", nested!!.title)
+        assertEquals(listOf("第一句", "第二句"), nested.items.map { it.text })
+    }
+
+    @Test
+    fun `codec strictly enforces 2048 UTF-16 wire cap and 12KB WS frame cap for huge selections`() {
+        val hugeMessages = (1..60).map { i ->
+            msg(
+                key = "huge-$i",
+                uid = (i % 4 + 1).toLong(),
+                name = "画师_${i % 4 + 1}",
+                text = "这是第 $i 条超长消息内容，包含中文和表情😀🎨，用于验证合并转发在极端场景下仍然严格满足协议上限！".repeat(3),
+                ts = 1_700_000_000_000L + i * 1_000L,
+            )
+        }
+        val record = ChatForwardRecordCodec.buildRecord(
+            title = "公屏闲聊的聊天记录",
+            messages = hugeMessages.reversed(),
+            selfUid = 1L,
+            selfDisplayName = "画师_1",
+            peerDisplayName = null,
+            isGlobalRoom = true,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        val wire = ChatForwardRecordCodec.encode(record)
+        assertTrue(
+            "Wire length ${wire.length} must be <= ${ChatForwardRecordCodec.MAX_WIRE_LENGTH}",
+            wire.length <= ChatForwardRecordCodec.MAX_WIRE_LENGTH,
+        )
+        val wsFrame = ChatFrameEncoder.msgGlobal("cmid-huge-0001", wire)
+        assertTrue(
+            "WS frame length ${wsFrame.length} must be <= 12288",
+            wsFrame.length <= 12 * 1024,
+        )
+
+        val decoded = ChatForwardRecordCodec.decode(wire)
+        assertNotNull(decoded)
+        decoded!!
+        assertEquals(60, decoded.totalCount)
+        assertEquals(60, decoded.items.size + decoded.omittedCount)
+        // Included items must remain strictly chronologically ordered starting from message #1
+        assertTrue(decoded.items.first().text.contains("第 1 条"))
+        for (idx in 1 until decoded.items.size) {
+            assertTrue(decoded.items[idx].ts >= decoded.items[idx - 1].ts)
+        }
+    }
+
+    @Test
+    fun `displaySummary strips payload even after 100-char server preview truncation`() {
+        val record = ChatForwardRecordCodec.buildRecord(
+            title = "公屏闲聊的聊天记录",
+            messages = listOf(msg("k1", text = "hello", ts = 1000L)),
+            selfUid = 1L,
+            selfDisplayName = "Me",
+            peerDisplayName = null,
+            isGlobalRoom = true,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        val wire = ChatForwardRecordCodec.encode(record)
+        val serverTruncated = wire.take(100)
+        assertEquals("[聊天记录] 公屏闲聊的聊天记录", ChatForwardRecordCodec.displaySummary(wire))
+        assertEquals("[聊天记录] 公屏闲聊的聊天记录", ChatForwardRecordCodec.displaySummary(serverTruncated))
+    }
+
+    @Test
+    fun `plain text with fake marker string does not decode as forward record`() {
+        assertFalse(ChatForwardRecordCodec.isForwardRecord("普通消息 SHAFT_FWD1:{}"))
+        assertNull(ChatForwardRecordCodec.decode("普通消息 SHAFT_FWD1:{}"))
+        assertNull(ChatForwardRecordCodec.decode("header${ChatForwardRecordCodec.PAYLOAD_MARKER}not-json"))
+    }
+
+    @Test
+    fun `buildCombinedTitle never leaks relative pronoun and falls back to anonymous uid`() {
+        val globalTitle = ChatForwardRecordCodec.buildCombinedTitle(
+            isGlobalRoom = true,
+            selfUid = 42L,
+            selfDisplayName = null,
+            peerUid = null,
+            peerDisplayName = null,
+            globalTitle = "公屏闲聊的聊天记录",
+            dmTitleBuilder = { a, b -> "${a}和${b}的聊天记录" },
+        )
+        assertEquals("公屏闲聊的聊天记录", globalTitle)
+
+        val dmWithMissingNames = ChatForwardRecordCodec.buildCombinedTitle(
+            isGlobalRoom = false,
+            selfUid = 42L,
+            selfDisplayName = "  ",
+            peerUid = 99L,
+            peerDisplayName = null,
+            globalTitle = "公屏闲聊的聊天记录",
+            dmTitleBuilder = { a, b -> "${a}和${b}的聊天记录" },
+        )
+        assertEquals("匿名_42和匿名_99的聊天记录", dmWithMissingNames)
+        assertFalse(dmWithMissingNames.contains("我"))
+
+        val dmWithNames = ChatForwardRecordCodec.buildCombinedTitle(
+            isGlobalRoom = false,
+            selfUid = 42L,
+            selfDisplayName = "Alice",
+            peerUid = 99L,
+            peerDisplayName = "Bob",
+            globalTitle = "公屏闲聊的聊天记录",
+            dmTitleBuilder = { a, b -> "${a}和${b}的聊天记录" },
+        )
+        assertEquals("Alice和Bob的聊天记录", dmWithNames)
+    }
+
+    @Test
+    fun `toForwardableEntity preserves media ref sticker illust and nested record`() {
+        val nested = ChatForwardRecord(
+            title = "子记录",
+            totalCount = 1,
+            items = listOf(ChatForwardItem(uid = 5L, displayName = "Eve", ts = 1_000L, text = "inside")),
+        )
+        val photoItem = ChatForwardItem(
+            uid = 2L,
+            displayName = "Bob",
+            ts = 2_000L,
+            text = "[图片]",
+            attachmentRef = ChatForwardAttachmentRef(authorUid = 2L, messageRef = "cmid-photo-1"),
+        )
+        val photoEntity = photoItem.toForwardableEntity()
+        assertTrue(photoEntity.hasAttachment)
+        assertEquals(2L, photoEntity.uid)
+        assertEquals("cmid-photo-1", photoEntity.clientMsgId)
+
+        val richItem = ChatForwardItem(
+            uid = 3L,
+            displayName = "Carol",
+            ts = 3_000L,
+            text = "看这张",
+            illustId = 8888L,
+            stickerId = 77L,
+        )
+        val richEntity = richItem.toForwardableEntity()
+        assertEquals(8888L, richEntity.illustId)
+        assertEquals(77L, richEntity.stickerId)
+        assertEquals("看这张", richEntity.text)
+
+        val nestedItem = ChatForwardItem(
+            uid = 4L,
+            displayName = "Dave",
+            ts = 4_000L,
+            text = "子记录",
+            nestedRecord = nested,
+        )
+        val nestedEntity = nestedItem.toForwardableEntity(recordPrefix = "[聊天记录]")
+        assertTrue(ChatForwardRecordCodec.isForwardRecord(nestedEntity.text))
+        assertEquals("子记录", ChatForwardRecordCodec.decode(nestedEntity.text)!!.title)
+    }
+}

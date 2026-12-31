@@ -21,6 +21,7 @@ import androidx.fragment.app.setFragmentResult
 import ceui.lisa.R
 import ceui.lisa.databinding.ChatItemMessageActionBinding
 import ceui.lisa.databinding.ChatSheetMessageActionsBinding
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
 import ceui.pixiv.witstudio.dialog.WitBottomSheet
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.v3Font
@@ -63,24 +64,35 @@ class MessageActionsSheet : AppCompatDialogFragment() {
             typeface = context.v3Font(600)
             setTextColor(palette.textAccent)
         }
-        binding.tvPreview.text = args.getString(ARG_CONTENT).orEmpty()
+        binding.tvPreview.text = ChatForwardRecordCodec.displaySummary(args.getString(ARG_CONTENT))
 
         // Reply is only offered for messages the server knows about
         // (Delivered + has a client_msg_id) — see ChatListViewModel.canReplyTo.
         binding.actionReply.root.isVisible = args.getBoolean(ARG_CAN_REPLY, true)
+        binding.actionForward.root.isVisible = args.getBoolean(ARG_CAN_FORWARD, true)
+        binding.actionMultiSelect.root.isVisible = args.getBoolean(ARG_SHOW_MULTI_SELECT, true)
+        binding.actionDelete.root.isVisible = args.getBoolean(ARG_SHOW_DELETE, true)
 
         val common = listOf(
             Action(binding.actionCopy, R.drawable.chat_ic_content_copy, R.string.chat_action_copy, ACTION_COPY),
             Action(binding.actionReply, R.drawable.chat_ic_reply, R.string.chat_action_reply, ACTION_REPLY),
             Action(binding.actionForward, R.drawable.chat_ic_forward, R.string.chat_action_forward, ACTION_FORWARD),
+            Action(
+                binding.actionMultiSelect,
+                R.drawable.chat_ic_multi_select,
+                R.string.chat_action_multi_select,
+                ACTION_MULTI_SELECT,
+            ),
         ).filter { it.row.root.isVisible }
         common.forEachIndexed { index, action ->
             bindRow(action, palette, index, common.size, danger = false)
         }
-        bindRow(
-            Action(binding.actionDelete, R.drawable.chat_ic_delete, R.string.chat_action_delete, ACTION_DELETE),
-            palette, 0, 1, danger = true,
-        )
+        if (binding.actionDelete.root.isVisible) {
+            bindRow(
+                Action(binding.actionDelete, R.drawable.chat_ic_delete, R.string.chat_action_delete, ACTION_DELETE),
+                palette, 0, 1, danger = true,
+            )
+        }
 
         return WitBottomSheet(context).apply { setSheetContent(binding.root) }
     }
@@ -155,18 +167,25 @@ class MessageActionsSheet : AppCompatDialogFragment() {
         const val ACTION_COPY = "copy"
         const val ACTION_REPLY = "reply"
         const val ACTION_FORWARD = "forward"
+        const val ACTION_MULTI_SELECT = "multi_select"
         const val ACTION_DELETE = "delete"
 
         private const val ARG_LOCAL_KEY = "localKey"
         private const val ARG_CONTENT = "content"
         private const val ARG_SENDER = "sender"
         private const val ARG_CAN_REPLY = "canReply"
+        private const val ARG_CAN_FORWARD = "canForward"
+        private const val ARG_SHOW_MULTI_SELECT = "showMultiSelect"
+        private const val ARG_SHOW_DELETE = "showDelete"
 
         fun newInstance(
             localKey: String,
             content: String?,
             sender: String? = null,
             canReply: Boolean = true,
+            canForward: Boolean = true,
+            showMultiSelect: Boolean = true,
+            showDelete: Boolean = true,
         ): MessageActionsSheet =
             MessageActionsSheet().apply {
                 arguments = bundleOf(
@@ -174,6 +193,9 @@ class MessageActionsSheet : AppCompatDialogFragment() {
                     ARG_CONTENT to content,
                     ARG_SENDER to sender,
                     ARG_CAN_REPLY to canReply,
+                    ARG_CAN_FORWARD to canForward,
+                    ARG_SHOW_MULTI_SELECT to showMultiSelect,
+                    ARG_SHOW_DELETE to showDelete,
                 )
             }
     }

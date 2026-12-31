@@ -1,0 +1,1304 @@
+package ceui.pixiv.chat.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Bundle
+import android.text.TextUtils
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.os.bundleOf
+import androidx.core.text.util.LinkifyCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import ceui.lisa.R
+import ceui.lisa.activities.TemplateActivity
+import ceui.lisa.activities.UActivity
+import ceui.lisa.databinding.ChatFragmentForwardDetailBinding
+import ceui.lisa.utils.GlideUrlChild
+import ceui.lisa.utils.Params
+import ceui.pixiv.api.Client
+import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.chat.base.launchSuspend
+import ceui.pixiv.chat.base.setupToolbar
+import ceui.pixiv.chat.base.viewBinding
+import ceui.pixiv.chat.base.viewModels
+import ceui.pixiv.chat.data.ChatMessageEntity
+import ceui.pixiv.chat.data.SendState
+import ceui.pixiv.chat.forward.ChatForwardAttachmentRef
+import ceui.pixiv.chat.forward.ChatForwardItem
+import ceui.pixiv.chat.forward.ChatForwardManager
+import ceui.pixiv.chat.forward.ChatForwardRecord
+import ceui.pixiv.chat.forward.ChatForwardRecordCodec
+import ceui.pixiv.chat.forward.ForwardEvent
+import ceui.pixiv.chat.forward.ForwardTarget
+import ceui.pixiv.plaza.PlazaImage
+import ceui.pixiv.plaza.ui.PlazaMediaUrl
+import ceui.pixiv.session.SessionManager
+import ceui.pixiv.sticker.StickerCatalog
+import ceui.pixiv.sticker.StickerImageView
+import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.websocket.WebSocketState
+import ceui.pixiv.witstudio.haptic.WitHaptics
+import ceui.pixiv.witstudio.theme.V3Palette
+import ceui.pixiv.witstudio.theme.v3Font
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.DiskCacheStrategy
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.request.target.Target
+import com.google.android.material.imageview.ShapeableImageView
+import com.google.android.material.shape.ShapeAppearanceModel
+import com.hjq.toast.Toaster
+import dagger.hilt.android.AndroidEntryPoint
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * WeChat-exact combined chat-record detail viewer ("聊天记录详情页"), built in V3:
+ *  - Normal top-to-bottom chronological reading order (oldest -> newest)
+ *  - Centered date-span header (`2026-12-30 ~ 2026-12-31`)
+ *  - Toolbar top-right `转发` pill forwards the entire record to 1..9 chats
+ *  - Per-sender colored monogram / avatar (with partial payload avatar updates), display name, timestamp
+ *  - Renders text (linkified), quotes, stickers, clickable Pixiv illust badges, interactive photo albums
+ *    (with graceful fallback when a cross-DM private attachment is inaccessible), and nested clickable
+ *    「聊天记录」 cards that drill down via the activity back stack
+ *  - Long-press any item to open V3 `MessageActionsSheet` (Copy / Forward single item)
+ */
+@AndroidEntryPoint
+class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail) {
+
+    @Inject lateinit var gateway: ShaftChatGateway
+
+    @Inject lateinit var forwardManager: ChatForwardManager
+
+    private val binding by viewBinding(ChatFragmentForwardDetailBinding::bind)
+
+    private val detailViewModel: DetailForwardStateViewModel by viewModels {
+        DetailForwardStateViewModel()
+    }
+
+    private val record: ChatForwardRecord? by lazy {
+        ChatForwardRecordCodec.fromJson(arguments?.getString(ARG_RECORD_JSON))
+    }
+
+    private val avatarUrls = HashMap<Long, String?>()
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val data = record
+        if (data == null) {
+            setupToolbar(title = getString(R.string.chat_forward_record_badge), showBack = true)
+            Toaster.showShort(getString(R.string.chat_state_error_default))
+            return
+        }
+
+        setupToolbar(title = data.title, showBack = true)
+        view.findViewById<TextView>(R.id.toolbar_subtitle)?.apply {
+            isVisible = true
+            text = getString(R.string.chat_forward_record_count, data.totalCount)
+        }
+        setupForwardWholeRecordAction(view, data)
+        setupFragmentResults(data)
+
+        val palette = chatPalette(requireContext())
+        val rows = buildList {
+            val dateLabel = data.dateRangeLabel()
+            if (dateLabel.isNotEmpty()) add(DetailRow.DateHeader(dateLabel))
+            data.items.forEachIndexed { idx, item ->
+                val prev = data.items.getOrNull(idx - 1)
+                val sameSenderRun = prev != null && prev.uid == item.uid && prev.displayName == item.displayName
+                add(
+                    DetailRow.Message(
+                        index = idx,
+                        item = item,
+                        showAvatarAndHeader = !sameSenderRun,
+                        showDivider = idx > 0 && !sameSenderRun,
+                    ),
+                )
+            }
+            if (data.omittedCount > 0) {
+                add(DetailRow.OmittedFooter(data.omittedCount))
+            }
+        }
+
+        val adapter = DetailAdapter(
+            palette = palette,
+            rows = rows,
+            avatarProvider = { uid -> avatarUrls[uid] },
+            onAvatarClick = { uid -> openUserProfile(uid) },
+            onIllustClick = { illustId -> openIllustDetail(illustId) },
+            onNestedRecordClick = { nested -> openNestedRecord(nested) },
+            onItemLongClick = { index, item -> showItemActions(index, item) },
+        )
+
+        binding.recyclerView.apply {
+            layoutManager = LinearLayoutManager(requireContext())
+            this.adapter = adapter
+            itemAnimator = null
+        }
+
+        val baseBottom = binding.recyclerView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.recyclerView) { v, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            v.updatePadding(bottom = baseBottom + bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.recyclerView)
+
+        launchSuspend {
+            launch { observeForwardEvents() }
+        }
+        prefetchSenderAvatars(data, adapter)
+    }
+
+    private fun setupForwardWholeRecordAction(root: View, data: ChatForwardRecord) {
+        val ctx = requireContext()
+        val hostContext = activity ?: ctx
+        val onBar = ToolbarThemeColors.foreground(hostContext)
+        root.findViewById<TextView>(R.id.toolbar_end_action)?.apply {
+            isVisible = true
+            text = getString(R.string.chat_action_forward)
+            typeface = ctx.v3Font(600)
+            setTextColor(onBar)
+            background = RippleDrawable(
+                ColorStateList.valueOf(V3Palette.withAlpha(onBar, 0.22f)),
+                GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(V3Palette.withAlpha(onBar, 0.16f))
+                },
+                GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(Color.WHITE)
+                },
+            )
+            setOnClickListener { v ->
+                WitHaptics.selection(v)
+                startForwardWholeRecord(data)
+            }
+        }
+    }
+
+    private fun showItemActions(index: Int, item: ChatForwardItem) {
+        val preview = when {
+            item.nestedRecord != null -> "${getString(R.string.chat_forward_record_prefix)} ${item.nestedRecord.title}"
+            item.attachmentRef != null -> getString(R.string.chat_image_message)
+            item.stickerId != null -> getString(R.string.sticker_message)
+            else -> item.text
+        }
+        MessageActionsSheet.newInstance(
+            localKey = index.toString(),
+            content = preview,
+            sender = item.displayName,
+            canReply = false,
+            canForward = true,
+            showMultiSelect = false,
+            showDelete = false,
+        ).show(childFragmentManager, MessageActionsSheet.TAG)
+    }
+
+    private fun startForwardWholeRecord(data: ChatForwardRecord) {
+        if (gateway.state.value !is WebSocketState.Connected) {
+            Toaster.showShort(getString(R.string.chat_forward_not_connected))
+            return
+        }
+        detailViewModel.pending = DetailPendingForward.WholeRecord(data)
+        ChatForwardTargetSheet.newInstance(
+            modeBadge = getString(R.string.chat_forward_record_badge),
+            currentRoom = "",
+        ).show(childFragmentManager, ChatForwardTargetSheet.FRAGMENT_TAG)
+    }
+
+    private fun startForwardSingleItem(item: ChatForwardItem) {
+        if (gateway.state.value !is WebSocketState.Connected) {
+            Toaster.showShort(getString(R.string.chat_forward_not_connected))
+            return
+        }
+        detailViewModel.pending = DetailPendingForward.SingleItem(item)
+        ChatForwardTargetSheet.newInstance(
+            modeBadge = getString(R.string.chat_forward_single_badge),
+            currentRoom = "",
+        ).show(childFragmentManager, ChatForwardTargetSheet.FRAGMENT_TAG)
+    }
+
+    private fun setupFragmentResults(data: ChatForwardRecord) {
+        childFragmentManager.setFragmentResultListener(
+            MessageActionsSheet.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            val action = bundle.getString(MessageActionsSheet.RESULT_ACTION) ?: return@setFragmentResultListener
+            val idx = bundle.getString(MessageActionsSheet.RESULT_LOCAL_KEY)?.toIntOrNull()
+                ?: return@setFragmentResultListener
+            val item = data.items.getOrNull(idx) ?: return@setFragmentResultListener
+            when (action) {
+                MessageActionsSheet.ACTION_COPY -> copyItem(item)
+                MessageActionsSheet.ACTION_FORWARD -> startForwardSingleItem(item)
+            }
+        }
+
+        childFragmentManager.setFragmentResultListener(
+            ChatForwardTargetSheet.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            val pending = detailViewModel.pending ?: return@setFragmentResultListener
+            val targets = ChatForwardTargetSheet.parseTargets(
+                bundle,
+                globalFallbackTitle = getString(R.string.chat_room_global_title),
+            )
+            if (targets.isEmpty()) return@setFragmentResultListener
+            detailViewModel.targets = targets
+            showConfirmDialog(pending, targets)
+        }
+
+        childFragmentManager.setFragmentResultListener(
+            ChatForwardConfirmDialog.REQUEST_KEY,
+            viewLifecycleOwner,
+        ) { _, bundle ->
+            val pending = detailViewModel.pending ?: return@setFragmentResultListener
+            val targets = detailViewModel.targets
+            detailViewModel.pending = null
+            detailViewModel.targets = emptyList()
+            if (targets.isEmpty()) return@setFragmentResultListener
+            val comment = bundle.getString(ChatForwardConfirmDialog.RESULT_COMMENT)
+            val selfUid = SessionManager.loggedInUid
+            if (selfUid <= 0L) return@setFragmentResultListener
+            when (pending) {
+                is DetailPendingForward.WholeRecord -> {
+                    forwardManager.forwardRawRecord(
+                        targets = targets,
+                        record = pending.record,
+                        comment = comment,
+                        selfUid = selfUid,
+                        recordPrefix = getString(R.string.chat_forward_record_prefix),
+                    )
+                }
+                is DetailPendingForward.SingleItem -> {
+                    val entity = pending.item.toForwardableEntity(
+                        recordPrefix = getString(R.string.chat_forward_record_prefix),
+                    )
+                    forwardManager.forwardOneByOne(
+                        targets = targets,
+                        messages = listOf(entity),
+                        newestFirstOrder = emptyList(),
+                        comment = comment,
+                        selfUid = selfUid,
+                        imageFallbackText = getString(R.string.chat_image_message),
+                        stickerFallbackText = getString(R.string.sticker_message),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showConfirmDialog(
+        pending: DetailPendingForward,
+        targets: List<ForwardTarget>,
+    ) {
+        val previewBadge: String
+        val previewLines: List<String>
+        val totalCount: Int
+        when (pending) {
+            is DetailPendingForward.WholeRecord -> {
+                previewBadge = "${getString(R.string.chat_forward_record_prefix)} ${pending.record.title}"
+                previewLines = pending.record.previewLines(
+                    maxLines = 4,
+                    imagePlaceholder = getString(R.string.chat_image_message),
+                    stickerPlaceholder = getString(R.string.sticker_message),
+                    recordPrefix = getString(R.string.chat_forward_record_prefix),
+                )
+                totalCount = pending.record.totalCount
+            }
+            is DetailPendingForward.SingleItem -> {
+                val item = pending.item
+                val nested = item.nestedRecord
+                if (nested != null) {
+                    previewBadge = "${getString(R.string.chat_forward_record_prefix)} ${nested.title}"
+                    previewLines = nested.previewLines(
+                        maxLines = 4,
+                        imagePlaceholder = getString(R.string.chat_image_message),
+                        stickerPlaceholder = getString(R.string.sticker_message),
+                        recordPrefix = getString(R.string.chat_forward_record_prefix),
+                    )
+                    totalCount = nested.totalCount
+                } else {
+                    previewBadge = ""
+                    val snippet = when {
+                        item.attachmentRef != null -> getString(R.string.chat_image_message)
+                        item.stickerId != null -> getString(R.string.sticker_message)
+                        else -> item.text.replace('\n', ' ').trim()
+                    }
+                    previewLines = listOf(snippet)
+                    totalCount = 1
+                }
+            }
+        }
+        ChatForwardConfirmDialog.newInstance(
+            targets = targets,
+            previewBadge = previewBadge,
+            previewLines = previewLines,
+            totalCount = totalCount,
+        ).show(childFragmentManager, ChatForwardConfirmDialog.TAG)
+    }
+
+    private suspend fun observeForwardEvents() {
+        forwardManager.events.collect { event ->
+            when (event) {
+                is ForwardEvent.Completed -> {
+                    WitHaptics.confirm(binding.root)
+                    val msg = when {
+                        event.failedCount > 0 -> getString(
+                            R.string.chat_forward_partial_toast,
+                            event.sentCount,
+                            event.failedCount,
+                        )
+                        event.targetCount > 1 -> getString(
+                            R.string.chat_forward_success_multi_targets_toast,
+                            event.targetTitle,
+                            event.targetCount,
+                        )
+                        else -> getString(R.string.chat_forward_success_toast, event.targetTitle)
+                    }
+                    Toaster.showShort(msg)
+                }
+                is ForwardEvent.Failed -> {
+                    WitHaptics.reject(binding.root)
+                    val text = event.serverMessage?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.chat_forward_not_connected)
+                    Toaster.showShort(text)
+                }
+            }
+        }
+    }
+
+    private fun prefetchSenderAvatars(data: ChatForwardRecord, adapter: DetailAdapter) {
+        val selfUid = SessionManager.loggedInUid
+        SessionManager.loggedInUser?.profile_image_urls?.findMaxSizeUrl()?.let { selfUrl ->
+            if (selfUid > 0L) avatarUrls[selfUid] = selfUrl
+        }
+        val uidsToFetch = data.items
+            .filter { it.uid > 0L && it.uid != selfUid && !it.displayName.startsWith("匿名_") }
+            .map { it.uid }
+            .distinct()
+        for (uid in uidsToFetch) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val url = try {
+                    Client.appApi.getUserProfile(uid).user?.profile_image_urls?.findMaxSizeUrl()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                avatarUrls[uid] = url
+                if (url != null) {
+                    adapter.notifyAvatarsUpdated()
+                }
+            }
+        }
+    }
+
+    private fun openUserProfile(uid: Long) {
+        if (uid <= 0L) return
+        val ctx = context ?: return
+        startActivity(Intent(ctx, UActivity::class.java).putExtra(Params.USER_ID, uid))
+    }
+
+    private fun openIllustDetail(illustId: Long) {
+        if (illustId <= 0L) return
+        val ctx = context ?: return
+        startActivity(
+            Intent(ctx, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_OPEN_ILLUST.key)
+                putExtra(Params.ILLUST_ID, illustId)
+            },
+        )
+    }
+
+    private fun openNestedRecord(nested: ChatForwardRecord) {
+        val ctx = context ?: return
+        startActivity(buildIntent(ctx, nested))
+    }
+
+    private fun copyItem(item: ChatForwardItem) {
+        val text = when {
+            item.nestedRecord != null -> ChatForwardRecordCodec.formatRecordTranscript(
+                record = item.nestedRecord,
+                imagePlaceholder = getString(R.string.chat_image_message),
+                stickerPlaceholder = getString(R.string.sticker_message),
+                recordPrefix = getString(R.string.chat_forward_record_prefix),
+            )
+            else -> item.text
+        }
+        if (text.isBlank()) return
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
+        Toaster.showShort(getString(R.string.chat_copied_toast))
+    }
+
+    private sealed interface DetailPendingForward {
+        data class WholeRecord(val record: ChatForwardRecord) : DetailPendingForward
+        data class SingleItem(val item: ChatForwardItem) : DetailPendingForward
+    }
+
+    private class DetailForwardStateViewModel : ViewModel() {
+        var pending: DetailPendingForward? = null
+        var targets: List<ForwardTarget> = emptyList()
+    }
+
+    private sealed interface DetailRow {
+        data class DateHeader(val label: String) : DetailRow
+        data class Message(
+            val index: Int,
+            val item: ChatForwardItem,
+            val showAvatarAndHeader: Boolean,
+            val showDivider: Boolean,
+        ) : DetailRow
+        data class OmittedFooter(val count: Int) : DetailRow
+    }
+
+    private class DetailAdapter(
+        private val palette: V3Palette,
+        private val rows: List<DetailRow>,
+        private val avatarProvider: (Long) -> String?,
+        private val onAvatarClick: (Long) -> Unit,
+        private val onIllustClick: (Long) -> Unit,
+        private val onNestedRecordClick: (ChatForwardRecord) -> Unit,
+        private val onItemLongClick: (Int, ChatForwardItem) -> Unit,
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+        private var nameColors: IntArray? = null
+
+        fun notifyAvatarsUpdated() {
+            if (rows.isNotEmpty()) notifyItemRangeChanged(0, rows.size, PAYLOAD_AVATAR)
+        }
+
+        private fun nameColor(ctx: Context, uid: Long): Int {
+            val colors = nameColors ?: intArrayOf(
+                ContextCompat.getColor(ctx, R.color.v3_blue),
+                ContextCompat.getColor(ctx, R.color.v3_pink),
+                ContextCompat.getColor(ctx, R.color.v3_green),
+                ContextCompat.getColor(ctx, R.color.v3_purple),
+                ContextCompat.getColor(ctx, R.color.v3_orange),
+                ContextCompat.getColor(ctx, R.color.v3_gold),
+            ).also { nameColors = it }
+            val idx = ((uid % colors.size) + colors.size).toInt() % colors.size
+            return colors[idx]
+        }
+
+        override fun getItemCount(): Int = rows.size
+
+        override fun getItemViewType(position: Int): Int = when (rows[position]) {
+            is DetailRow.DateHeader -> TYPE_DATE
+            is DetailRow.Message -> TYPE_MESSAGE
+            is DetailRow.OmittedFooter -> TYPE_FOOTER
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val ctx = parent.context
+            return when (viewType) {
+                TYPE_DATE -> DateVH(
+                    LinearLayout(ctx).apply {
+                        layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    },
+                )
+                TYPE_FOOTER -> FooterVH(
+                    FrameLayout(ctx).apply {
+                        layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    },
+                )
+                else -> MessageVH(
+                    LinearLayout(ctx).apply {
+                        layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    },
+                )
+            }
+        }
+
+        override fun onBindViewHolder(
+            holder: RecyclerView.ViewHolder,
+            position: Int,
+            payloads: MutableList<Any>,
+        ) {
+            if (payloads.contains(PAYLOAD_AVATAR)) {
+                val row = rows[position] as? DetailRow.Message ?: return
+                val color = nameColor(holder.itemView.context, row.item.uid)
+                (holder as MessageVH).bindAvatarOnly(
+                    item = row.item,
+                    showAvatarAndHeader = row.showAvatarAndHeader,
+                    avatarUrl = avatarProvider(row.item.uid),
+                    accentColor = color,
+                )
+                return
+            }
+            super.onBindViewHolder(holder, position, payloads)
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = rows[position]) {
+                is DetailRow.DateHeader -> (holder as DateVH).bind(row.label, palette)
+                is DetailRow.OmittedFooter -> (holder as FooterVH).bind(row.count, palette)
+                is DetailRow.Message -> {
+                    val color = nameColor(holder.itemView.context, row.item.uid)
+                    (holder as MessageVH).bind(
+                        row = row,
+                        avatarUrl = avatarProvider(row.item.uid),
+                        accentColor = color,
+                        palette = palette,
+                        onAvatarClick = onAvatarClick,
+                        onIllustClick = onIllustClick,
+                        onNestedRecordClick = onNestedRecordClick,
+                        onLongClick = onItemLongClick,
+                    )
+                }
+            }
+        }
+
+        private class DateVH(private val row: LinearLayout) : RecyclerView.ViewHolder(row) {
+            fun bind(label: String, palette: V3Palette) {
+                val ctx = row.context
+                val d = ctx.resources.displayMetrics.density
+                fun dp(v: Float): Int = (v * d + 0.5f).toInt()
+                row.removeAllViews()
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(24f), dp(12f), dp(24f), dp(14f))
+
+                val lineL = View(ctx).apply { setBackgroundColor(palette.cardHairline) }
+                val lineR = View(ctx).apply { setBackgroundColor(palette.cardHairline) }
+                val pill = TextView(ctx).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = ctx.v3Font(500)
+                    fontFeatureSettings = "tnum"
+                    setTextColor(ContextCompat.getColor(ctx, R.color.v3_text_2))
+                    includeFontPadding = false
+                    setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(ColorUtils.compositeColors(palette.alpha08, palette.cardFill))
+                    }
+                }
+                row.addView(lineL, LinearLayout.LayoutParams(0, maxOf(1, dp(0.5f)), 1f))
+                row.addView(
+                    pill,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(10f)
+                        marginEnd = dp(10f)
+                    },
+                )
+                row.addView(lineR, LinearLayout.LayoutParams(0, maxOf(1, dp(0.5f)), 1f))
+            }
+        }
+
+        private class FooterVH(private val host: FrameLayout) : RecyclerView.ViewHolder(host) {
+            fun bind(omittedCount: Int, palette: V3Palette) {
+                val ctx = host.context
+                val d = ctx.resources.displayMetrics.density
+                fun dp(v: Float): Int = (v * d + 0.5f).toInt()
+                host.removeAllViews()
+                host.setPadding(dp(20f), dp(14f), dp(20f), dp(8f))
+                val tv = TextView(ctx).apply {
+                    text = ctx.getString(R.string.chat_forward_record_omitted, omittedCount)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(ContextCompat.getColor(ctx, R.color.v3_text_2))
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14f * d
+                        setColor(ColorUtils.compositeColors(palette.alpha08, palette.cardFill))
+                        setStroke(maxOf(1, dp(0.5f)), palette.cardHairline)
+                    }
+                }
+                host.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+
+        private class MessageVH(private val container: LinearLayout) : RecyclerView.ViewHolder(container) {
+            private val d = container.resources.displayMetrics.density
+            private fun dp(v: Float): Int = (v * d + 0.5f).toInt()
+
+            private val divider: View
+            private val rowBody: LinearLayout
+            private val avatarWrap: FrameLayout
+            private val ivAvatar: ShapeableImageView
+            private val tvMonogram: TextView
+            private val headerRow: LinearLayout
+            private val tvName: TextView
+            private val tvTime: TextView
+            private val quoteWrap: LinearLayout
+            private val quoteBar: View
+            private val tvQuote: TextView
+            private val tvContent: TextView
+            private val illustChip: TextView
+            private val stickerView: StickerImageView
+            private val attachmentView: RecordAttachmentView
+            private val nestedCardWrap: FrameLayout
+            private val nestedCardView: ChatForwardCardView
+
+            init {
+                val ctx = container.context
+                container.orientation = LinearLayout.VERTICAL
+                container.isClickable = true
+                container.isFocusable = true
+
+                divider = View(ctx)
+                container.addView(
+                    divider,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(0.5f))).apply {
+                        marginStart = dp(64f)
+                        marginEnd = dp(16f)
+                    },
+                )
+
+                rowBody = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+                }
+
+                avatarWrap = FrameLayout(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f))
+                }
+                ivAvatar = ShapeableImageView(ctx).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    shapeAppearanceModel = ShapeAppearanceModel.builder()
+                        .setAllCornerSizes(ShapeAppearanceModel.PILL)
+                        .build()
+                }
+                tvMonogram = TextView(ctx).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    typeface = ctx.v3Font(700)
+                    includeFontPadding = false
+                }
+                avatarWrap.addView(ivAvatar)
+                avatarWrap.addView(tvMonogram)
+                rowBody.addView(avatarWrap)
+
+                val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+                headerRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                tvName = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = ctx.v3Font(600)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                }
+                tvTime = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    fontFeatureSettings = "tnum"
+                    setTextColor(ContextCompat.getColor(ctx, R.color.v3_text_2))
+                    includeFontPadding = false
+                }
+                headerRow.addView(tvName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                headerRow.addView(
+                    tvTime,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(8f)
+                    },
+                )
+                col.addView(headerRow)
+
+                quoteWrap = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10f), dp(6f), dp(12f), dp(6f))
+                    visibility = View.GONE
+                }
+                quoteBar = View(ctx)
+                quoteWrap.addView(
+                    quoteBar,
+                    LinearLayout.LayoutParams(dp(3f), ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+                tvQuote = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                }
+                quoteWrap.addView(
+                    tvQuote,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(8f)
+                    },
+                )
+                col.addView(
+                    quoteWrap,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6f)
+                    },
+                )
+
+                tvContent = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setTextColor(ContextCompat.getColor(ctx, R.color.v3_text_1))
+                    setLineSpacing(dp(3f).toFloat(), 1f)
+                }
+                col.addView(
+                    tvContent,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(5f)
+                    },
+                )
+
+                illustChip = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = ctx.v3Font(600)
+                    fontFeatureSettings = "tnum"
+                    includeFontPadding = false
+                    setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                    visibility = View.GONE
+                }
+                col.addView(
+                    illustChip,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6f)
+                    },
+                )
+
+                stickerView = StickerImageView(ctx).apply { visibility = View.GONE }
+                col.addView(
+                    stickerView,
+                    LinearLayout.LayoutParams(dp(64f), dp(64f)).apply { topMargin = dp(6f) },
+                )
+
+                attachmentView = RecordAttachmentView(ctx).apply { visibility = View.GONE }
+                col.addView(
+                    attachmentView,
+                    LinearLayout.LayoutParams(dp(236f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6f)
+                    },
+                )
+
+                nestedCardWrap = FrameLayout(ctx).apply {
+                    visibility = View.GONE
+                    setPadding(dp(12f), dp(11f), dp(12f), dp(10f))
+                }
+                nestedCardView = ChatForwardCardView(ctx)
+                nestedCardWrap.addView(
+                    nestedCardView,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                )
+                col.addView(
+                    nestedCardWrap,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6f)
+                    },
+                )
+
+                rowBody.addView(
+                    col,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(12f)
+                    },
+                )
+                container.addView(rowBody)
+            }
+
+            fun bindAvatarOnly(
+                item: ChatForwardItem,
+                showAvatarAndHeader: Boolean,
+                avatarUrl: String?,
+                accentColor: Int,
+            ) {
+                if (!showAvatarAndHeader) return
+                if (avatarUrl.isNullOrBlank()) {
+                    Glide.with(ivAvatar).clear(ivAvatar)
+                    ivAvatar.setImageDrawable(accentColor.toDrawable())
+                    tvMonogram.isVisible = true
+                    tvMonogram.text = firstGrapheme(item.displayName)
+                } else {
+                    tvMonogram.isVisible = false
+                    Glide.with(ivAvatar)
+                        .load(GlideUrlChild(avatarUrl))
+                        .placeholder(R.drawable.chat_avatar_placeholder)
+                        .into(ivAvatar)
+                }
+            }
+
+            fun bind(
+                row: DetailRow.Message,
+                avatarUrl: String?,
+                accentColor: Int,
+                palette: V3Palette,
+                onAvatarClick: (Long) -> Unit,
+                onIllustClick: (Long) -> Unit,
+                onNestedRecordClick: (ChatForwardRecord) -> Unit,
+                onLongClick: (Int, ChatForwardItem) -> Unit,
+            ) {
+                val item = row.item
+                val ctx = container.context
+                val text2 = ContextCompat.getColor(ctx, R.color.v3_text_2)
+
+                divider.setBackgroundColor(palette.cardHairline)
+                divider.isVisible = row.showDivider
+
+                rowBody.setPadding(
+                    dp(16f),
+                    if (row.showAvatarAndHeader) dp(12f) else dp(2f),
+                    dp(16f),
+                    dp(8f),
+                )
+
+                if (row.showAvatarAndHeader) {
+                    avatarWrap.visibility = View.VISIBLE
+                    headerRow.isVisible = true
+                    tvName.text = item.displayName
+                    tvName.setTextColor(accentColor)
+                    tvTime.text = formatTime(item.ts)
+                    bindAvatarOnly(item, showAvatarAndHeader = true, avatarUrl = avatarUrl, accentColor = accentColor)
+                    avatarWrap.setOnClickListener {
+                        if (item.uid > 0L && !item.displayName.startsWith("匿名_")) {
+                            onAvatarClick(item.uid)
+                        }
+                    }
+                } else {
+                    avatarWrap.visibility = View.INVISIBLE
+                    headerRow.isVisible = false
+                    avatarWrap.setOnClickListener(null)
+                }
+
+                // Quote
+                if (item.quote != null) {
+                    quoteWrap.isVisible = true
+                    quoteWrap.background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(V3Palette.withAlpha(accentColor, if (palette.isDark) 0.14f else 0.08f))
+                    }
+                    quoteBar.background = GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(accentColor)
+                    }
+                    val qBody = item.quote.text ?: ctx.getString(R.string.chat_reply_unavailable)
+                    tvQuote.text = ctx.getString(R.string.chat_forward_quote_format, item.quote.displayName, qBody)
+                    tvQuote.setTextColor(text2)
+                } else {
+                    quoteWrap.isVisible = false
+                }
+
+                // Content body
+                val nested = item.nestedRecord
+                val att = item.attachmentRef
+                val stId = item.stickerId
+
+                if (nested != null) {
+                    tvContent.isVisible = false
+                    stickerView.isVisible = false
+                    stickerView.bind(null)
+                    attachmentView.bind(null, item.ts, palette)
+                    nestedCardWrap.isVisible = true
+                    nestedCardView.bind(nested, palette)
+                    val radius = 16f * d
+                    nestedCardWrap.background = RippleDrawable(
+                        ColorStateList.valueOf(palette.alpha15),
+                        GradientDrawable().apply {
+                            cornerRadius = radius
+                            setColor(palette.cardFill)
+                            setStroke(maxOf(1, dp(0.75f)), palette.cardHairline)
+                        },
+                        GradientDrawable().apply {
+                            cornerRadius = radius
+                            setColor(Color.WHITE)
+                        },
+                    )
+                    nestedCardWrap.setOnClickListener { v ->
+                        WitHaptics.selection(v)
+                        onNestedRecordClick(nested)
+                    }
+                    nestedCardWrap.setOnLongClickListener { v ->
+                        WitHaptics.prepareLongClick(v)
+                        onLongClick(row.index, item)
+                        true
+                    }
+                } else if (att != null) {
+                    tvContent.isVisible = false
+                    stickerView.isVisible = false
+                    stickerView.bind(null)
+                    nestedCardWrap.isVisible = false
+                    attachmentView.bind(att, item.ts, palette)
+                } else if (stId != null && stId > 0L) {
+                    tvContent.isVisible = false
+                    attachmentView.bind(null, item.ts, palette)
+                    nestedCardWrap.isVisible = false
+                    stickerView.isVisible = true
+                    val isShaftChan = StickerCatalog.isShaftChanStickerId(stId)
+                    val sizePx = dp(if (isShaftChan) 116f else 64f)
+                    val lp = stickerView.layoutParams
+                    if (lp.width != sizePx || lp.height != sizePx) {
+                        lp.width = sizePx
+                        lp.height = sizePx
+                        stickerView.layoutParams = lp
+                    }
+                    stickerView.bind(stId, resourceSize = if (isShaftChan) 512 else 128)
+                } else {
+                    stickerView.isVisible = false
+                    stickerView.bind(null)
+                    attachmentView.bind(null, item.ts, palette)
+                    nestedCardWrap.isVisible = false
+                    tvContent.isVisible = true
+                    tvContent.text = item.text
+                    val hasLinks = LinkifyCompat.addLinks(tvContent, Linkify.WEB_URLS)
+                    if (hasLinks) {
+                        tvContent.movementMethod = LinkMovementMethod.getInstance()
+                        tvContent.setLinkTextColor(palette.textAccent)
+                    } else {
+                        tvContent.movementMethod = null
+                    }
+                }
+
+                // Optional Pixiv artwork reference chip
+                val illustId = item.illustId?.takeIf { it > 0L }
+                if (illustId != null) {
+                    illustChip.isVisible = true
+                    illustChip.text = ctx.getString(R.string.chat_forward_illust_chip, illustId)
+                    illustChip.setTextColor(palette.textAccent)
+                    illustChip.background = RippleDrawable(
+                        ColorStateList.valueOf(palette.alpha20),
+                        GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(ColorUtils.compositeColors(palette.alpha10, palette.cardFill))
+                            setStroke(maxOf(1, dp(0.5f)), palette.alpha30)
+                        },
+                        GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.WHITE)
+                        },
+                    )
+                    illustChip.setOnClickListener { v ->
+                        WitHaptics.selection(v)
+                        onIllustClick(illustId)
+                    }
+                } else {
+                    illustChip.isVisible = false
+                    illustChip.setOnClickListener(null)
+                }
+
+                container.setOnLongClickListener { v ->
+                    WitHaptics.prepareLongClick(v)
+                    onLongClick(row.index, item)
+                    true
+                }
+            }
+        }
+
+        private companion object {
+            const val TYPE_DATE = 0
+            const val TYPE_MESSAGE = 1
+            const val TYPE_FOOTER = 2
+            const val PAYLOAD_AVATAR = "avatar"
+
+            fun firstGrapheme(name: String): String {
+                if (name.isBlank()) return "?"
+                return String(Character.toChars(name.codePointAt(0)))
+            }
+
+            fun formatTime(ts: Long): String =
+                SimpleDateFormat("M/d HH:mm", Locale.getDefault()).format(Date(ts))
+        }
+    }
+
+    /**
+     * Photo-album renderer for items inside a combined chat record.
+     * Displays the full interactive photo grid (tap to open full-screen viewer) when the
+     * viewer has ACL access (public room or own/same-DM photos), and falls back cleanly to
+     * a V3 tonal `[图片]` chip when cross-DM privacy blocks access (404).
+     */
+    private class RecordAttachmentView(context: Context) : FrameLayout(context) {
+        private var currentRef: ChatForwardAttachmentRef? = null
+        private var currentTs: Long = 0L
+        private var loadJob: Job? = null
+        private val density get() = resources.displayMetrics.density
+        private fun dp(v: Float): Int = (v * density + 0.5f).toInt()
+
+        fun bind(ref: ChatForwardAttachmentRef?, ts: Long, palette: V3Palette) {
+            if (ref == null) {
+                loadJob?.cancel()
+                clearContent()
+                currentRef = null
+                visibility = GONE
+                return
+            }
+            if (currentRef == ref && isNotEmpty()) return
+            loadJob?.cancel()
+            clearContent()
+            currentRef = ref
+            currentTs = ts
+            visibility = VISIBLE
+            showPlaceholder(palette)
+            loadIfAttached(ref, ts, palette)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            val ref = currentRef ?: return
+            if (loadJob?.isActive != true && tag != STATE_LOADED && tag != STATE_FALLBACK) {
+                loadIfAttached(ref, currentTs, chatPalette(context))
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            loadJob?.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        private fun loadIfAttached(ref: ChatForwardAttachmentRef, ts: Long, palette: V3Palette) {
+            val viewer = SessionManager.loggedInUid
+            val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return
+            if (viewer <= 0L || !isAttachedToWindow) return
+            loadJob = scope.launch {
+                try {
+                    val photos = ChatImageViewer.images(ref.authorUid, ref.messageRef).take(9)
+                    if (currentRef == ref && isAttachedToWindow && photos.isNotEmpty()) {
+                        tag = STATE_LOADED
+                        renderPhotos(ref, ts, photos, viewer, palette)
+                    } else if (currentRef == ref && isAttachedToWindow) {
+                        tag = STATE_FALLBACK
+                        showFallbackBadge(palette)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (currentRef == ref && isAttachedToWindow) {
+                        tag = STATE_FALLBACK
+                        showFallbackBadge(palette)
+                    }
+                }
+            }
+        }
+
+        private fun showPlaceholder(palette: V3Palette) {
+            tag = null
+            val placeholderColor = ColorUtils.compositeColors(
+                if (palette.isDark) palette.alpha15 else palette.alpha08,
+                palette.cardFill,
+            )
+            val icon = checkNotNull(ContextCompat.getDrawable(context, R.drawable.ic_setcat_photo)).mutate().apply {
+                setTint(palette.textAccent)
+                alpha = 140
+            }
+            val view = View(context).apply {
+                background = LayerDrawable(
+                    arrayOf(
+                        GradientDrawable().apply {
+                            cornerRadius = 14f * density
+                            setColor(placeholderColor)
+                        },
+                        icon,
+                    ),
+                ).apply {
+                    setLayerSize(1, dp(22f), dp(22f))
+                    setLayerGravity(1, Gravity.CENTER)
+                }
+            }
+            addView(view, LayoutParams(dp(180f), dp(116f)))
+        }
+
+        private fun showFallbackBadge(palette: V3Palette) {
+            clearContent()
+            val chip = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(9f), dp(14f), dp(9f))
+                background = GradientDrawable().apply {
+                    cornerRadius = 14f * density
+                    setColor(ColorUtils.compositeColors(palette.alpha10, palette.cardFill))
+                    setStroke(maxOf(1, dp(0.5f)), palette.cardHairline)
+                }
+            }
+            chip.addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_setcat_photo)
+                    imageTintList = ColorStateList.valueOf(palette.textAccent)
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                LinearLayout.LayoutParams(dp(18f), dp(18f)),
+            )
+            chip.addView(
+                TextView(context).apply {
+                    setText(R.string.chat_forward_photo_unavailable)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(ContextCompat.getColor(context, R.color.v3_text_2))
+                    includeFontPadding = false
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(8f)
+                },
+            )
+            addView(chip, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        private fun renderPhotos(
+            ref: ChatForwardAttachmentRef,
+            ts: Long,
+            photos: List<PlazaImage>,
+            viewer: Long,
+            palette: V3Palette,
+        ) {
+            clearContent()
+            val syntheticEntity = ChatMessageEntity(
+                localKey = ref.messageRef,
+                clientMsgId = ref.messageRef,
+                uid = ref.authorUid,
+                room = "",
+                ts = ts,
+                hasAttachment = true,
+                state = SendState.Delivered,
+            )
+            val album = object : ViewGroup(context) {
+                private val ratios = photos.map { p ->
+                    if (p.width > 0 && p.height > 0) p.width.toFloat() / p.height else 1f
+                }.toMutableList()
+                private var cells = emptyList<ChatPhotoCell>()
+
+                init {
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14f * density
+                        setColor(palette.alpha08)
+                    }
+                    clipToOutline = true
+                    photos.forEachIndexed { index, photo ->
+                        val iv = AppCompatImageView(context).apply {
+                            scaleType = if (photos.size == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+                            setOnClickListener {
+                                ChatImageViewer.open(syntheticEntity, photos, index, this)
+                            }
+                        }
+                        addView(iv)
+                        Glide.with(iv)
+                            .load(PlazaMediaUrl(photo, viewer, preview = true))
+                            .diskCacheStrategy(DiskCacheStrategy.NONE)
+                            .dontTransform()
+                            .dontAnimate()
+                            .listener(object : RequestListener<Drawable> {
+                                override fun onResourceReady(
+                                    resource: Drawable,
+                                    model: Any,
+                                    target: Target<Drawable>?,
+                                    dataSource: DataSource,
+                                    isFirstResource: Boolean,
+                                ): Boolean {
+                                    if (resource.intrinsicWidth > 0 && resource.intrinsicHeight > 0) {
+                                        val r = resource.intrinsicWidth.toFloat() / resource.intrinsicHeight
+                                        if (abs(r / ratios[index] - 1f) > 0.02f) {
+                                            ratios[index] = r
+                                            requestLayout()
+                                        }
+                                    }
+                                    return false
+                                }
+
+                                override fun onLoadFailed(
+                                    e: GlideException?,
+                                    model: Any?,
+                                    target: Target<Drawable>,
+                                    isFirstResource: Boolean,
+                                ): Boolean = false
+                            })
+                            .into(iv)
+                    }
+                }
+
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val w = MeasureSpec.getSize(widthMeasureSpec)
+                    cells = layoutChatPhotoAlbum(w, dp(2f), dp(48f), ratios)
+                    cells.forEachIndexed { i, cell ->
+                        getChildAt(i).measure(
+                            MeasureSpec.makeMeasureSpec(cell.width, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(cell.height, MeasureSpec.EXACTLY),
+                        )
+                    }
+                    val h = cells.maxOfOrNull { it.y + it.height } ?: 0
+                    setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
+                }
+
+                override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                    cells.forEachIndexed { i, cell ->
+                        getChildAt(i).layout(cell.x, cell.y, cell.x + cell.width, cell.y + cell.height)
+                    }
+                }
+            }
+            addView(album, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        private fun clearContent() {
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child is ViewGroup) {
+                    for (j in 0 until child.childCount) Glide.with(this).clear(child.getChildAt(j))
+                }
+            }
+            removeAllViews()
+        }
+
+        private companion object {
+            const val STATE_LOADED = "loaded"
+            const val STATE_FALLBACK = "fallback"
+        }
+    }
+
+    companion object {
+        const val ARG_RECORD_JSON = "chatForwardRecordJson"
+
+        fun newInstance(recordJson: String): ChatForwardDetailFragment =
+            ChatForwardDetailFragment().apply {
+                arguments = bundleOf(ARG_RECORD_JSON to recordJson)
+            }
+
+        fun buildIntent(context: Context, record: ChatForwardRecord): Intent =
+            Intent(context, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT_FORWARD_DETAIL.key)
+                putExtra(ARG_RECORD_JSON, ChatForwardRecordCodec.toJson(record))
+            }
+    }
+}

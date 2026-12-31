@@ -34,6 +34,7 @@ import ceui.loxia.User
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.chat.ui.ChatForwardDetailFragment
 import ceui.pixiv.chat.ui.ChatRoomListFragment
 import ceui.pixiv.chat.ui.DemoChatListFragment
 import ceui.pixiv.db.mirror.trackBookmarkShelfVisit
@@ -651,6 +652,9 @@ object TemplateRouteFactory {
             }
             // 显式「打开全员公屏」入口：会话列表点 Global 行用。不带 peer_uid 走 CHAT 会回到列表本身。
             TemplateRoute.CHAT_GLOBAL_ROOM -> DemoChatListFragment()
+            TemplateRoute.CHAT_FORWARD_DETAIL -> ChatForwardDetailFragment.newInstance(
+                intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_JSON).orEmpty(),
+            )
             TemplateRoute.PLAZA -> PlazaFragment().apply {
                 val objId = intent.getLongExtra(PlazaFragment.ARG_OBJECT_ID, 0L)
                 val objType = intent.getStringExtra(PlazaFragment.ARG_OBJECT_TYPE)

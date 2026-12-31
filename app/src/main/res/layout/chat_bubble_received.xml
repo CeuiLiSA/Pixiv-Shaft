@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 收到的消息 —— V3。竖向根:①时间分组胶囊(间隔大/跨天时居中显示,默认 GONE)
-     ②气泡行(头像 + 昵称[仅公屏] + 气泡（正文末行右侧显示时间，空间不足时在气泡内换行）)。
-     气泡用 LinearLayout + bg_chat_bubble_received(圆角 drawable),不用 MaterialCardView。
-     气泡内顶部可选引用块(quote,回复某条消息时显示)。
-     头像用 FrameLayout 包一层,匿名用户叠一个白色首字 monogram(tv_monogram)。
-     根的上/下 padding(分组节奏)与气泡最大宽(按屏宽 70%)在 ChatMessageAdapter 运行时设。 -->
+     ②可选中气泡行容器(左侧多选圆框[多选模式滑出] + 头像 + 昵称[仅公屏] + 气泡 + 多选整行点击遮罩)。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -31,159 +27,209 @@
         tools:text="今天 14:30"
         tools:visibility="visible" />
 
-    <LinearLayout
+    <FrameLayout
+        android:id="@+id/row_selectable_container"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="start|top"
-        android:orientation="horizontal">
+        android:layout_height="wrap_content">
 
-        <FrameLayout
-            android:id="@+id/avatar_wrap"
-            android:layout_width="40dp"
-            android:layout_height="40dp">
-
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/iv_avatar"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:src="@drawable/chat_avatar_placeholder"
-                android:scaleType="centerCrop"
-                app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
-                app:strokeColor="@android:color/transparent" />
-
-            <!-- 匿名用户身份字:白色首字压在同色圆头像上 -->
-            <TextView
-                android:id="@+id/tv_monogram"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:textColor="@android:color/white"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:visibility="gone"
-                tools:text="匿"
-                tools:visibility="visible" />
-
-        </FrameLayout>
+        <View
+            android:id="@+id/selection_highlight"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:visibility="gone" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="56dp"
-            android:orientation="vertical">
+            android:gravity="start|top"
+            android:orientation="horizontal">
 
-            <!-- 昵称:仅公屏(多人)显示,颜色按发送者 uid 哈希取 V3 调色板(群聊辨识度) -->
-            <TextView
-                android:id="@+id/tv_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginBottom="3dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxWidth="220dp"
-                android:singleLine="true"
-                android:textSize="12sp"
-                android:textStyle="bold"
+            <!-- 多选模式左侧圆形勾选框(与微信同位,默认 GONE 不占宽度)。 -->
+            <FrameLayout
+                android:id="@+id/checkbox_slot"
+                android:layout_width="34dp"
+                android:layout_height="40dp"
+                android:layout_gravity="top"
                 android:visibility="gone"
-                tools:text="某位画师"
-                tools:textColor="@color/v3_blue"
-                tools:visibility="visible" />
+                tools:visibility="visible">
+
+                <FrameLayout
+                    android:id="@+id/checkbox_circle"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="start|center_vertical">
+
+                    <ImageView
+                        android:id="@+id/iv_checkbox_tick"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_check_24dp"
+                        android:visibility="gone" />
+
+                </FrameLayout>
+
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/avatar_wrap"
+                android:layout_width="40dp"
+                android:layout_height="40dp">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/iv_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/chat_avatar_placeholder"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                    app:strokeColor="@android:color/transparent" />
+
+                <!-- 匿名用户身份字:白色首字压在同色圆头像上 -->
+                <TextView
+                    android:id="@+id/tv_monogram"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="匿"
+                    tools:visibility="visible" />
+
+            </FrameLayout>
 
             <LinearLayout
-                android:id="@+id/bubble"
+                android:id="@+id/bubble_column"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_chat_bubble_received"
-                android:elevation="1dp"
-                android:orientation="vertical"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="9dp">
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="56dp"
+                android:orientation="vertical">
 
-                <!-- 引用块(回复某条消息时显示,默认 GONE):左侧 3dp 竖向强调条 + 被引用者昵称 +
-                     ≤2 行摘要。底色 / 强调色在 ChatMessageAdapter 运行时铺:发出气泡用白色半透明
-                     (压在品牌渐变上),收到气泡用品牌色 8% tonal 容器 + 15% hairline,
-                     12dp 圆角 —— 比 18dp 气泡收一档,读作「气泡里的一层」。点击跳回原消息。 -->
-                <LinearLayout
-                    android:id="@+id/quote"
-                    android:layout_width="match_parent"
+                <!-- 昵称:仅公屏(多人)显示,颜色按发送者 uid 哈希取 V3 调色板(群聊辨识度) -->
+                <TextView
+                    android:id="@+id/tv_name"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="7dp"
-                    android:gravity="center_vertical"
-                    android:minWidth="156dp"
-                    android:orientation="horizontal"
-                    android:paddingStart="10dp"
-                    android:paddingTop="7dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="7dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginBottom="3dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxWidth="220dp"
+                    android:singleLine="true"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
                     android:visibility="gone"
-                    tools:visibility="visible">
+                    tools:text="某位画师"
+                    tools:textColor="@color/v3_blue"
+                    tools:visibility="visible" />
 
-                    <View
-                        android:id="@+id/quote_bar"
-                        android:layout_width="3dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginTop="1dp"
-                        android:layout_marginBottom="1dp" />
+                <LinearLayout
+                    android:id="@+id/bubble"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chat_bubble_received"
+                    android:elevation="1dp"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="9dp">
 
+                    <!-- 引用块(回复某条消息时显示,默认 GONE) -->
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:id="@+id/quote"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="9dp"
-                        android:orientation="vertical">
+                        android:layout_marginBottom="7dp"
+                        android:gravity="center_vertical"
+                        android:minWidth="156dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="7dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="7dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
 
-                        <TextView
-                            android:id="@+id/tv_quote_name"
+                        <View
+                            android:id="@+id/quote_bar"
+                            android:layout_width="3dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginTop="1dp"
+                            android:layout_marginBottom="1dp" />
+
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:includeFontPadding="false"
-                            android:singleLine="true"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            tools:text="某位画师" />
+                            android:layout_marginStart="9dp"
+                            android:orientation="vertical">
 
-                        <TextView
-                            android:id="@+id/tv_quote_text"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:includeFontPadding="false"
-                            android:lineSpacingExtra="1dp"
-                            android:maxLines="2"
-                            android:textSize="13sp"
-                            tools:text="被引用的那条消息内容,最多两行,超出省略…" />
+                            <TextView
+                                android:id="@+id/tv_quote_name"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:includeFontPadding="false"
+                                android:singleLine="true"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                tools:text="某位画师" />
+
+                            <TextView
+                                android:id="@+id/tv_quote_text"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:includeFontPadding="false"
+                                android:lineSpacingExtra="1dp"
+                                android:maxLines="2"
+                                android:textSize="13sp"
+                                tools:text="被引用的那条消息内容,最多两行,超出省略…" />
+
+                        </LinearLayout>
 
                     </LinearLayout>
 
-                </LinearLayout>
-
-                <ceui.pixiv.chat.ui.ChatMessageBodyLayout
-                    android:id="@+id/message_body"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
-
-                    <TextView
-                        android:id="@+id/tv_content"
+                    <ceui.pixiv.chat.ui.ChatMessageBodyLayout
+                        android:id="@+id/message_body"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:lineSpacingExtra="3dp"
-                        android:textColor="@color/v3_text_1"
-                        android:textIsSelectable="false"
-                        android:textSize="15sp"
-                        tools:text="Hi! Yes, it's still available." />
+                        android:layout_height="wrap_content">
 
-                    <include layout="@layout/chat_bubble_metadata" />
+                        <TextView
+                            android:id="@+id/tv_content"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="3dp"
+                            android:textColor="@color/v3_text_1"
+                            android:textIsSelectable="false"
+                            android:textSize="15sp"
+                            tools:text="Hi! Yes, it's still available." />
 
-                </ceui.pixiv.chat.ui.ChatMessageBodyLayout>
+                        <include layout="@layout/chat_bubble_metadata" />
+
+                    </ceui.pixiv.chat.ui.ChatMessageBodyLayout>
+
+                </LinearLayout>
 
             </LinearLayout>
 
         </LinearLayout>
 
-    </LinearLayout>
+        <!-- 多选态全行点击拦截层:防止误触气泡内链接、图片放大、引用跳转或聊天记录卡片。 -->
+        <View
+            android:id="@+id/selection_touch_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
+    </FrameLayout>
 
 </LinearLayout>

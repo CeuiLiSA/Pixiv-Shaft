@@ -28,7 +28,10 @@ class ChatMessageBodyLayout @JvmOverloads constructor(
         val text = findViewById<TextView>(R.id.tv_content)
         val metadata = findViewById<View>(R.id.message_meta)
         val image = (0 until childCount).map(::getChildAt)
-            .firstOrNull { (it is StickerImageView || it is ChatAttachmentView) && it.visibility != GONE }
+            .firstOrNull {
+                (it is StickerImageView || it is ChatAttachmentView || it is ChatForwardCardView) &&
+                    it.visibility != GONE
+            }
         val limit = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
             text.maxWidth
         } else minOf(MeasureSpec.getSize(widthMeasureSpec), text.maxWidth)
@@ -37,7 +40,7 @@ class ChatMessageBodyLayout @JvmOverloads constructor(
         val content: View = image ?: text
         if (image != null) {
             val imageWidth = MeasureSpec.makeMeasureSpec(minOf(image.layoutParams.width, limit), MeasureSpec.EXACTLY)
-            val imageHeight = if (image is ChatAttachmentView) looseHeight else
+            val imageHeight = if (image is ChatAttachmentView || image is ChatForwardCardView) looseHeight else
                 MeasureSpec.makeMeasureSpec(image.layoutParams.height, MeasureSpec.EXACTLY)
             image.measure(imageWidth, imageHeight)
         } else {
