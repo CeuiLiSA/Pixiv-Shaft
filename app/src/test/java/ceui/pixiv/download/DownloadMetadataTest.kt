@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -324,6 +325,20 @@ class DownloadMetadataTest {
         assertNull(dao.getDownloadByFileName("missing.png"))
         assertTrue(reopenedStore.pendingDownloads(null, 16).isEmpty())
         assertEquals(0, recovered.recoverPendingDownloads(context))
+    }
+
+    @Test fun cardReadProjectsSharedFieldsWithoutDiscardingFullMetadata() {
+        val json = """{"id":85,"title":"Animation","type":"ugoira","user":{"id":9,"name":"Artist"},"image_urls":{"square_medium":"square","medium":"medium"},"meta_pages":[{"image_urls":{"original":"original"}}]}"""
+        val novel = """{"id":86,"title":"Story","image_urls":{"large":"cover"},"caption":"Body"}"""
+        metadata.insert(record("85.png", 85, json))
+        metadata.insert(record(Params.NOVEL_KEY + "86", 86, novel))
+        val rows = listOf(dao.getDownloadByFileName("85.png"), dao.getDownloadByFileName(Params.NOVEL_KEY + "86"))
+        val cards = metadata.readCardPage(rows)
+
+        assertEquals(DownloadCardMetadata("Animation", "Artist", 9, "square", true), cards["85.png"])
+        assertEquals(DownloadCardMetadata("Story", null, 0, "cover", false), cards[Params.NOVEL_KEY + "86"])
+        assertSame(cards["85.png"], metadata.readCardPage(rows)["85.png"])
+        assertEquals(json, metadata.read(rows.first()))
     }
 
     private fun record(name: String, id: Long, json: String?) = DownloadEntity().apply {

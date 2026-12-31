@@ -38,6 +38,7 @@ class DownloadMetadata @Inject constructor(
 ) {
     private val publications = ReentrantReadWriteLock(true)
     private val fileLocks = Array(64) { ReentrantLock() }
+    private val cardMetadata = DownloadCardMetadataCache()
 
     class RecordWriteException(error: Exception) : IllegalStateException("Could not persist the completed download", error)
 
@@ -164,12 +165,22 @@ class DownloadMetadata @Inject constructor(
     fun readPage(records: Collection<DownloadEntity>): Map<String, String?> = readPage(records, null)
 
     internal fun readPage(
-        records: Collection<DownloadEntity>, timing: WorkMetadataStore.ReadTiming?,
+        records: Collection<DownloadEntity>, timing: WorkMetadataStore.ReadTiming?, checkActive: () -> Unit = {},
     ): Map<String, String?> {
-        val sources = records.associate { it.fileName to readSource(it) }
+        val sources = records.associate {
+            checkActive()
+            it.fileName to readSource(it)
+        }
         val references = sources.values.mapNotNullTo(linkedSetOf(), ReadSource::reference)
-        val values = store.readAll(references, timing)
+        val values = store.readAll(references, timing, checkActive)
         return sources.mapValues { (_, source) -> source.reference?.let(values::get) ?: source.fallback }
+    }
+
+    internal fun readCardPage(
+        records: Collection<DownloadEntity>, checkActive: () -> Unit = {},
+    ): Map<String, DownloadCardMetadata?> = readPage(records, null, checkActive).mapValues { (_, json) ->
+        checkActive()
+        json?.let(cardMetadata::read)
     }
 
     private data class ReadSource(val reference: WorkMetadataStore.Reference?, val fallback: String?)
@@ -207,7 +218,7 @@ class DownloadMetadata @Inject constructor(
         val payload = read(record) ?: original
         val summary = summarize(payload, key.id)
         val snapshot = store.putSnapshot(key, payload, CONSUMER)
-        check(store.read(key, snapshot.revision) == payload)
+        check(store.readPersisted(WorkMetadataStore.Reference(key, snapshot.revision)) == payload)
 
         val detached = dao.detachDownloadMetadata(
             record.fileName, original, record.downloadTime, record.metadataRevision, key.id,

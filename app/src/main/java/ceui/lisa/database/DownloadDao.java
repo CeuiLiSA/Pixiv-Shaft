@@ -20,6 +20,9 @@ import ceui.pixiv.download.DownloadMetadata;
 // DefaultImpls，生成 DownloadDao.DefaultImpls.xxx(...) 调用而编译失败。抽象类里的具体方法 Room 不碰。
 @Dao
 public abstract class DownloadDao {
+    private static final int RECENT_CARD_WINDOW = 160;
+    private static final int RECENT_ROWS_PER_CARD = 12;
+
     // 仅对 illustId=0 的未回填旧行从 JSON 首个 `"id":数字` 兜底；illustId=-1 是已确认
     // 无顶层 id 的异常行，绝不能回退扫 JSON 把嵌套的 user.id 等误归成作品 id。
     private static final String DONE_ID = "CASE WHEN illustId > 0 THEN illustId " +
@@ -163,7 +166,15 @@ public abstract class DownloadDao {
         boolean idBackfilled = countDownloadsNeedingIdBackfill() == 0;
         boolean cardKeyBackfilled = idBackfilled && !hasRowNeedingCardKeyBackfill();
         if (keyword == null) {
-            if (cardKeyBackfilled) return getDoneCardsIndexed(limit, offset);
+            if (cardKeyBackfilled) {
+                long windowEnd = (long) offset + limit;
+                if (offset >= 0 && limit > 0 && windowEnd <= RECENT_CARD_WINDOW) {
+                    int scanRows = Math.max(256, (int) windowEnd * RECENT_ROWS_PER_CARD);
+                    List<DoneDownloadCard> recent = getRecentDoneCardsIndexed(limit, offset, scanRows);
+                    if (recent.size() == limit) return recent;
+                }
+                return getDoneCardsIndexed(limit, offset);
+            }
             if (idBackfilled) return getDoneCardsByIllustId(novelKey, limit, offset);
             return getDoneCardsLegacy(novelKey, limit, offset);
         }
@@ -171,6 +182,19 @@ public abstract class DownloadDao {
         if (idBackfilled) return searchDoneCardsByIllustId(novelKey, keyword, limit, offset);
         return searchDoneCardsLegacy(novelKey, keyword, limit, offset);
     }
+
+    // Exclude the whole timestamp at the scan boundary so equal-time groups cannot straddle it.
+    @Query("SELECT d.cardKey, d.fileName, d.downloadTime, " +
+            "(SELECT COUNT(*) FROM illust_download_table c WHERE c.cardKey = d.cardKey) AS pageCount " +
+            "FROM illust_download_table d INDEXED BY index_illust_download_table_downloadTime " +
+            "WHERE d.downloadTime > COALESCE((SELECT downloadTime FROM illust_download_table " +
+            "ORDER BY downloadTime DESC LIMIT 1 OFFSET :scanRows), -9223372036854775808) " +
+            "AND NOT EXISTS (SELECT 1 FROM illust_download_table n " +
+            "WHERE n.cardKey = d.cardKey AND n.downloadTime > d.downloadTime) " +
+            "AND d.fileName = (SELECT MIN(n.fileName) FROM illust_download_table n " +
+            "WHERE n.cardKey = d.cardKey AND n.downloadTime = d.downloadTime) " +
+            "ORDER BY d.downloadTime DESC, d.cardKey DESC LIMIT :limit OFFSET :offset")
+    abstract List<DoneDownloadCard> getRecentDoneCardsIndexed(int limit, int offset, int scanRows);
 
     @Query("SELECT cardKey, fileName, COUNT(*) AS pageCount, " +
             "MAX(downloadTime) AS downloadTime FROM illust_download_table GROUP BY cardKey " +

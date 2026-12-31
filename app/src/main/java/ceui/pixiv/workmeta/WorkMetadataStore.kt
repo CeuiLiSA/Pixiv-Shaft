@@ -14,6 +14,7 @@ import com.github.luben.zstd.ZstdDecompressCtx
 import com.github.luben.zstd.ZstdDictCompress
 import com.github.luben.zstd.ZstdDictDecompress
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.Closeable
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
@@ -54,6 +55,11 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private val knownVersions = LruCache<Reference, Version>(512)
     private val knownPins = LruCache<Pin, Unit>(1024)
     private val publishedDownloads = ConcurrentLinkedQueue<String>()
+    private val decodedValues = object : LruCache<Reference, String>(READ_CACHE_BYTES) {
+        override fun sizeOf(key: Reference, value: String): Int = value.length * 2 + 128
+    }
+    private class CacheLoad(var readers: Int = 0)
+    private val cacheLoads = HashMap<Reference, CacheLoad>()
 
     private class Dictionary(loadBytes: () -> ByteArray) {
         private val bytes by lazy(loadBytes)
@@ -72,6 +78,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     internal class ReadTiming {
         var queries = 0
+        var cacheHits = 0
+        var decoded = 0
         var queryNanos = 0L
         var decodeNanos = 0L
         var textNanos = 0L
@@ -79,37 +87,100 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     fun read(key: WorkMetadataKey, revision: String = CURRENT): String? = read(key, revision, null)
 
-    internal fun read(key: WorkMetadataKey, revision: String, timing: ReadTiming?): String? =
+    internal fun read(key: WorkMetadataKey, revision: String, timing: ReadTiming?): String? {
+        val reference = Reference(key, revision)
+        val load = synchronized(decodedValues) {
+            decodedValues.get(reference)?.let { text ->
+                if (timing != null) timing.cacheHits++
+                return text
+            }
+            startCacheLoad(reference)
+        }
+        var text: String? = null
+        try {
+            text = readUncached(reference, timing)
+            return text
+        } finally {
+            synchronized(decodedValues) { finishCacheLoad(reference, load, text) }
+        }
+    }
+
+    internal fun readPersisted(reference: Reference): String? = readUncached(reference, null)
+
+    private fun readUncached(reference: Reference, timing: ReadTiming?): String? =
         measureQuery(timing) {
             readDatabase().query(
                 TABLE, arrayOf("codec", "dictionary_id", "raw_size", "payload"),
-                KEY_WHERE, key.args(revision), null, null, null,
+                KEY_WHERE, reference.key.args(reference.revision), null, null, null,
             ).use { cursor ->
                 if (!cursor.moveToFirst()) return@use null
-                decode(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2), cursor.getBlob(3), timing)
+                PayloadDecoder().use { it.decode(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2), cursor.getBlob(3), timing) }
             }
         }
 
     fun readAll(references: Set<Reference>): Map<Reference, String> = readAll(references, null)
 
-    internal fun readAll(references: Set<Reference>, timing: ReadTiming?): Map<Reference, String> = buildMap {
-        for (batch in references.chunked(READ_BATCH_SIZE)) {
-            try {
-                readBatch(batch, timing, this)
-            } catch (error: SQLiteException) {
-                // If SQLite cannot materialize the cursor window, try the remaining keys individually.
-                Timber.w(error, "Could not load work metadata batch")
-                for (reference in batch) {
-                    if (reference !in this) {
-                        readSafely(reference) { read(reference.key, reference.revision, timing) }
-                            ?.let { put(reference, it) }
+    internal fun readAll(
+        references: Set<Reference>,
+        timing: ReadTiming?,
+        checkActive: () -> Unit = {},
+    ): Map<Reference, String> = buildMap {
+        checkActive()
+        val misses = linkedMapOf<Reference, CacheLoad>()
+        synchronized(decodedValues) {
+            for (reference in references) {
+                val text = decodedValues.get(reference)
+                if (text == null) {
+                    misses[reference] = startCacheLoad(reference)
+                } else {
+                    if (timing != null) timing.cacheHits++
+                    put(reference, text)
+                }
+            }
+        }
+        try {
+            for (batch in misses.keys.chunked(READ_BATCH_SIZE)) {
+                checkActive()
+                try {
+                    readBatch(batch, timing, this, checkActive)
+                } catch (error: SQLiteException) {
+                    // A batch can fail to fit in a cursor window. Preserve the other values.
+                    Timber.w(error, "Could not load work metadata batch")
+                    for (reference in batch) {
+                        checkActive()
+                        if (reference !in this) {
+                            readSafely(reference) { readUncached(reference, timing) }?.let { put(reference, it) }
+                        }
                     }
                 }
+            }
+        } finally {
+            synchronized(decodedValues) {
+                misses.forEach { (reference, load) -> finishCacheLoad(reference, load, get(reference)) }
             }
         }
     }
 
-    private fun readBatch(batch: List<Reference>, timing: ReadTiming?, out: MutableMap<Reference, String>) {
+    // Called with decodedValues held. Invalidating a load prevents old reads from caching after a commit.
+    private fun startCacheLoad(reference: Reference): CacheLoad =
+        cacheLoads.getOrPut(reference) { CacheLoad() }.also { it.readers++ }
+
+    private fun finishCacheLoad(reference: Reference, load: CacheLoad, text: String?) {
+        if (cacheLoads[reference] !== load) return
+        if (text != null && text.length <= READ_CACHE_ENTRY_CHARS) decodedValues.put(reference, text)
+        if (--load.readers == 0) cacheLoads.remove(reference)
+    }
+
+    private fun invalidateDecoded(references: Collection<Reference>) = synchronized(decodedValues) {
+        references.forEach { reference ->
+            decodedValues.remove(reference)
+            cacheLoads.remove(reference)
+        }
+    }
+
+    private fun readBatch(
+        batch: List<Reference>, timing: ReadTiming?, out: MutableMap<Reference, String>, checkActive: () -> Unit,
+    ) {
         // A snapshot has its own revision, so each lookup binds the full primary key.
         val rows = batch.indices.joinToString(",") { "($it,?,?,?)" }
         val sql = """
@@ -124,11 +195,17 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
         measureQuery(timing) {
             readDatabase().rawQuery(sql, args).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val reference = batch[cursor.getInt(0)]
-                    readSafely(reference) {
-                        decode(cursor.getInt(1), cursor.getInt(2), cursor.getInt(3), cursor.getBlob(4), timing)
-                    }?.let { out[reference] = it }
+                PayloadDecoder().use { decoder ->
+                    while (cursor.moveToNext()) {
+                        checkActive()
+                        val reference = batch[cursor.getInt(0)]
+                        val codec = cursor.getInt(1)
+                        val dictionaryId = cursor.getInt(2)
+                        val rawSize = cursor.getInt(3)
+                        val payload = cursor.getBlob(4)
+                        readSafely(reference) { decoder.decode(codec, dictionaryId, rawSize, payload, timing) }
+                            ?.let { out[reference] = it }
+                    }
                 }
             }
         }
@@ -145,19 +222,39 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             null
         }
 
-    private fun decode(codec: Int, dictionaryId: Int, rawSize: Int, payload: ByteArray, timing: ReadTiming?): String {
-        check(codec == ZSTD)
-        check(rawSize in 1..MAX_RAW_BYTES)
-        val started = if (timing != null) System.nanoTime() else 0L
-        val bytes = ZstdDecompressCtx().use { decoder ->
-            decoder.loadDict(dictionary(dictionaryId).decompressor).decompress(payload, rawSize)
+    private inner class PayloadDecoder : Closeable {
+        private var context: ZstdDecompressCtx? = null
+        private var loadedDictionary: Int? = null
+
+        fun decode(codec: Int, dictionaryId: Int, rawSize: Int, payload: ByteArray, timing: ReadTiming?): String {
+            check(codec == ZSTD)
+            check(rawSize in 1..MAX_RAW_BYTES)
+            val started = if (timing != null) System.nanoTime() else 0L
+            val decoder = context ?: ZstdDecompressCtx().also { context = it }
+            val bytes = try {
+                if (loadedDictionary != dictionaryId) {
+                    decoder.loadDict(dictionary(dictionaryId).decompressor)
+                    loadedDictionary = dictionaryId
+                }
+                decoder.decompress(payload, rawSize)
+            } catch (error: Exception) {
+                close()
+                throw error
+            }
+            if (timing != null) timing.decodeNanos += System.nanoTime() - started
+            check(bytes.size == rawSize)
+            if (timing == null) return bytes.toString(Charsets.UTF_8)
+            val textStarted = System.nanoTime()
+            return bytes.toString(Charsets.UTF_8).also {
+                timing.textNanos += System.nanoTime() - textStarted
+                timing.decoded++
+            }
         }
-        if (timing != null) timing.decodeNanos += System.nanoTime() - started
-        check(bytes.size == rawSize)
-        if (timing == null) return bytes.toString(Charsets.UTF_8)
-        val textStarted = System.nanoTime()
-        return bytes.toString(Charsets.UTF_8).also {
-            timing.textNanos += System.nanoTime() - textStarted
+
+        override fun close() {
+            context?.close()
+            context = null
+            loadedDictionary = null
         }
     }
 
@@ -440,6 +537,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
             deleted
         }
+        invalidateDecoded(expired)
         expired.forEach { knownVersions.remove(it) }
         ReclaimBatch(deleted, hasMore)
     }
@@ -553,6 +651,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
         }
 
+        if (writes.isNotEmpty()) invalidateDecoded(writes.keys)
         writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
         uncachedPins.forEach { knownPins.put(it, Unit) }
         return payloads
@@ -792,6 +891,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         private const val ZSTD = 1
         private const val WRITE_DICTIONARY = 1
         private const val READ_BATCH_SIZE = 100
+        private const val READ_CACHE_BYTES = 4 * 1024 * 1024
+        private const val READ_CACHE_ENTRY_CHARS = 128 * 1024
         private const val PIN_BATCH_SIZE = 64
         private const val RECLAIM_BATCH_SIZE = 128
         private const val RECLAIM_BATCH_BYTES = 4L * 1024 * 1024

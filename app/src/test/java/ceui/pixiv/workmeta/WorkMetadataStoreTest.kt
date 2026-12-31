@@ -191,6 +191,83 @@ class WorkMetadataStoreTest {
         assertEquals(listOf(receipt), store.pendingDownloads(null, 8))
     }
 
+    @Test fun warmPageSkipsSqlAndDecodingAndOnlyReloadsChangedWork() {
+        val expected = (1L..24L).associate { id ->
+            val reference = WorkMetadataStore.Reference(key.copy(id = id))
+            val json = """{"id":$id,"title":"Work $id"}"""
+            store.putCurrent(reference.key, json, 1, 1, "downloads")
+            reference to json
+        }.toMutableMap()
+
+        val cold = WorkMetadataStore.ReadTiming()
+        assertEquals(expected, store.readAll(expected.keys, cold))
+        assertEquals(1, cold.queries)
+        assertEquals(24, cold.decoded)
+        val warm = WorkMetadataStore.ReadTiming()
+        assertEquals(expected, store.readAll(expected.keys, warm))
+        assertEquals(24, warm.cacheHits)
+        assertEquals(0, warm.queries)
+        assertEquals(0, warm.decoded)
+
+        val edited = expected.keys.first()
+        val updated = """{"id":1,"title":"New title"}"""
+        expected[edited] = updated
+        store.putCurrent(edited.key, updated, 1, 2, "downloads")
+        val refresh = WorkMetadataStore.ReadTiming()
+        assertEquals(expected, store.readAll(expected.keys, refresh))
+        assertEquals(23, refresh.cacheHits)
+        assertEquals(1, refresh.queries)
+        assertEquals(1, refresh.decoded)
+
+        store.removeConsumer("downloads", edited.key)
+        assertEquals(updated, store.read(edited.key))
+        val cooledAt = System.currentTimeMillis() + WorkMetadataStore.RETENTION_MS + 1_000
+        assertEquals(1, store.reclaimCooled(cooledAt).deleted)
+        assertNull(store.read(edited.key))
+    }
+
+    @Test fun anInFlightReadCannotCacheAValueReplacedWhileDecoding() {
+        val reference = WorkMetadataStore.Reference(key)
+        store.putCurrent(key, "before", 1, 1, "downloads")
+        val cursorReady = CountDownLatch(1)
+        val releaseRead = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val reader = pool.submit(Callable {
+                var checks = 0
+                store.readAll(setOf(reference), null) {
+                    // After the query has positioned its cursor, let the writer replace this value.
+                    if (++checks == 3) {
+                        cursorReady.countDown()
+                        check(releaseRead.await(12, SECONDS))
+                    }
+                }
+            })
+            assertTrue(cursorReady.await(12, SECONDS))
+            pool.submit { store.putCurrent(key, "after", 1, 2, "downloads") }.get(10, SECONDS)
+            releaseRead.countDown()
+            reader.get(10, SECONDS)
+            assertEquals("after", store.read(key))
+        } finally {
+            releaseRead.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun invalidCompressedFrameDoesNotPreventReadingTheRestOfTheBatch() {
+        val good = key.copy(id = 43)
+        store.putCurrent(key, "broken", 1, 1, "downloads")
+        store.putCurrent(good, "readable", 1, 1, "downloads")
+        val app = RuntimeEnvironment.getApplication()
+        val path = app.getDatabasePath(WorkMetadataStore.DATABASE_NAME)
+        SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE work_metadata SET payload = X'0001' WHERE work_id = ?", arrayOf(key.id))
+        }
+        val goodRef = WorkMetadataStore.Reference(good)
+        val result = store.readAll(linkedSetOf(WorkMetadataStore.Reference(key), goodRef))
+        assertEquals(mapOf(goodRef to "readable"), result)
+    }
+
     private fun <T> concurrently(count: Int, action: (Int) -> T): List<T> {
         val ready = CountDownLatch(12)
         val start = CountDownLatch(1)
