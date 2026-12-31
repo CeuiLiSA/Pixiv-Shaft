@@ -332,4 +332,80 @@ class ChatForwardOrderingAndCodecTest {
         assertTrue(ChatForwardRecordCodec.isForwardRecord(nestedEntity.text))
         assertEquals("子记录", ChatForwardRecordCodec.decode(nestedEntity.text)!!.title)
     }
+
+    @Test
+    fun `buildRecord resolves real DM names instead of server anonymous placeholders while preserving global anonymity`() {
+        val dmMessages = listOf(
+            msg(
+                key = "dm1",
+                uid = 31660292L,
+                name = "匿名_31660292",
+                text = "第一条",
+                ts = 1_000L,
+            ),
+            msg(
+                key = "dm2",
+                uid = 14959921L,
+                name = "匿名_14959921",
+                text = "第二条",
+                ts = 2_000L,
+                replyToUid = 31660292L,
+                replyToCmid = "dm1",
+                replyToName = "匿名_31660292",
+                replyToText = "第一条",
+            ),
+        )
+        val dmRecord = ChatForwardRecordCodec.buildRecord(
+            title = "meppoi和1092659663的聊天记录",
+            messages = dmMessages,
+            selfUid = 31660292L,
+            selfDisplayName = "meppoi",
+            peerDisplayName = "1092659663",
+            isGlobalRoom = false,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        assertEquals(listOf("meppoi", "1092659663"), dmRecord.items.map { it.displayName })
+        assertEquals("meppoi", dmRecord.items[1].quote?.displayName)
+
+        // Global room must preserve server anonymous names so public anonymity is not leaked
+        val globalRecord = ChatForwardRecordCodec.buildRecord(
+            title = "公屏闲聊的聊天记录",
+            messages = dmMessages,
+            selfUid = 31660292L,
+            selfDisplayName = "meppoi",
+            peerDisplayName = "1092659663",
+            isGlobalRoom = true,
+            imagePlaceholder = "[图片]",
+            stickerPlaceholder = "[贴纸]",
+        )
+        assertEquals(listOf("匿名_31660292", "匿名_14959921"), globalRecord.items.map { it.displayName })
+    }
+
+    @Test
+    fun `codec round-trips bundledMediaIndices for cross-DM combined photo records`() {
+        val record = ChatForwardRecord(
+            title = "图片记录",
+            totalCount = 2,
+            items = listOf(
+                ChatForwardItem(uid = 1L, displayName = "Alice", ts = 1_000L, text = "文字"),
+                ChatForwardItem(
+                    uid = 2L,
+                    displayName = "Bob",
+                    ts = 2_000L,
+                    text = "[图片]",
+                    bundledMediaIndices = listOf(0, 1),
+                ),
+            ),
+        )
+        val wire = ChatForwardRecordCodec.encode(record)
+        val decoded = ChatForwardRecordCodec.decode(wire)
+        assertNotNull(decoded)
+        assertEquals(listOf(0, 1), decoded!!.items[1].bundledMediaIndices)
+        assertTrue(decoded.items[1].hasPhotoAttachment)
+        assertEquals(
+            listOf("Alice: 文字", "Bob: [图片]"),
+            decoded.previewLines(4, "[图片]", "[贴纸]", "[聊天记录]"),
+        )
+    }
 }

@@ -87,6 +87,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -118,7 +119,39 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         ChatForwardRecordCodec.fromJson(arguments?.getString(ARG_RECORD_JSON))
     }
 
+    private val recordOwnerUid: Long by lazy {
+        arguments?.getLong(ARG_RECORD_OWNER_UID, 0L) ?: 0L
+    }
+
+    private val recordMessageRef: String? by lazy {
+        arguments?.getString(ARG_RECORD_MESSAGE_REF)?.takeIf { it.isNotBlank() }
+    }
+
     private val avatarUrls = HashMap<Long, String?>()
+    private var bundledPhotosDeferred: CompletableDeferred<List<PlazaImage>>? = null
+
+    private suspend fun loadBundledPhotos(): List<PlazaImage> {
+        val owner = recordOwnerUid
+        val ref = recordMessageRef ?: return emptyList()
+        if (owner <= 0L) return emptyList()
+        val existing = bundledPhotosDeferred
+        if (existing != null) return existing.await()
+        val created = CompletableDeferred<List<PlazaImage>>()
+        bundledPhotosDeferred = created
+        return try {
+            val loaded = ChatImageViewer.images(owner, ref).take(9)
+            created.complete(loaded)
+            loaded
+        } catch (e: CancellationException) {
+            bundledPhotosDeferred = null
+            created.cancel(e)
+            throw e
+        } catch (_: Exception) {
+            bundledPhotosDeferred = null
+            created.complete(emptyList())
+            emptyList()
+        }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -162,6 +195,9 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
             palette = palette,
             rows = rows,
             avatarProvider = { uid -> avatarUrls[uid] },
+            recordOwnerUid = recordOwnerUid,
+            recordMessageRef = recordMessageRef,
+            bundledPhotosLoader = if (recordOwnerUid > 0L && recordMessageRef != null) ::loadBundledPhotos else null,
             onAvatarClick = { uid -> openUserProfile(uid) },
             onIllustClick = { illustId -> openIllustDetail(illustId) },
             onNestedRecordClick = { nested -> openNestedRecord(nested) },
@@ -218,7 +254,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
     private fun showItemActions(index: Int, item: ChatForwardItem) {
         val preview = when {
             item.nestedRecord != null -> "${getString(R.string.chat_forward_record_prefix)} ${item.nestedRecord.title}"
-            item.attachmentRef != null -> getString(R.string.chat_image_message)
+            item.hasPhotoAttachment -> getString(R.string.chat_image_message)
             item.stickerId != null -> getString(R.string.sticker_message)
             else -> item.text
         }
@@ -306,20 +342,21 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                         comment = comment,
                         selfUid = selfUid,
                         recordPrefix = getString(R.string.chat_forward_record_prefix),
+                        sourceOwnerUid = recordOwnerUid.takeIf { it > 0L },
+                        sourceMessageRef = recordMessageRef,
                     )
                 }
                 is DetailPendingForward.SingleItem -> {
-                    val entity = pending.item.toForwardableEntity(
-                        recordPrefix = getString(R.string.chat_forward_record_prefix),
-                    )
-                    forwardManager.forwardOneByOne(
+                    forwardManager.forwardRecordItem(
                         targets = targets,
-                        messages = listOf(entity),
-                        newestFirstOrder = emptyList(),
+                        item = pending.item,
                         comment = comment,
                         selfUid = selfUid,
                         imageFallbackText = getString(R.string.chat_image_message),
                         stickerFallbackText = getString(R.string.sticker_message),
+                        recordPrefix = getString(R.string.chat_forward_record_prefix),
+                        sourceOwnerUid = recordOwnerUid.takeIf { it > 0L },
+                        sourceMessageRef = recordMessageRef,
                     )
                 }
             }
@@ -359,7 +396,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 } else {
                     previewBadge = ""
                     val snippet = when {
-                        item.attachmentRef != null -> getString(R.string.chat_image_message)
+                        item.hasPhotoAttachment -> getString(R.string.chat_image_message)
                         item.stickerId != null -> getString(R.string.sticker_message)
                         else -> item.text.replace('\n', ' ').trim()
                     }
@@ -399,7 +436,12 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 is ForwardEvent.Failed -> {
                     WitHaptics.reject(binding.root)
                     val text = event.serverMessage?.takeIf { it.isNotBlank() }
-                        ?: getString(R.string.chat_forward_not_connected)
+                        ?: when (event.reasonCode) {
+                            ChatForwardManager.CODE_DISCONNECTED,
+                            ChatForwardManager.CODE_ACCOUNT_MISMATCH -> getString(R.string.chat_forward_not_connected)
+                            "global_send_disabled" -> getString(R.string.chat_global_closed_hint)
+                            else -> getString(R.string.chat_state_error_default)
+                        }
                     Toaster.showShort(text)
                 }
             }
@@ -495,6 +537,9 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         private val palette: V3Palette,
         private val rows: List<DetailRow>,
         private val avatarProvider: (Long) -> String?,
+        private val recordOwnerUid: Long,
+        private val recordMessageRef: String?,
+        private val bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
         private val onAvatarClick: (Long) -> Unit,
         private val onIllustClick: (Long) -> Unit,
         private val onNestedRecordClick: (ChatForwardRecord) -> Unit,
@@ -588,6 +633,9 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                         avatarUrl = avatarProvider(row.item.uid),
                         accentColor = color,
                         palette = palette,
+                        recordOwnerUid = recordOwnerUid,
+                        recordMessageRef = recordMessageRef,
+                        bundledPhotosLoader = bundledPhotosLoader,
                         onAvatarClick = onAvatarClick,
                         onIllustClick = onIllustClick,
                         onNestedRecordClick = onNestedRecordClick,
@@ -872,6 +920,9 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 avatarUrl: String?,
                 accentColor: Int,
                 palette: V3Palette,
+                recordOwnerUid: Long,
+                recordMessageRef: String?,
+                bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
                 onAvatarClick: (Long) -> Unit,
                 onIllustClick: (Long) -> Unit,
                 onNestedRecordClick: (ChatForwardRecord) -> Unit,
@@ -929,14 +980,13 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
 
                 // Content body
                 val nested = item.nestedRecord
-                val att = item.attachmentRef
                 val stId = item.stickerId
 
                 if (nested != null) {
                     tvContent.isVisible = false
                     stickerView.isVisible = false
                     stickerView.bind(null)
-                    attachmentView.bind(null, item.ts, palette)
+                    attachmentView.bind(null, 0L, palette)
                     nestedCardWrap.isVisible = true
                     nestedCardView.bind(nested, palette)
                     val radius = 16f * d
@@ -961,15 +1011,25 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                         onLongClick(row.index, item)
                         true
                     }
-                } else if (att != null) {
+                } else if (item.hasPhotoAttachment) {
                     tvContent.isVisible = false
                     stickerView.isVisible = false
                     stickerView.bind(null)
                     nestedCardWrap.isVisible = false
-                    attachmentView.bind(att, item.ts, palette)
+                    attachmentView.bind(
+                        spec = RecordAttachmentSpec(
+                            item = item,
+                            recordOwnerUid = recordOwnerUid,
+                            recordMessageRef = recordMessageRef,
+                            bundledPhotosLoader = bundledPhotosLoader,
+                        ),
+                        ts = item.ts,
+                        palette = palette,
+                        onLongPress = { onLongClick(row.index, item) },
+                    )
                 } else if (stId != null && stId > 0L) {
                     tvContent.isVisible = false
-                    attachmentView.bind(null, item.ts, palette)
+                    attachmentView.bind(null, 0L, palette)
                     nestedCardWrap.isVisible = false
                     stickerView.isVisible = true
                     val isShaftChan = StickerCatalog.isShaftChanStickerId(stId)
@@ -984,7 +1044,7 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                 } else {
                     stickerView.isVisible = false
                     stickerView.bind(null)
-                    attachmentView.bind(null, item.ts, palette)
+                    attachmentView.bind(null, 0L, palette)
                     nestedCardWrap.isVisible = false
                     tvContent.isVisible = true
                     tvContent.text = item.text
@@ -1048,42 +1108,65 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
         }
     }
 
+    private data class RecordAttachmentSpec(
+        val item: ChatForwardItem,
+        val recordOwnerUid: Long,
+        val recordMessageRef: String?,
+        val bundledPhotosLoader: (suspend () -> List<PlazaImage>)?,
+    ) {
+        val cacheKey: String
+            get() = "${item.bundledMediaIndices}|${item.attachmentRef?.authorUid}:${item.attachmentRef?.messageRef}|$recordOwnerUid:$recordMessageRef"
+    }
+
     /**
      * Photo-album renderer for items inside a combined chat record.
-     * Displays the full interactive photo grid (tap to open full-screen viewer) when the
-     * viewer has ACL access (public room or own/same-DM photos), and falls back cleanly to
-     * a V3 tonal `[图片]` chip when cross-DM privacy blocks access (404).
+     * Prefers the combined message's bundled media slice (accessible to all recipients in the
+     * target room), falling back to the original message's attachment ref, and gracefully
+     * degrades to a V3 tonal `[图片]` chip when an unbundled cross-DM attachment is inaccessible.
      */
     private class RecordAttachmentView(context: Context) : FrameLayout(context) {
-        private var currentRef: ChatForwardAttachmentRef? = null
+        private var currentSpec: RecordAttachmentSpec? = null
+        private var currentKey: String? = null
         private var currentTs: Long = 0L
+        private var onLongPress: (() -> Unit)? = null
         private var loadJob: Job? = null
         private val density get() = resources.displayMetrics.density
         private fun dp(v: Float): Int = (v * density + 0.5f).toInt()
 
-        fun bind(ref: ChatForwardAttachmentRef?, ts: Long, palette: V3Palette) {
-            if (ref == null) {
+        fun bind(
+            spec: RecordAttachmentSpec?,
+            ts: Long,
+            palette: V3Palette,
+            onLongPress: (() -> Unit)? = null,
+        ) {
+            this.onLongPress = onLongPress
+            if (spec == null) {
                 loadJob?.cancel()
                 clearContent()
-                currentRef = null
+                currentSpec = null
+                currentKey = null
+                tag = null
                 visibility = GONE
                 return
             }
-            if (currentRef == ref && isNotEmpty()) return
+            val key = spec.cacheKey
+            if (currentKey == key && isNotEmpty()) return
             loadJob?.cancel()
             clearContent()
-            currentRef = ref
+            currentSpec = spec
+            currentKey = key
             currentTs = ts
             visibility = VISIBLE
             showPlaceholder(palette)
-            loadIfAttached(ref, ts, palette)
+            loadIfAttached(spec, key, ts, palette)
         }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            val ref = currentRef ?: return
+            val spec = currentSpec ?: return
+            val key = currentKey ?: return
             if (loadJob?.isActive != true && tag != STATE_LOADED && tag != STATE_FALLBACK) {
-                loadIfAttached(ref, currentTs, chatPalette(context))
+                loadIfAttached(spec, key, currentTs, chatPalette(context))
             }
         }
 
@@ -1092,29 +1175,60 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
             super.onDetachedFromWindow()
         }
 
-        private fun loadIfAttached(ref: ChatForwardAttachmentRef, ts: Long, palette: V3Palette) {
+        private fun loadIfAttached(
+            spec: RecordAttachmentSpec,
+            key: String,
+            ts: Long,
+            palette: V3Palette,
+        ) {
             val viewer = SessionManager.loggedInUid
             val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return
             if (viewer <= 0L || !isAttachedToWindow) return
             loadJob = scope.launch {
                 try {
-                    val photos = ChatImageViewer.images(ref.authorUid, ref.messageRef).take(9)
-                    if (currentRef == ref && isAttachedToWindow && photos.isNotEmpty()) {
+                    val resolved = resolvePhotos(spec)
+                    if (currentKey == key && isAttachedToWindow && resolved != null && resolved.photos.isNotEmpty()) {
                         tag = STATE_LOADED
-                        renderPhotos(ref, ts, photos, viewer, palette)
-                    } else if (currentRef == ref && isAttachedToWindow) {
+                        renderPhotos(resolved.sourceRef, ts, resolved.photos, viewer, palette)
+                    } else if (currentKey == key && isAttachedToWindow) {
                         tag = STATE_FALLBACK
                         showFallbackBadge(palette)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    if (currentRef == ref && isAttachedToWindow) {
+                    if (currentKey == key && isAttachedToWindow) {
                         tag = STATE_FALLBACK
                         showFallbackBadge(palette)
                     }
                 }
             }
+        }
+
+        private data class ResolvedPhotos(
+            val sourceRef: ChatForwardAttachmentRef,
+            val photos: List<PlazaImage>,
+        )
+
+        private suspend fun resolvePhotos(spec: RecordAttachmentSpec): ResolvedPhotos? {
+            val item = spec.item
+            if (item.bundledMediaIndices.isNotEmpty() &&
+                spec.bundledPhotosLoader != null &&
+                spec.recordOwnerUid > 0L &&
+                !spec.recordMessageRef.isNullOrBlank()
+            ) {
+                val allBundled = spec.bundledPhotosLoader.invoke()
+                val sliced = item.bundledMediaIndices.mapNotNull { idx -> allBundled.getOrNull(idx) }
+                if (sliced.isNotEmpty()) {
+                    return ResolvedPhotos(
+                        sourceRef = ChatForwardAttachmentRef(spec.recordOwnerUid, spec.recordMessageRef),
+                        photos = sliced,
+                    )
+                }
+            }
+            val ref = item.attachmentRef ?: return null
+            val photos = ChatImageViewer.images(ref.authorUid, ref.messageRef).take(9)
+            return if (photos.isEmpty()) null else ResolvedPhotos(ref, photos)
         }
 
         private fun showPlaceholder(palette: V3Palette) {
@@ -1213,6 +1327,11 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
                             setOnClickListener {
                                 ChatImageViewer.open(syntheticEntity, photos, index, this)
                             }
+                            setOnLongClickListener { v ->
+                                WitHaptics.prepareLongClick(v)
+                                onLongPress?.invoke()
+                                true
+                            }
                         }
                         addView(iv)
                         Glide.with(iv)
@@ -1289,16 +1408,33 @@ class ChatForwardDetailFragment : Fragment(R.layout.chat_fragment_forward_detail
 
     companion object {
         const val ARG_RECORD_JSON = "chatForwardRecordJson"
+        const val ARG_RECORD_OWNER_UID = "chatForwardRecordOwnerUid"
+        const val ARG_RECORD_MESSAGE_REF = "chatForwardRecordMessageRef"
 
-        fun newInstance(recordJson: String): ChatForwardDetailFragment =
+        fun newInstance(
+            recordJson: String,
+            ownerUid: Long = 0L,
+            messageRef: String? = null,
+        ): ChatForwardDetailFragment =
             ChatForwardDetailFragment().apply {
-                arguments = bundleOf(ARG_RECORD_JSON to recordJson)
+                arguments = bundleOf(
+                    ARG_RECORD_JSON to recordJson,
+                    ARG_RECORD_OWNER_UID to ownerUid,
+                    ARG_RECORD_MESSAGE_REF to messageRef.orEmpty(),
+                )
             }
 
-        fun buildIntent(context: Context, record: ChatForwardRecord): Intent =
+        fun buildIntent(
+            context: Context,
+            record: ChatForwardRecord,
+            ownerUid: Long = 0L,
+            messageRef: String? = null,
+        ): Intent =
             Intent(context, TemplateActivity::class.java).apply {
                 putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.CHAT_FORWARD_DETAIL.key)
                 putExtra(ARG_RECORD_JSON, ChatForwardRecordCodec.toJson(record))
+                if (ownerUid > 0L) putExtra(ARG_RECORD_OWNER_UID, ownerUid)
+                if (!messageRef.isNullOrBlank()) putExtra(ARG_RECORD_MESSAGE_REF, messageRef)
             }
     }
 }

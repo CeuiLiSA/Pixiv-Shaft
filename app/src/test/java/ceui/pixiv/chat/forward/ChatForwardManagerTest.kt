@@ -1,11 +1,14 @@
 package ceui.pixiv.chat.forward
 
 import ceui.pixiv.chat.api.ChatFrame
+import ceui.pixiv.chat.api.ChatThreadId
 import ceui.pixiv.chat.data.ChatMessageEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -30,6 +33,7 @@ class ChatForwardManagerTest {
     )
 
     private class FakeTransport(
+        initialConnectedUid: Long? = 100L,
         private val onSend: (SentCall, FakeTransport) -> Boolean = { call, t ->
             t.emitEcho(call)
             true
@@ -38,10 +42,12 @@ class ChatForwardManagerTest {
         val sentCalls = mutableListOf<SentCall>()
         private val echoes = MutableSharedFlow<ChatFrame.Msg>(extraBufferCapacity = 32)
         private val errs = MutableSharedFlow<ChatFrame.Err>(extraBufferCapacity = 32)
+        val connectedUidState = MutableStateFlow(initialConnectedUid)
         private var nextServerTs = 1_700_000_000_000L
 
         override val msgEchoes: Flow<ChatFrame.Msg> = echoes
         override val errFrames: Flow<ChatFrame.Err> = errs
+        override val connectedUid: StateFlow<Long?> = connectedUidState
 
         override fun send(
             toUid: Long?,
@@ -56,12 +62,17 @@ class ChatForwardManagerTest {
             return onSend(call, this)
         }
 
-        fun emitEcho(call: SentCall) {
+        fun emitEcho(call: SentCall, senderUid: Long = connectedUidState.value ?: 100L) {
             nextServerTs += 10L
+            val room = if (call.toUid == null) {
+                ChatThreadId.ROOM_GLOBAL
+            } else {
+                ChatThreadId.oneOnOneThreadId(senderUid, call.toUid)
+            }
             echoes.tryEmit(
                 ChatFrame.Msg(
-                    room = if (call.toUid == null) "global" else "dm-${call.toUid}",
-                    uid = 100L,
+                    room = room,
+                    uid = senderUid,
                     displayName = "Sender",
                     clientMsgId = call.clientMsgId,
                     text = call.text,
@@ -100,7 +111,15 @@ class ChatForwardManagerTest {
     private fun createManager(
         scope: TestScope,
         transport: ChatForwardTransport,
-        mediaPreparer: ChatForwardMediaPreparer = ChatForwardMediaPreparer { _, _ -> emptyList() },
+        mediaPreparer: ChatForwardMediaPreparer = object : ChatForwardMediaPreparer {
+            override suspend fun prepareMediaIds(
+                authorUid: Long,
+                messageRef: String,
+                selfUid: Long,
+                indices: List<Int>?,
+            ): List<String> = emptyList()
+        },
+        connectWaitMs: Long = 200L,
     ): ChatForwardManager = ChatForwardManager(
         transport = transport,
         mediaPreparer = mediaPreparer,
@@ -109,6 +128,7 @@ class ChatForwardManagerTest {
         rateLimitPaceMs = 20L,
         rateLimitRetryDelayMs = 30L,
         ackTimeoutMs = 5_000L,
+        connectWaitMs = connectWaitMs,
         clockMs = { scope.testScheduler.currentTime },
     )
 
@@ -125,9 +145,16 @@ class ChatForwardManagerTest {
                 }
                 true
             }
-            val mediaPreparer = ChatForwardMediaPreparer { msg, _ ->
-                delay(150L)
-                if (msg.hasAttachment) listOf("media-uuid-1") else emptyList()
+            val mediaPreparer = object : ChatForwardMediaPreparer {
+                override suspend fun prepareMediaIds(
+                    authorUid: Long,
+                    messageRef: String,
+                    selfUid: Long,
+                    indices: List<Int>?,
+                ): List<String> {
+                    delay(150L)
+                    return if (messageRef == "k1") listOf("media-uuid-1") else emptyList()
+                }
             }
             val manager = createManager(this, transport, mediaPreparer)
             val events = mutableListOf<ForwardEvent>()
@@ -293,12 +320,18 @@ class ChatForwardManagerTest {
                 launch { t.emitEcho(call) }
                 true
             }
-            val mediaPreparer = ChatForwardMediaPreparer { msg, _ ->
-                if (msg.hasAttachment) {
-                    mediaPrepareCalls++
-                    listOf("media-shared-1")
-                } else {
-                    emptyList()
+            val mediaPreparer = object : ChatForwardMediaPreparer {
+                override suspend fun prepareMediaIds(
+                    authorUid: Long,
+                    messageRef: String,
+                    selfUid: Long,
+                    indices: List<Int>?,
+                ): List<String> {
+                    if (messageRef == "p1") {
+                        mediaPrepareCalls++
+                        return listOf("media-shared-1")
+                    }
+                    return emptyList()
                 }
             }
             val manager = createManager(this, transport, mediaPreparer)
@@ -391,5 +424,265 @@ class ChatForwardManagerTest {
             val done = events.single() as ForwardEvent.Completed
             assertEquals(4, done.sentCount)
             assertEquals(2, done.targetCount)
+        }
+
+    @Test
+    fun `combined forward bundles photo media_ids and indices so recipients in another DM can view photos`() =
+        runTest(StandardTestDispatcher()) {
+            val transport = FakeTransport { call, t ->
+                launch { t.emitEcho(call) }
+                true
+            }
+            val mediaPreparer = object : ChatForwardMediaPreparer {
+                override suspend fun prepareMediaIds(
+                    authorUid: Long,
+                    messageRef: String,
+                    selfUid: Long,
+                    indices: List<Int>?,
+                ): List<String> = when (messageRef) {
+                    "photo-msg-1" -> listOf("media-a", "media-b")
+                    "photo-msg-2" -> listOf("media-c")
+                    else -> emptyList()
+                }
+            }
+            val manager = createManager(this, transport, mediaPreparer)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            manager.forwardCombined(
+                target = ForwardTarget.DirectMessage(peerUid = 300L, title = "小蓝"),
+                title = "meppoi和小红的聊天记录",
+                messages = listOf(
+                    entity("text-1", "第一句", ts = 1_000L, uid = 100L),
+                    entity("photo-msg-1", "[图片]", ts = 2_000L, uid = 100L, hasAttachment = true),
+                    entity("photo-msg-2", "[图片]", ts = 3_000L, uid = 200L, hasAttachment = true),
+                ),
+                newestFirstOrder = emptyList(),
+                comment = null,
+                selfUid = 100L,
+                selfDisplayName = "meppoi",
+                peerDisplayName = "小红",
+                isGlobalRoom = false,
+                imagePlaceholder = "[图片]",
+                stickerPlaceholder = "[贴纸]",
+                recordPrefix = "[聊天记录]",
+            )
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            assertEquals(1, transport.sentCalls.size)
+            val sent = transport.sentCalls.single()
+            assertEquals(listOf("media-a", "media-b", "media-c"), sent.mediaIds)
+            val decoded = ChatForwardRecordCodec.decode(sent.text)
+            assertNotNull(decoded)
+            assertEquals(emptyList<Int>(), decoded!!.items[0].bundledMediaIndices)
+            assertEquals(listOf(0, 1), decoded.items[1].bundledMediaIndices)
+            assertEquals(listOf(2), decoded.items[2].bundledMediaIndices)
+            assertTrue(events.single() is ForwardEvent.Completed)
+        }
+
+    @Test
+    fun `combined forward falls back to text-only record when server rejects bundled attachment`() =
+        runTest(StandardTestDispatcher()) {
+            val transport = FakeTransport { call, t ->
+                launch {
+                    if (call.mediaIds.isNotEmpty()) {
+                        t.emitErr(call.clientMsgId, "attachment_not_found")
+                    } else {
+                        t.emitEcho(call)
+                    }
+                }
+                true
+            }
+            val mediaPreparer = object : ChatForwardMediaPreparer {
+                override suspend fun prepareMediaIds(
+                    authorUid: Long,
+                    messageRef: String,
+                    selfUid: Long,
+                    indices: List<Int>?,
+                ): List<String> = listOf("expired-media-id")
+            }
+            val manager = createManager(this, transport, mediaPreparer)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            manager.forwardCombined(
+                target = ForwardTarget.DirectMessage(peerUid = 300L, title = "小蓝"),
+                title = "聊天记录",
+                messages = listOf(entity("photo-1", "[图片]", ts = 1_000L, hasAttachment = true)),
+                newestFirstOrder = emptyList(),
+                comment = null,
+                selfUid = 100L,
+                selfDisplayName = "Me",
+                peerDisplayName = "Peer",
+                isGlobalRoom = false,
+                imagePlaceholder = "[图片]",
+                stickerPlaceholder = "[贴纸]",
+                recordPrefix = "[聊天记录]",
+            )
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            assertEquals(2, transport.sentCalls.size)
+            assertEquals(listOf("expired-media-id"), transport.sentCalls[0].mediaIds)
+            assertEquals(emptyList<String>(), transport.sentCalls[1].mediaIds)
+            val fallbackDecoded = ChatForwardRecordCodec.decode(transport.sentCalls[1].text)
+            assertEquals(emptyList<Int>(), fallbackDecoded!!.items[0].bundledMediaIndices)
+            val done = events.single() as ForwardEvent.Completed
+            assertEquals(1, done.sentCount)
+            assertEquals(0, done.failedCount)
+        }
+
+    @Test
+    fun `forward aborts with account_mismatch when WS echo comes from a different account or room`() =
+        runTest(StandardTestDispatcher()) {
+            val transport = FakeTransport(initialConnectedUid = 100L) { call, t ->
+                // Simulate server echoing under stale account 999L -> wrong room
+                launch { t.emitEcho(call, senderUid = 999L) }
+                true
+            }
+            val manager = createManager(this, transport)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            manager.forwardOneByOne(
+                target = ForwardTarget.DirectMessage(peerUid = 200L, title = "目标"),
+                messages = listOf(entity("k1", "测试", ts = 1_000L)),
+                newestFirstOrder = emptyList(),
+                comment = null,
+                selfUid = 100L,
+                imageFallbackText = "[图片]",
+                stickerFallbackText = "[贴纸]",
+            )
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            val failed = events.single() as ForwardEvent.Failed
+            assertEquals(ChatForwardManager.CODE_ACCOUNT_MISMATCH, failed.reasonCode)
+        }
+
+    @Test
+    fun `forward waits briefly for WS reconnect to match selfUid after account switch`() =
+        runTest(StandardTestDispatcher()) {
+            val transport = FakeTransport(initialConnectedUid = null) { call, t ->
+                launch { t.emitEcho(call) }
+                true
+            }
+            val manager = createManager(this, transport, connectWaitMs = 500L)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            manager.forwardOneByOne(
+                target = ForwardTarget.DirectMessage(peerUid = 200L, title = "目标"),
+                messages = listOf(entity("k1", "切号后转发", ts = 1_000L)),
+                newestFirstOrder = emptyList(),
+                comment = null,
+                selfUid = 100L,
+                imageFallbackText = "[图片]",
+                stickerFallbackText = "[贴纸]",
+            )
+            // Simulate WS finishing hello handshake for new account 100L after 80ms
+            launch {
+                delay(80L)
+                transport.connectedUidState.value = 100L
+            }
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            assertEquals(1, transport.sentCalls.size)
+            val done = events.single() as ForwardEvent.Completed
+            assertEquals(1, done.sentCount)
+            assertEquals(0, done.failedCount)
+        }
+
+    @Test
+    fun `trailing comment is suppressed when all primary items fail to prepare`() =
+        runTest(StandardTestDispatcher()) {
+            val transport = FakeTransport { call, t ->
+                launch { t.emitEcho(call) }
+                true
+            }
+            val manager = createManager(this, transport)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            // Photo message with empty mediaPreparer -> fails to prepare
+            manager.forwardOneByOne(
+                target = ForwardTarget.DirectMessage(peerUid = 200L, title = "目标"),
+                messages = listOf(entity("img-1", "[图片]", ts = 1_000L, hasAttachment = true)),
+                newestFirstOrder = emptyList(),
+                comment = "不要单独发这条留言",
+                selfUid = 100L,
+                imageFallbackText = "[图片]",
+                stickerFallbackText = "[贴纸]",
+            )
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            assertTrue(transport.sentCalls.isEmpty())
+            val done = events.single() as ForwardEvent.Completed
+            assertEquals(0, done.sentCount)
+            assertEquals(1, done.failedCount)
+        }
+
+    @Test
+    fun `forwardRecordItem forwards exact bundled photo slice from detail viewer`() =
+        runTest(StandardTestDispatcher()) {
+            var capturedIndices: List<Int>? = null
+            val transport = FakeTransport { call, t ->
+                launch { t.emitEcho(call) }
+                true
+            }
+            val mediaPreparer = object : ChatForwardMediaPreparer {
+                override suspend fun prepareMediaIds(
+                    authorUid: Long,
+                    messageRef: String,
+                    selfUid: Long,
+                    indices: List<Int>?,
+                ): List<String> {
+                    capturedIndices = indices
+                    return listOf("sliced-media-id")
+                }
+            }
+            val manager = createManager(this, transport, mediaPreparer)
+            val events = mutableListOf<ForwardEvent>()
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.events.collect { events.add(it) }
+            }
+
+            val item = ChatForwardItem(
+                uid = 100L,
+                displayName = "meppoi",
+                ts = 1_000L,
+                text = "[图片]",
+                bundledMediaIndices = listOf(1, 2),
+            )
+            manager.forwardRecordItem(
+                targets = listOf(ForwardTarget.DirectMessage(peerUid = 300L, title = "小蓝")),
+                item = item,
+                comment = null,
+                selfUid = 100L,
+                imageFallbackText = "[图片]",
+                stickerFallbackText = "[贴纸]",
+                recordPrefix = "[聊天记录]",
+                sourceOwnerUid = 100L,
+                sourceMessageRef = "combined-cmid-1",
+            )
+            advanceUntilIdle()
+            collectJob.cancel()
+
+            assertEquals(listOf(1, 2), capturedIndices)
+            assertEquals(listOf("sliced-media-id"), transport.sentCalls.single().mediaIds)
+            assertTrue(events.single() is ForwardEvent.Completed)
         }
 }

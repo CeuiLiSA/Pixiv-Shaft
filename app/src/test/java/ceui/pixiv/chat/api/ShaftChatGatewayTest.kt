@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -62,6 +64,8 @@ class ShaftChatGatewayTest {
             gateway.incoming,
             gateway.state,
             gateway.chatStream.observe("global"),
+            gateway.msgFrames,
+            gateway.connectedUid,
             gateway.helloFrames,
             gateway.errorFrames,
             gateway.typingFrames,
@@ -105,4 +109,31 @@ class ShaftChatGatewayTest {
         val manager = ReflectionHelpers.getField<Lazy<WebSocketManager>>(gateway, "manager\$delegate").value
         assertTrue(ReflectionHelpers.getField<Boolean>(manager, "started"))
     }
+
+    @Test
+    fun `accountUidReadyFlow tears down and reconnects on direct account switch while ignoring same-uid refreshes`() =
+        runTest(dispatcher) {
+            val signals = accountUidReadyFlow(
+                flowOf(
+                    0L, // signed out
+                    107445303L, // account A logs in
+                    107445303L, // token refresh / profile sync for A (no reconnect)
+                    31660292L, // direct switch to account B (must emit false then true)
+                    31660292L, // profile sync for B (no reconnect)
+                    0L, // logout
+                ),
+            ).toList()
+
+            assertEquals(
+                listOf(
+                    false, // 0L
+                    false,
+                    true, // 107445303L
+                    false,
+                    true, // 31660292L
+                    false, // 0L
+                ),
+                signals,
+            )
+        }
 }

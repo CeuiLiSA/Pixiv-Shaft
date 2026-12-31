@@ -4,14 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import ceui.pixiv.chat.api.ChatFrame
-import ceui.pixiv.chat.api.ChatFrameDecoder
 import ceui.pixiv.chat.api.ShaftChatGateway
 import ceui.pixiv.chat.data.ChatMessageEntity
 import ceui.pixiv.chat.ui.ChatImageViewer
 import ceui.pixiv.shaftapi.MediaHttpTransport
 import ceui.pixiv.shaftapi.MediaUploader
 import ceui.pixiv.ui.translate.awaitOkHttpCall
-import ceui.pixiv.websocket.IncomingMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -33,8 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,11 +43,12 @@ import timber.log.Timber
 /**
  * Wire seam for [ChatForwardManager]. Production bridges [ShaftChatGateway];
  * unit tests provide an in-memory fake to verify exact chronological dispatch,
- * echo awaiting, rate-limit retries, and comment-last ordering.
+ * echo awaiting, account-identity matching, rate-limit retries, and comment-last ordering.
  */
 internal interface ChatForwardTransport {
     val msgEchoes: Flow<ChatFrame.Msg>
     val errFrames: Flow<ChatFrame.Err>
+    val connectedUid: StateFlow<Long?>
 
     fun send(
         toUid: Long?,
@@ -62,9 +60,14 @@ internal interface ChatForwardTransport {
     ): Boolean
 }
 
-/** Media resolver seam for forwarding photo-album messages. */
-internal fun interface ChatForwardMediaPreparer {
-    suspend fun prepareMediaIds(msg: ChatMessageEntity, selfUid: Long): List<String>
+/** Media resolver seam for forwarding photo-album messages and bundled combined records. */
+internal interface ChatForwardMediaPreparer {
+    suspend fun prepareMediaIds(
+        authorUid: Long,
+        messageRef: String,
+        selfUid: Long,
+        indices: List<Int>? = null,
+    ): List<String>
 }
 
 sealed interface ForwardProgress {
@@ -119,6 +122,7 @@ class ChatForwardManager internal constructor(
     private val rateLimitPaceMs: Long,
     private val rateLimitRetryDelayMs: Long,
     private val ackTimeoutMs: Long,
+    private val connectWaitMs: Long = DEFAULT_CONNECT_WAIT_MS,
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
 ) {
 
@@ -134,6 +138,7 @@ class ChatForwardManager internal constructor(
         rateLimitPaceMs = DEFAULT_RATE_LIMIT_PACE_MS,
         rateLimitRetryDelayMs = DEFAULT_RATE_LIMIT_RETRY_DELAY_MS,
         ackTimeoutMs = DEFAULT_ACK_TIMEOUT_MS,
+        connectWaitMs = DEFAULT_CONNECT_WAIT_MS,
         clockMs = SystemClock::elapsedRealtime,
     )
 
@@ -185,22 +190,19 @@ class ChatForwardManager internal constructor(
         selfUid: Long,
         imageFallbackText: String,
         stickerFallbackText: String,
+        recordPrefix: String = "[聊天记录]",
     ) {
-        val uniqueTargets = targets
-            .distinctBy { it.peerUid }
-            .take(ChatForwardRecordCodec.MAX_FORWARD_TARGETS)
+        if (selfUid <= 0L) return
+        val uniqueTargets = sanitizeTargets(targets, selfUid)
         if (uniqueTargets.isEmpty()) return
         val ordered = ChatForwardOrdering.sortChronologically(messages, newestFirstOrder)
         if (ordered.isEmpty()) return
-        val units = buildList {
-            for (msg in ordered) {
-                add(ForwardUnit.MessageCopy(msg, imageFallbackText, stickerFallbackText))
-            }
-            comment?.trim()?.takeIf { it.isNotEmpty() }?.let { note ->
-                add(ForwardUnit.PlainText(note.take(MAX_TEXT_LENGTH)))
-            }
+        val primaryUnits = ordered.map { msg ->
+            ForwardUnit.MessageCopy(msg, imageFallbackText, stickerFallbackText, recordPrefix)
         }
-        enqueueUnits(uniqueTargets, units, selfUid)
+        val commentUnit = comment?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { ForwardUnit.PlainText(it.take(MAX_TEXT_LENGTH)) }
+        enqueueUnits(uniqueTargets, primaryUnits, commentUnit, selfUid)
     }
 
     fun forwardCombined(
@@ -247,9 +249,8 @@ class ChatForwardManager internal constructor(
         stickerPlaceholder: String,
         recordPrefix: String,
     ) {
-        val uniqueTargets = targets
-            .distinctBy { it.peerUid }
-            .take(ChatForwardRecordCodec.MAX_FORWARD_TARGETS)
+        if (selfUid <= 0L) return
+        val uniqueTargets = sanitizeTargets(targets, selfUid)
         if (uniqueTargets.isEmpty()) return
         val ordered = ChatForwardOrdering.sortChronologically(messages, newestFirstOrder)
         if (ordered.isEmpty()) return
@@ -280,39 +281,82 @@ class ChatForwardManager internal constructor(
         comment: String?,
         selfUid: Long,
         recordPrefix: String,
+        sourceOwnerUid: Long? = null,
+        sourceMessageRef: String? = null,
     ) {
-        val uniqueTargets = targets
+        if (selfUid <= 0L) return
+        val uniqueTargets = sanitizeTargets(targets, selfUid)
+        if (uniqueTargets.isEmpty()) return
+        val primaryUnits = listOf(
+            ForwardUnit.CombinedRecord(
+                record = record,
+                recordPrefix = recordPrefix,
+                sourceOwnerUid = sourceOwnerUid,
+                sourceMessageRef = sourceMessageRef,
+            ),
+        )
+        val commentUnit = comment?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { ForwardUnit.PlainText(it.take(MAX_TEXT_LENGTH)) }
+        enqueueUnits(uniqueTargets, primaryUnits, commentUnit, selfUid)
+    }
+
+    /** Forward a single item directly out of the chat-record detail viewer (preserving bundled photo slices). */
+    fun forwardRecordItem(
+        targets: List<ForwardTarget>,
+        item: ChatForwardItem,
+        comment: String?,
+        selfUid: Long,
+        imageFallbackText: String,
+        stickerFallbackText: String,
+        recordPrefix: String,
+        sourceOwnerUid: Long? = null,
+        sourceMessageRef: String? = null,
+    ) {
+        if (selfUid <= 0L) return
+        val uniqueTargets = sanitizeTargets(targets, selfUid)
+        if (uniqueTargets.isEmpty()) return
+        val primaryUnits = listOf(
+            ForwardUnit.RecordItemCopy(
+                item = item,
+                imageFallbackText = imageFallbackText,
+                stickerFallbackText = stickerFallbackText,
+                recordPrefix = recordPrefix,
+                sourceOwnerUid = sourceOwnerUid,
+                sourceMessageRef = sourceMessageRef,
+            ),
+        )
+        val commentUnit = comment?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { ForwardUnit.PlainText(it.take(MAX_TEXT_LENGTH)) }
+        enqueueUnits(uniqueTargets, primaryUnits, commentUnit, selfUid)
+    }
+
+    private fun sanitizeTargets(targets: List<ForwardTarget>, selfUid: Long): List<ForwardTarget> =
+        targets
+            .filter { it.peerUid != selfUid }
             .distinctBy { it.peerUid }
             .take(ChatForwardRecordCodec.MAX_FORWARD_TARGETS)
-        if (uniqueTargets.isEmpty()) return
-        val encoded = ChatForwardRecordCodec.encode(record, prefixLabel = recordPrefix)
-        val units = buildList {
-            add(ForwardUnit.PlainText(encoded))
-            comment?.trim()?.takeIf { it.isNotEmpty() }?.let { note ->
-                add(ForwardUnit.PlainText(note.take(MAX_TEXT_LENGTH)))
-            }
-        }
-        enqueueUnits(uniqueTargets, units, selfUid)
-    }
 
     private fun enqueueUnits(
         targets: List<ForwardTarget>,
-        units: List<ForwardUnit>,
+        primaryUnits: List<ForwardUnit>,
+        commentUnit: ForwardUnit.PlainText?,
         selfUid: Long,
     ) {
         scope.launch {
             mutex.withLock {
-                executeMultiTargetLocked(targets, units, selfUid)
+                executeMultiTargetLocked(targets, primaryUnits, commentUnit, selfUid)
             }
         }
     }
 
     private suspend fun executeMultiTargetLocked(
         targets: List<ForwardTarget>,
-        units: List<ForwardUnit>,
+        primaryUnits: List<ForwardUnit>,
+        commentUnit: ForwardUnit.PlainText?,
         selfUid: Long,
     ) {
-        val total = targets.size * units.size
+        val unitsPerTarget = primaryUnits.size + if (commentUnit != null) 1 else 0
+        val total = targets.size * unitsPerTarget
         var sentCount = 0
         var failedCount = 0
         var lastSendClockMs = 0L
@@ -325,31 +369,69 @@ class ChatForwardManager internal constructor(
         try {
             // Prepare reusable payloads once (e.g., uploading a peer's photo album only once even when
             // forwarding to multiple chats), then dispatch strictly serially per target.
-            val prepared = units.map { unit -> preparePayload(unit, selfUid) }
+            val preparedPrimary = primaryUnits.map { unit -> preparePayload(unit, selfUid) }
+            val preparedComment = commentUnit?.let { preparePayload(it, selfUid) }
+
+            suspend fun paceIfNeeded() {
+                if (dispatchedAny) {
+                    val minGap = if (burstSent >= BURST_HEADROOM) rateLimitPaceMs else interSendDelayMs
+                    val elapsed = clockMs() - lastSendClockMs
+                    val waitMs = minGap - elapsed
+                    if (waitMs > 0L) delay(waitMs)
+                }
+                dispatchedAny = true
+            }
 
             for (target in targets) {
-                for (payload in prepared) {
-                    if (dispatchedAny) {
-                        val minGap = if (burstSent >= BURST_HEADROOM) rateLimitPaceMs else interSendDelayMs
-                        val elapsed = clockMs() - lastSendClockMs
-                        val waitMs = minGap - elapsed
-                        if (waitMs > 0L) delay(waitMs)
-                    }
-                    dispatchedAny = true
-
+                var targetPrimarySent = 0
+                for (payload in preparedPrimary) {
+                    paceIfNeeded()
                     val outcome = if (payload == null) {
                         SendOutcome.ItemFailed
                     } else {
-                        sendPreparedPayload(target, payload)
+                        sendPreparedPayload(target, payload, selfUid)
                     }
                     when (outcome) {
+                        SendOutcome.Delivered -> {
+                            sentCount++
+                            targetPrimarySent++
+                            burstSent++
+                            lastSendClockMs = clockMs()
+                        }
+                        is SendOutcome.Fatal -> {
+                            Timber.tag(TAG).w("forward aborted: code=%s msg=%s", outcome.code, outcome.message)
+                            _events.tryEmit(
+                                ForwardEvent.Failed(
+                                    reasonCode = outcome.code,
+                                    serverMessage = outcome.message,
+                                    targetTitle = target.title,
+                                ),
+                            )
+                            return
+                        }
+                        SendOutcome.ItemFailed -> {
+                            failedCount++
+                            lastSendClockMs = clockMs()
+                        }
+                    }
+                    _progress.value = ForwardProgress.Sending(
+                        completed = sentCount + failedCount,
+                        total = total,
+                        targetTitle = target.title,
+                    )
+                }
+
+                // Never send a lonely trailing comment if every primary forwarded message failed.
+                if (preparedComment != null && targetPrimarySent > 0) {
+                    paceIfNeeded()
+                    when (val outcome = sendPreparedPayload(target, preparedComment, selfUid)) {
                         SendOutcome.Delivered -> {
                             sentCount++
                             burstSent++
                             lastSendClockMs = clockMs()
                         }
                         is SendOutcome.Fatal -> {
-                            Timber.tag(TAG).w("forward aborted: code=%s msg=%s", outcome.code, outcome.message)
+                            Timber.tag(TAG).w("forward comment aborted: code=%s msg=%s", outcome.code, outcome.message)
                             _events.tryEmit(
                                 ForwardEvent.Failed(
                                     reasonCode = outcome.code,
@@ -389,16 +471,49 @@ class ChatForwardManager internal constructor(
     private suspend fun sendPreparedPayload(
         target: ForwardTarget,
         payload: PreparedPayload,
+        selfUid: Long,
     ): SendOutcome {
+        val expectedRoom = target.roomId(selfUid)
+        var currentPayload = payload
+        var usedMediaFallback = false
         var attempt = 0
         while (attempt <= MAX_RATE_LIMIT_RETRIES) {
+            if (transport.connectedUid.value != selfUid) {
+                val matched = withTimeoutOrNull(connectWaitMs) {
+                    transport.connectedUid.first { it == selfUid }
+                }
+                if (matched != selfUid) {
+                    val actualUid = transport.connectedUid.value
+                    Timber.tag(TAG).w(
+                        "forward blocked: connectedUid=%s expected selfUid=%d",
+                        actualUid?.toString() ?: "null",
+                        selfUid,
+                    )
+                    val code = if (actualUid == null) CODE_DISCONNECTED else CODE_ACCOUNT_MISMATCH
+                    return SendOutcome.Fatal(code, null)
+                }
+            }
+
             val cmid = UUID.randomUUID().toString()
             val ack = CompletableDeferred<AckSignal>()
             ownedClientMsgIds.add(cmid)
 
             val echoJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 transport.msgEchoes.collect { msg ->
-                    if (msg.clientMsgId == cmid) ack.complete(AckSignal.Echo(msg.ts))
+                    if (msg.clientMsgId == cmid) {
+                        if (msg.uid == selfUid && msg.room == expectedRoom) {
+                            ack.complete(AckSignal.Echo(msg.ts))
+                        } else {
+                            Timber.tag(TAG).w(
+                                "forward echo mismatch: got uid=%d room=%s expected uid=%d room=%s",
+                                msg.uid,
+                                msg.room,
+                                selfUid,
+                                expectedRoom,
+                            )
+                            ack.complete(AckSignal.Error(CODE_ACCOUNT_MISMATCH, null))
+                        }
+                    }
                 }
             }
             val errJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -411,10 +526,10 @@ class ChatForwardManager internal constructor(
                 val accepted = transport.send(
                     toUid = target.peerUid,
                     clientMsgId = cmid,
-                    text = payload.text,
-                    illustId = payload.illustId,
-                    stickerId = payload.stickerId,
-                    mediaIds = payload.mediaIds,
+                    text = currentPayload.text,
+                    illustId = currentPayload.illustId,
+                    stickerId = currentPayload.stickerId,
+                    mediaIds = currentPayload.mediaIds,
                 )
                 if (!accepted) {
                     AckSignal.Error(CODE_DISCONNECTED, null)
@@ -436,10 +551,21 @@ class ChatForwardManager internal constructor(
                         Timber.tag(TAG).d("forward rate_limited, retrying item in-place (attempt=%d)", attempt)
                         delay(rateLimitRetryDelayMs)
                     }
+                    "attachment_not_found" -> {
+                        val fallback = currentPayload.fallbackWithoutMedia
+                        if (!usedMediaFallback && fallback != null) {
+                            Timber.tag(TAG).w("combined record media bind failed, falling back to text-only record")
+                            usedMediaFallback = true
+                            currentPayload = fallback
+                        } else {
+                            return SendOutcome.ItemFailed
+                        }
+                    }
                     "global_send_disabled",
                     "self_chat_not_allowed",
                     "room_forbidden",
-                    CODE_DISCONNECTED -> return SendOutcome.Fatal(signal.code, signal.message)
+                    CODE_DISCONNECTED,
+                    CODE_ACCOUNT_MISMATCH -> return SendOutcome.Fatal(signal.code, signal.message)
                     else -> return SendOutcome.ItemFailed
                 }
                 AckSignal.Timeout -> return SendOutcome.ItemFailed
@@ -456,17 +582,77 @@ class ChatForwardManager internal constructor(
             val clean = unit.text.trimEnd('\r', '\n')
             if (clean.isEmpty()) null else PreparedPayload(text = clean.take(MAX_TEXT_LENGTH))
         }
+        is ForwardUnit.CombinedRecord -> {
+            prepareCombinedRecordPayload(
+                record = unit.record,
+                recordPrefix = unit.recordPrefix,
+                selfUid = selfUid,
+                sourceOwnerUid = unit.sourceOwnerUid,
+                sourceMessageRef = unit.sourceMessageRef,
+            )
+        }
+        is ForwardUnit.RecordItemCopy -> {
+            val item = unit.item
+            when {
+                item.nestedRecord != null -> prepareCombinedRecordPayload(
+                    record = item.nestedRecord,
+                    recordPrefix = unit.recordPrefix,
+                    selfUid = selfUid,
+                    sourceOwnerUid = null,
+                    sourceMessageRef = null,
+                )
+                item.hasPhotoAttachment -> {
+                    val mediaIds = prepareItemMediaIds(
+                        item = item,
+                        selfUid = selfUid,
+                        sourceOwnerUid = unit.sourceOwnerUid,
+                        sourceMessageRef = unit.sourceMessageRef,
+                    )
+                    if (mediaIds.isEmpty()) {
+                        null
+                    } else {
+                        val caption = item.text.trim().takeIf { it.isNotEmpty() } ?: unit.imageFallbackText
+                        PreparedPayload(text = caption.take(MAX_TEXT_LENGTH), mediaIds = mediaIds)
+                    }
+                }
+                item.stickerId != null && item.stickerId > 0L -> {
+                    val caption = item.text.trim().takeIf { it.isNotEmpty() } ?: unit.stickerFallbackText
+                    PreparedPayload(text = caption.take(MAX_TEXT_LENGTH), stickerId = item.stickerId)
+                }
+                else -> {
+                    val clean = item.text.trimEnd('\r', '\n')
+                    if (clean.isEmpty()) {
+                        null
+                    } else {
+                        PreparedPayload(
+                            text = clean.take(MAX_TEXT_LENGTH),
+                            illustId = item.illustId,
+                        )
+                    }
+                }
+            }
+        }
         is ForwardUnit.MessageCopy -> {
             val msg = unit.msg
+            val existingRecord = if (msg.stickerId == null && ChatForwardRecordCodec.isForwardRecord(msg.text)) {
+                ChatForwardRecordCodec.decode(msg.text)
+            } else {
+                null
+            }
             when {
+                existingRecord != null -> prepareCombinedRecordPayload(
+                    record = existingRecord,
+                    recordPrefix = unit.recordPrefix,
+                    selfUid = selfUid,
+                    sourceOwnerUid = msg.uid,
+                    sourceMessageRef = msg.clientMsgId,
+                )
                 msg.hasAttachment -> {
-                    val mediaIds = try {
-                        mediaPreparer.prepareMediaIds(msg, selfUid)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "prepareMediaIds failed for cmid=%s", msg.clientMsgId)
+                    val ref = msg.clientMsgId?.takeIf { it.isNotBlank() }
+                    val mediaIds = if (ref == null) {
                         emptyList()
+                    } else {
+                        safePrepareMediaIds(msg.uid, ref, selfUid, indices = null)
                     }
                     if (mediaIds.isEmpty()) {
                         null
@@ -494,11 +680,119 @@ class ChatForwardManager internal constructor(
         }
     }
 
+    /**
+     * Bundle photo attachments from a combined [ChatForwardRecord] into the combined message's
+     * own `media_ids` (up to 9 unique media objects) so recipients in a different DM or global
+     * room have full ACL to view every forwarded photo.
+     */
+    private suspend fun prepareCombinedRecordPayload(
+        record: ChatForwardRecord,
+        recordPrefix: String,
+        selfUid: Long,
+        sourceOwnerUid: Long?,
+        sourceMessageRef: String?,
+    ): PreparedPayload {
+        val bundledIds = ArrayList<String>()
+        val idToIndex = HashMap<String, Int>()
+        val updatedItems = record.items.map { item ->
+            if (!item.hasPhotoAttachment || bundledIds.size >= MAX_MEDIA_IDS_PER_MESSAGE) {
+                if (item.bundledMediaIndices.isNotEmpty()) item.copy(bundledMediaIndices = emptyList()) else item
+            } else {
+                val ids = prepareItemMediaIds(item, selfUid, sourceOwnerUid, sourceMessageRef)
+                val itemIndices = ArrayList<Int>(ids.size)
+                for (id in ids) {
+                    val existingIdx = idToIndex[id]
+                    if (existingIdx != null) {
+                        itemIndices.add(existingIdx)
+                    } else if (bundledIds.size < MAX_MEDIA_IDS_PER_MESSAGE) {
+                        val idx = bundledIds.size
+                        bundledIds.add(id)
+                        idToIndex[id] = idx
+                        itemIndices.add(idx)
+                    }
+                }
+                item.copy(bundledMediaIndices = itemIndices)
+            }
+        }
+
+        val textOnlyRecord = record.copy(
+            items = record.items.map { item ->
+                if (item.bundledMediaIndices.isNotEmpty()) item.copy(bundledMediaIndices = emptyList()) else item
+            },
+        )
+        val textOnlyEncoded = ChatForwardRecordCodec.encode(textOnlyRecord, prefixLabel = recordPrefix)
+        if (bundledIds.isEmpty()) {
+            return PreparedPayload(text = textOnlyEncoded)
+        }
+        val bundledRecord = record.copy(items = updatedItems)
+        val bundledEncoded = ChatForwardRecordCodec.encode(bundledRecord, prefixLabel = recordPrefix)
+        return PreparedPayload(
+            text = bundledEncoded,
+            mediaIds = bundledIds,
+            fallbackWithoutMedia = PreparedPayload(text = textOnlyEncoded),
+        )
+    }
+
+    private suspend fun prepareItemMediaIds(
+        item: ChatForwardItem,
+        selfUid: Long,
+        sourceOwnerUid: Long?,
+        sourceMessageRef: String?,
+    ): List<String> {
+        if (item.bundledMediaIndices.isNotEmpty() && sourceOwnerUid != null && !sourceMessageRef.isNullOrBlank()) {
+            val fromBundle = safePrepareMediaIds(
+                authorUid = sourceOwnerUid,
+                messageRef = sourceMessageRef,
+                selfUid = selfUid,
+                indices = item.bundledMediaIndices,
+            )
+            if (fromBundle.isNotEmpty()) return fromBundle
+        }
+        val att = item.attachmentRef ?: return emptyList()
+        return safePrepareMediaIds(
+            authorUid = att.authorUid,
+            messageRef = att.messageRef,
+            selfUid = selfUid,
+            indices = null,
+        )
+    }
+
+    private suspend fun safePrepareMediaIds(
+        authorUid: Long,
+        messageRef: String,
+        selfUid: Long,
+        indices: List<Int>?,
+    ): List<String> = try {
+        mediaPreparer.prepareMediaIds(authorUid, messageRef, selfUid, indices)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "prepareMediaIds failed for author=%d ref=%s", authorUid, messageRef)
+        emptyList()
+    }
+
     private sealed interface ForwardUnit {
         data class MessageCopy(
             val msg: ChatMessageEntity,
             val imageFallbackText: String,
             val stickerFallbackText: String,
+            val recordPrefix: String,
+        ) : ForwardUnit
+
+        data class CombinedRecord(
+            val record: ChatForwardRecord,
+            val recordPrefix: String,
+            val sourceOwnerUid: Long?,
+            val sourceMessageRef: String?,
+        ) : ForwardUnit
+
+        data class RecordItemCopy(
+            val item: ChatForwardItem,
+            val imageFallbackText: String,
+            val stickerFallbackText: String,
+            val recordPrefix: String,
+            val sourceOwnerUid: Long?,
+            val sourceMessageRef: String?,
         ) : ForwardUnit
 
         data class PlainText(val text: String) : ForwardUnit
@@ -509,6 +803,7 @@ class ChatForwardManager internal constructor(
         val illustId: Long? = null,
         val stickerId: Long? = null,
         val mediaIds: List<String> = emptyList(),
+        val fallbackWithoutMedia: PreparedPayload? = null,
     )
 
     private sealed interface AckSignal {
@@ -526,13 +821,16 @@ class ChatForwardManager internal constructor(
     companion object {
         private const val TAG = "Chat-Forward"
         private const val MAX_TEXT_LENGTH = 2048
+        private const val MAX_MEDIA_IDS_PER_MESSAGE = 9
         private const val BURST_HEADROOM = 4
         private const val MAX_RATE_LIMIT_RETRIES = 4
         private const val DEFAULT_INTER_SEND_DELAY_MS = 30L
         private const val DEFAULT_RATE_LIMIT_PACE_MS = 1_050L
         private const val DEFAULT_RATE_LIMIT_RETRY_DELAY_MS = 1_200L
         private const val DEFAULT_ACK_TIMEOUT_MS = 12_000L
+        private const val DEFAULT_CONNECT_WAIT_MS = 3_000L
         const val CODE_DISCONNECTED = "ws_disconnected"
+        const val CODE_ACCOUNT_MISMATCH = "account_mismatch"
     }
 }
 
@@ -540,13 +838,11 @@ private class GatewayForwardTransport(
     private val gateway: ShaftChatGateway,
 ) : ChatForwardTransport {
 
-    override val msgEchoes: Flow<ChatFrame.Msg> =
-        gateway.incoming
-            .filterIsInstance<IncomingMessage.Text>()
-            .map { ChatFrameDecoder.decode(it.text) }
-            .filterIsInstance<ChatFrame.Msg>()
+    override val msgEchoes: Flow<ChatFrame.Msg> = gateway.msgFrames
 
     override val errFrames: Flow<ChatFrame.Err> = gateway.errorFrames
+
+    override val connectedUid: StateFlow<Long?> = gateway.connectedUid
 
     override fun send(
         toUid: Long?,
@@ -568,9 +864,9 @@ private class GatewayForwardTransport(
 
 /**
  * Prepares `media_ids` for forwarding a photo-album message:
- *  - Own photo message (`msg.uid == selfUid`): reuses existing ready `media_id`s directly
+ *  - Own photo message (`authorUid == selfUid`): reuses existing ready `media_id`s directly
  *    (verified permitted by `lockAndBindPgMediaRows` in pixshaft-api).
- *  - Peer's photo message (`msg.uid != selfUid`): downloads original images to a temp dir
+ *  - Peer's photo message (`authorUid != selfUid`): downloads original images to a temp dir
  *    and re-uploads under `selfUid` so target recipients pass ACL checks, always cleaning
  *    temp files in `finally`.
  */
@@ -578,13 +874,23 @@ private class DefaultChatForwardMediaPreparer(
     private val appContext: Context,
 ) : ChatForwardMediaPreparer {
 
-    override suspend fun prepareMediaIds(msg: ChatMessageEntity, selfUid: Long): List<String> {
-        val ref = msg.clientMsgId?.takeIf { it.isNotBlank() } ?: return emptyList()
-        val attachments = ChatImageViewer.images(msg.uid, ref).take(9)
+    override suspend fun prepareMediaIds(
+        authorUid: Long,
+        messageRef: String,
+        selfUid: Long,
+        indices: List<Int>?,
+    ): List<String> {
+        if (authorUid <= 0L || messageRef.isBlank()) return emptyList()
+        val allAttachments = ChatImageViewer.images(authorUid, messageRef).take(9)
+        val attachments = if (indices != null) {
+            indices.mapNotNull { idx -> allAttachments.getOrNull(idx) }
+        } else {
+            allAttachments
+        }
         if (attachments.isEmpty()) return emptyList()
 
         // Fast path: sender already owns these ready media rows.
-        if (msg.uid == selfUid) {
+        if (authorUid == selfUid) {
             return attachments.map { it.mediaId }
         }
 

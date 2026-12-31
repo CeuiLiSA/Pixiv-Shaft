@@ -54,9 +54,13 @@ data class ChatForwardItem(
     val stickerId: Long? = null,
     val illustId: Long? = null,
     val attachmentRef: ChatForwardAttachmentRef? = null,
+    val bundledMediaIndices: List<Int> = emptyList(),
     val quote: ChatForwardQuote? = null,
     val nestedRecord: ChatForwardRecord? = null,
 ) {
+    val hasPhotoAttachment: Boolean
+        get() = bundledMediaIndices.isNotEmpty() || attachmentRef != null
+
     /**
      * Project this record item back into a synthetic [ChatMessageEntity] so forwarding a single
      * item straight out of the chat-record detail viewer reuses the exact same [ChatForwardManager]
@@ -99,7 +103,7 @@ data class ChatForwardRecord(
         items.take(maxLines).map { item ->
             val snippet = when {
                 item.nestedRecord != null -> "$recordPrefix ${item.nestedRecord.title}"
-                item.attachmentRef != null -> imagePlaceholder
+                item.hasPhotoAttachment -> imagePlaceholder
                 item.stickerId != null -> stickerPlaceholder
                 else -> item.text.replace('\n', ' ').trim().ifEmpty { imagePlaceholder }
             }
@@ -244,6 +248,10 @@ object ChatForwardRecordCodec {
         return dmTitleBuilder(safeSelf, safePeer).trim().take(MAX_TITLE_CHARS)
     }
 
+    /** True when [name] is the server's default anonymous fallback (`匿名_<uid>`). */
+    fun isDefaultAnonymousName(name: String?, uid: Long): Boolean =
+        name != null && uid > 0L && name == "匿名_$uid"
+
     fun isForwardRecord(rawText: String?): Boolean =
         rawText != null && rawText.contains(PAYLOAD_MARKER)
 
@@ -289,16 +297,33 @@ object ChatForwardRecordCodec {
                 msg.stickerId != null -> stickerPlaceholder
                 else -> msg.text.orEmpty()
             }
-            val attachmentRef = if (msg.hasAttachment && !msg.clientMsgId.isNullOrBlank()) {
+            val attachmentRef = if (nested == null && msg.hasAttachment && !msg.clientMsgId.isNullOrBlank()) {
                 ChatForwardAttachmentRef(authorUid = msg.uid, messageRef = msg.clientMsgId)
             } else {
                 null
             }
             val quote = if (msg.replyToCmid != null) {
+                val rawQuoteName = msg.replyToDisplayName?.takeIf { it.isNotBlank() }
+                val customQuoteName = rawQuoteName?.takeUnless {
+                    msg.replyToUid != null && isDefaultAnonymousName(it, msg.replyToUid)
+                }
                 val quoteName = when {
-                    msg.replyToUid == selfUid -> selfDisplayName?.takeIf { it.isNotBlank() } ?: "匿名_$selfUid"
-                    !msg.replyToDisplayName.isNullOrBlank() -> msg.replyToDisplayName
-                    !isGlobalRoom && !peerDisplayName.isNullOrBlank() -> peerDisplayName
+                    msg.replyToUid == selfUid ->
+                        if (!isGlobalRoom) {
+                            customQuoteName
+                                ?: selfDisplayName?.takeIf { it.isNotBlank() }
+                                ?: rawQuoteName
+                                ?: "匿名_$selfUid"
+                        } else {
+                            rawQuoteName ?: selfDisplayName?.takeIf { it.isNotBlank() } ?: "匿名_$selfUid"
+                        }
+                    !isGlobalRoom ->
+                        customQuoteName
+                            ?: peerDisplayName?.takeIf { it.isNotBlank() }
+                            ?: rawQuoteName
+                            ?: msg.replyToUid?.let { "匿名_$it" }
+                            ?: ""
+                    rawQuoteName != null -> rawQuoteName
                     msg.replyToUid != null -> "匿名_${msg.replyToUid}"
                     else -> ""
                 }
@@ -342,15 +367,17 @@ object ChatForwardRecordCodec {
             maxTextLen = Int.MAX_VALUE,
             nestedDepthRemaining = MAX_NESTED_DEPTH,
             includeQuotes = true,
+            includeRedundantAttachmentRef = true,
         ).toString()
         if (fullJson.length <= budget) return header + fullJson
 
-        // Pass 2: flatten nested records to summary (keep nested preview lines)
+        // Pass 2: flatten nested records to summary (keep nested preview lines, drop redundant `a` when `ai` exists)
         val flatNestedJson = serializeRecordObject(
             record = record.copy(title = cleanTitle),
             maxTextLen = Int.MAX_VALUE,
             nestedDepthRemaining = 1,
             includeQuotes = true,
+            includeRedundantAttachmentRef = false,
         ).toString()
         if (flatNestedJson.length <= budget) return header + flatNestedJson
 
@@ -361,6 +388,7 @@ object ChatForwardRecordCodec {
                 maxTextLen = cap,
                 nestedDepthRemaining = 0,
                 includeQuotes = cap >= 80,
+                includeRedundantAttachmentRef = false,
             ).toString()
             if (trimmedJson.length <= budget) return header + trimmedJson
         }
@@ -383,6 +411,7 @@ object ChatForwardRecordCodec {
                 maxTextLen = 40,
                 nestedDepthRemaining = 0,
                 includeQuotes = false,
+                includeRedundantAttachmentRef = false,
             ).toString()
             if (json.length <= budget) {
                 bestJson = json
@@ -401,6 +430,7 @@ object ChatForwardRecordCodec {
             maxTextLen = 24,
             nestedDepthRemaining = 0,
             includeQuotes = false,
+            includeRedundantAttachmentRef = false,
         ).toString()
         return header + finalJson
     }
@@ -420,6 +450,7 @@ object ChatForwardRecordCodec {
             maxTextLen = Int.MAX_VALUE,
             nestedDepthRemaining = MAX_NESTED_DEPTH + 1,
             includeQuotes = true,
+            includeRedundantAttachmentRef = true,
         ).toString()
 
     fun fromJson(json: String?): ChatForwardRecord? {
@@ -485,7 +516,7 @@ object ChatForwardRecordCodec {
                 val time = timeFmt.format(Date(item.ts))
                 val body = when {
                     item.nestedRecord != null -> "$recordPrefix ${item.nestedRecord.title}"
-                    item.attachmentRef != null -> imagePlaceholder
+                    item.hasPhotoAttachment -> imagePlaceholder
                     item.stickerId != null -> stickerPlaceholder
                     else -> item.text
                 }
@@ -501,13 +532,26 @@ object ChatForwardRecordCodec {
         peerDisplayName: String?,
         isGlobalRoom: Boolean,
     ): String {
+        val raw = msg.displayName?.takeIf { it.isNotBlank() }
+        val custom = raw?.takeUnless { isDefaultAnonymousName(it, msg.uid) }
         if (msg.uid == selfUid) {
-            return msg.displayName?.takeIf { it.isNotBlank() }
+            if (!isGlobalRoom) {
+                return custom
+                    ?: selfDisplayName?.takeIf { it.isNotBlank() }
+                    ?: raw
+                    ?: "匿名_$selfUid"
+            }
+            return raw
                 ?: selfDisplayName?.takeIf { it.isNotBlank() }
                 ?: "匿名_$selfUid"
         }
-        return msg.displayName?.takeIf { it.isNotBlank() }
-            ?: if (!isGlobalRoom && !peerDisplayName.isNullOrBlank()) peerDisplayName else "匿名_${msg.uid}"
+        if (!isGlobalRoom) {
+            return custom
+                ?: peerDisplayName?.takeIf { it.isNotBlank() }
+                ?: raw
+                ?: "匿名_${msg.uid}"
+        }
+        return raw ?: "匿名_${msg.uid}"
     }
 
     private fun serializeRecordObject(
@@ -515,6 +559,7 @@ object ChatForwardRecordCodec {
         maxTextLen: Int,
         nestedDepthRemaining: Int,
         includeQuotes: Boolean,
+        includeRedundantAttachmentRef: Boolean,
     ): JsonObject {
         val senders = ArrayList<Pair<Long, String>>()
         val senderIndex = HashMap<Pair<Long, String>, Int>()
@@ -545,11 +590,18 @@ object ChatForwardRecordCodec {
 
             item.stickerId?.let { mObj.addProperty("st", it) }
             item.illustId?.let { mObj.addProperty("il", it) }
-            item.attachmentRef?.let { att ->
-                val aArr = JsonArray()
-                aArr.add(att.authorUid)
-                aArr.add(att.messageRef)
-                mObj.add("a", aArr)
+            if (item.bundledMediaIndices.isNotEmpty()) {
+                val aiArr = JsonArray()
+                item.bundledMediaIndices.forEach { idx -> aiArr.add(idx) }
+                mObj.add("ai", aiArr)
+            }
+            if (includeRedundantAttachmentRef || item.bundledMediaIndices.isEmpty()) {
+                item.attachmentRef?.let { att ->
+                    val aArr = JsonArray()
+                    aArr.add(att.authorUid)
+                    aArr.add(att.messageRef)
+                    mObj.add("a", aArr)
+                }
             }
             if (includeQuotes) {
                 item.quote?.let { q ->
@@ -568,6 +620,7 @@ object ChatForwardRecordCodec {
                             maxTextLen = minOf(maxTextLen, 80),
                             nestedDepthRemaining = nestedDepthRemaining - 1,
                             includeQuotes = false,
+                            includeRedundantAttachmentRef = includeRedundantAttachmentRef,
                         ),
                     )
                 } else {
@@ -677,6 +730,14 @@ object ChatForwardRecordCodec {
                     null
                 }
             }
+            val bundledMediaIndices = mObj.get("ai")?.takeIf { it.isJsonArray }?.asJsonArray?.let { arr ->
+                buildList(arr.size()) {
+                    for (idxEl in arr) {
+                        val idx = idxEl.asIntOrNull()
+                        if (idx != null && idx >= 0) add(idx)
+                    }
+                }
+            }.orEmpty()
             val quote = mObj.get("q")?.takeIf { it.isJsonArray }?.asJsonArray?.let { arr ->
                 if (arr.size() >= 1) {
                     val qName = arr.get(0)?.asStringOrNull().orEmpty()
@@ -698,6 +759,7 @@ object ChatForwardRecordCodec {
                     stickerId = stickerId,
                     illustId = illustId,
                     attachmentRef = attachmentRef,
+                    bundledMediaIndices = bundledMediaIndices,
                     quote = quote,
                     nestedRecord = nested,
                 ),

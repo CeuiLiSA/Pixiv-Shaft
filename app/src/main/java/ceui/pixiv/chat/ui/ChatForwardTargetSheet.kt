@@ -75,6 +75,7 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
 
     private val repo = ChatConversationsRepository()
     private val avatarCache = HashMap<Long, String?>()
+    private val nameCache = HashMap<Long, String?>()
     private val pendingAvatars = HashSet<Long>()
     private val avatarJobs = ArrayList<Job>()
 
@@ -137,8 +138,38 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         val text1 = ContextCompat.getColor(ctx, R.color.v3_text_1)
         val text2 = ContextCompat.getColor(ctx, R.color.v3_text_2)
         val hairline = maxOf(1, dp(0.5f))
+        val listHeight = minOf((resources.displayMetrics.heightPixels * 0.52f).toInt(), dp(420f))
 
-        val root = LinearLayout(ctx).apply {
+        lateinit var contentHost: FrameLayout
+        val root = object : LinearLayout(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                    val avail = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
+                    var fixed = 0
+                    for (i in 0 until childCount) {
+                        val child = getChildAt(i)
+                        if (child === contentHost || child.visibility == GONE) continue
+                        measureChildWithMargins(
+                            child,
+                            widthMeasureSpec,
+                            0,
+                            MeasureSpec.makeMeasureSpec(avail.coerceAtLeast(0), MeasureSpec.AT_MOST),
+                            0,
+                        )
+                        val lp = child.layoutParams as MarginLayoutParams
+                        fixed += child.measuredHeight + lp.topMargin + lp.bottomMargin
+                    }
+                    val remaining = (avail - fixed).coerceAtLeast(dp(120f))
+                    val targetHeight = minOf(listHeight, remaining)
+                    if (contentHost.layoutParams.height != targetHeight) {
+                        contentHost.layoutParams.height = targetHeight
+                    }
+                } else if (contentHost.layoutParams.height != listHeight) {
+                    contentHost.layoutParams.height = listHeight
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(2f), dp(16f), dp(14f))
         }
@@ -305,8 +336,7 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         )
 
         // Content stack (List / Loading / Empty / Error)
-        val listHeight = minOf((resources.displayMetrics.heightPixels * 0.52f).toInt(), dp(420f))
-        val contentHost = FrameLayout(ctx)
+        contentHost = FrameLayout(ctx)
 
         val adapter = TargetAdapter(
             palette = palette,
@@ -327,7 +357,7 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
             clipToPadding = false
             setPadding(0, dp(10f), 0, dp(6f))
         }.also { recyclerView = it }
-        contentHost.addView(rv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
+        contentHost.addView(rv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val spinner = CircularProgressIndicator(ctx).apply {
             isIndeterminate = true
@@ -339,7 +369,7 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         val loadingWrap = FrameLayout(ctx).apply {
             addView(spinner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }.also { loadingView = it }
-        contentHost.addView(loadingWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
+        contentHost.addView(loadingWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val emptyTv = TextView(ctx).apply {
             setText(R.string.chat_forward_target_empty)
@@ -348,7 +378,7 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
             gravity = Gravity.CENTER
             isVisible = false
         }.also { emptyView = it }
-        contentHost.addView(emptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
+        contentHost.addView(emptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val errCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -376,8 +406,8 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
                 topMargin = dp(12f)
             },
         )
-        contentHost.addView(errCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
-        root.addView(contentHost)
+        contentHost.addView(errCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(contentHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
 
         // Multi-recipient confirmation bar (shown only when `多选` mode is active)
         val confirmBar = LinearLayout(ctx).apply {
@@ -554,17 +584,26 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
                 val page = repo.load(uid = uid, cursor = null, limit = 80)
                 if (!isAdded) return@launch
                 val localized = page.items.map { entry ->
-                    val titled = if (entry.title == ChatConversationsRepository.CONVENTION_GLOBAL_TITLE) {
+                    val peerUid = entry.peerUid
+                    var updated = if (entry.title == ChatConversationsRepository.CONVENTION_GLOBAL_TITLE) {
                         entry.copy(title = strGlobalTitle)
                     } else {
                         entry
                     }
-                    val cached = titled.peerUid?.let { avatarCache[it] }
-                    if (cached != null) titled.copy(avatarUrl = cached) else titled
+                    if (peerUid != null) {
+                        val cachedAvatar = avatarCache[peerUid]
+                        val cachedName = nameCache[peerUid]
+                        if (cachedAvatar != null) updated = updated.copy(avatarUrl = cachedAvatar)
+                        if (!cachedName.isNullOrBlank() && ChatForwardRecordCodec.isDefaultAnonymousName(updated.title, peerUid)) {
+                            updated = updated.copy(title = cachedName)
+                        }
+                    }
+                    updated
                 }
                 allEntries = localized
                 loadingView?.isVisible = false
                 recyclerView?.isVisible = true
+                updateDirectUidCandidate(currentQuery, currentRoom)
                 rebuildRows(currentRoom)
                 fetchMissingAvatars(localized, currentRoom)
             } catch (e: CancellationException) {
@@ -585,23 +624,47 @@ class ChatForwardTargetSheet : AppCompatDialogFragment() {
         for (peer in peers) {
             pendingAvatars += peer
             val job = lifecycleScope.launch {
-                val url = try {
-                    Client.appApi.getUserProfile(peer).user?.profile_image_urls?.findMaxSizeUrl()
+                val user = try {
+                    Client.appApi.getUserProfile(peer).user
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
                 }
+                val url = user?.profile_image_urls?.findMaxSizeUrl()
+                val realName = user?.name?.takeIf { it.isNotBlank() }
                 pendingAvatars -= peer
                 avatarCache[peer] = url
-                if (url != null && isAdded) {
+                nameCache[peer] = realName
+                if ((url != null || realName != null) && isAdded) {
                     allEntries = allEntries.map { e ->
-                        if (e.peerUid == peer && e.avatarUrl == null) e.copy(avatarUrl = url) else e
+                        if (e.peerUid != peer) {
+                            e
+                        } else {
+                            val nextAvatar = if (e.avatarUrl == null && url != null) url else e.avatarUrl
+                            val nextTitle = if (realName != null && ChatForwardRecordCodec.isDefaultAnonymousName(e.title, peer)) {
+                                realName
+                            } else {
+                                e.title
+                            }
+                            if (nextAvatar != e.avatarUrl || nextTitle != e.title) {
+                                e.copy(avatarUrl = nextAvatar, title = nextTitle)
+                            } else {
+                                e
+                            }
+                        }
                     }
                     val dmKey = "dm:$peer"
                     (selectedTargets[dmKey] as? ForwardTarget.DirectMessage)?.let { existing ->
-                        if (existing.avatarUrl == null) {
-                            selectedTargets[dmKey] = existing.copy(avatarUrl = url)
+                        val nextAvatar = if (existing.avatarUrl == null && url != null) url else existing.avatarUrl
+                        val nextTitle = if (realName != null && ChatForwardRecordCodec.isDefaultAnonymousName(existing.title, peer)) {
+                            realName
+                        } else {
+                            existing.title
+                        }
+                        if (nextAvatar != existing.avatarUrl || nextTitle != existing.title) {
+                            selectedTargets[dmKey] = existing.copy(avatarUrl = nextAvatar, title = nextTitle)
+                            cachedPalette?.let(::refreshMultiBar)
                         }
                     }
                     rebuildRows(currentRoom)

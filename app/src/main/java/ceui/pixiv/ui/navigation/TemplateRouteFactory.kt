@@ -653,7 +653,9 @@ object TemplateRouteFactory {
             // 显式「打开全员公屏」入口：会话列表点 Global 行用。不带 peer_uid 走 CHAT 会回到列表本身。
             TemplateRoute.CHAT_GLOBAL_ROOM -> DemoChatListFragment()
             TemplateRoute.CHAT_FORWARD_DETAIL -> ChatForwardDetailFragment.newInstance(
-                intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_JSON).orEmpty(),
+                recordJson = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_JSON).orEmpty(),
+                ownerUid = intent.getLongExtra(ChatForwardDetailFragment.ARG_RECORD_OWNER_UID, 0L),
+                messageRef = intent.getStringExtra(ChatForwardDetailFragment.ARG_RECORD_MESSAGE_REF),
             )
             TemplateRoute.PLAZA -> PlazaFragment().apply {
                 val objId = intent.getLongExtra(PlazaFragment.ARG_OBJECT_ID, 0L)

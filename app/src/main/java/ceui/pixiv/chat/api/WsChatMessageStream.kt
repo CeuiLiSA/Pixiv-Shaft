@@ -57,6 +57,14 @@ class WsChatMessageStream(
     )
     val globalSendStateFrames: Flow<ChatFrame.GlobalSendState> get() = _globalSendStateFrames
 
+    // Direct always-on fan-out of decoded msg frames. Subscribing with
+    // CoroutineStart.UNDISPATCHED attaches synchronously before any outbound
+    // WS send, avoiding the flatMapLatest inner-collector startup race.
+    private val _msgFrames = MutableSharedFlow<ChatFrame.Msg>(
+        replay = 0, extraBufferCapacity = 64,
+    )
+    val msgFrames: Flow<ChatFrame.Msg> get() = _msgFrames
+
     override fun observe(room: String): Flow<ChatMessageEntity> =
         incoming
             .filterIsInstance<IncomingMessage.Text>()
@@ -110,6 +118,7 @@ class WsChatMessageStream(
                     frame.illustId?.toString() ?: "-",
                     frame.text?.take(80) ?: "-",
                 )
+                _msgFrames.tryEmit(frame)
             }
             is ChatFrame.Err -> {
                 Timber.tag(TAG).w("⇣ err code=%s cmid=%s", frame.code, frame.clientMsgId ?: "-")

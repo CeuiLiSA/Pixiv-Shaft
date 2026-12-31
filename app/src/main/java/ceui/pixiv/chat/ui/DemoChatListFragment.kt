@@ -344,7 +344,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                     Toaster.showShort(getString(R.string.chat_multi_range_selected, added))
                 }
             },
-            onForwardRecordClick = { record -> openForwardRecordDetail(record) },
+            onForwardRecordClick = { msg, record -> openForwardRecordDetail(msg, record) },
         ).also { this.chatAdapter = it }
         val footerAdapter = PagingFooterAdapter().apply {
             onRetry = { viewModel.retryPaging() }
@@ -720,7 +720,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         val selfUid = SessionManager.loggedInUid
         if (selfUid <= 0L) return
         val selfDisplayName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
-        val peerDisplayName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() }
+        val peerDisplayName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
         val newestFirst = viewModel.messages.value
 
         if (viewModel.multiSelect.value.active) {
@@ -751,9 +751,10 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                 selfUid = selfUid,
                 imageFallbackText = getString(R.string.chat_image_message),
                 stickerFallbackText = getString(R.string.sticker_message),
+                recordPrefix = getString(R.string.chat_forward_record_prefix),
             )
         }
-        if (targets.any { it.roomId(selfUid) == viewModel.room }) {
+        if (targets.any { it.peerUid != selfUid && it.roomId(selfUid) == viewModel.room }) {
             scrollToBottomOnNextUpdate = true
         }
     }
@@ -780,12 +781,14 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         val selfUid = SessionManager.loggedInUid
         val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
             ?: getString(R.string.chat_self_label)
+        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
         return orderedMessages.take(maxLines).map { msg ->
+            val raw = msg.displayName?.takeIf { it.isNotBlank() }
+            val custom = raw?.takeUnless { ChatForwardRecordCodec.isDefaultAnonymousName(it, msg.uid) }
             val sender = when {
-                msg.uid == selfUid -> msg.displayName?.takeIf { it.isNotBlank() } ?: selfName
-                !msg.displayName.isNullOrBlank() -> msg.displayName
-                !isGlobalRoom && baseTitle.isNotBlank() -> baseTitle
-                else -> "匿名_${msg.uid}"
+                msg.uid == selfUid -> if (!isGlobalRoom) custom ?: selfName else raw ?: selfName
+                !isGlobalRoom -> custom ?: peerName ?: raw ?: "匿名_${msg.uid}"
+                else -> raw ?: "匿名_${msg.uid}"
             }
             "$sender: ${singlePreviewSnippet(msg)}"
         }
@@ -803,7 +806,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
         if (selected.isEmpty()) return
         val selfUid = SessionManager.loggedInUid
         val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
-        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() }
+        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
         val text = ChatForwardRecordCodec.formatCopyTranscript(
             messages = selected,
             newestFirstOrder = viewModel.messages.value,
@@ -838,9 +841,16 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
             .show()
     }
 
-    private fun openForwardRecordDetail(record: ChatForwardRecord) {
+    private fun openForwardRecordDetail(msg: ChatMessageEntity, record: ChatForwardRecord) {
         val ctx = context ?: return
-        startActivity(ChatForwardDetailFragment.buildIntent(ctx, record))
+        startActivity(
+            ChatForwardDetailFragment.buildIntent(
+                context = ctx,
+                record = record,
+                ownerUid = msg.uid,
+                messageRef = msg.clientMsgId,
+            ),
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1146,7 +1156,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list) {
                     WitHaptics.reject(binding.root)
                     val errText = event.serverMessage?.takeIf { it.isNotBlank() }
                         ?: when (event.reasonCode) {
-                            ChatForwardManager.CODE_DISCONNECTED -> getString(R.string.chat_forward_not_connected)
+                            ChatForwardManager.CODE_DISCONNECTED,
+                            ChatForwardManager.CODE_ACCOUNT_MISMATCH -> getString(R.string.chat_forward_not_connected)
                             else -> friendlyChatErrorMessage(ChatFrame.Err(event.reasonCode, null, null))
                         }
                     Toaster.showShort(errText)

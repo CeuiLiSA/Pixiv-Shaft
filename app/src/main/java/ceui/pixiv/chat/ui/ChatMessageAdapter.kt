@@ -79,7 +79,7 @@ class ChatMessageAdapter(
     /** Long-press on a row while already in multi-select mode → range select up to that row. */
     private val onRangeSelect: ((ChatMessageEntity) -> Unit)? = null,
     /** Tap on a combined-forward 「聊天记录」 card → open detail viewer. */
-    private val onForwardRecordClick: ((ChatForwardRecord) -> Unit)? = null,
+    private val onForwardRecordClick: ((ChatMessageEntity, ChatForwardRecord) -> Unit)? = null,
 ) : BaseListAdapter<ChatMessageEntity, ChatMessageAdapter.BubbleHolder>(
     keyedDiffCallback(keySelector = { it.localKey })
 ) {
@@ -378,7 +378,7 @@ class ChatMessageAdapter(
             onQuoteClick: ((quotedLocalKey: String) -> Unit)?,
             selectionMode: Boolean = false,
             isSelected: Boolean = false,
-            onForwardRecordClick: ((ChatForwardRecord) -> Unit)? = null,
+            onForwardRecordClick: ((ChatMessageEntity, ChatForwardRecord) -> Unit)? = null,
         ) {
             val ctx = itemView.context
             val d = ctx.resources.displayMetrics.density
@@ -387,7 +387,7 @@ class ChatMessageAdapter(
             // A recycled holder may still be mid-flash from a jump-to-quote.
             cancelFlash()
 
-            val forwardRecord = if (msg.stickerId == null && !msg.hasAttachment &&
+            val forwardRecord = if (msg.stickerId == null &&
                 ChatForwardRecordCodec.isForwardRecord(text)
             ) {
                 ChatForwardRecordCodec.decode(text)
@@ -397,11 +397,13 @@ class ChatMessageAdapter(
 
             // Content: cap bubble width at ~70% of the screen (narrow phones →
             // tablets stay balanced), render pure-emoji messages jumbo & bubble-
-            // less, linkify URLs, and render combined-forward bundles as V3 cards.
-            val showPlainText = msg.stickerId == null && !msg.hasAttachment && forwardRecord == null
+            // less, linkify URLs, and render combined-forward bundles as V3 cards
+            // (even when the combined message carries bundled photo attachments).
+            val showAttachment = msg.hasAttachment && forwardRecord == null
+            val showPlainText = msg.stickerId == null && !showAttachment && forwardRecord == null
             tvContent.text = if (showPlainText) text else ""
             tvContent.visibility = if (showPlainText) View.VISIBLE else View.GONE
-            attachmentView.bind(msg.takeIf { it.hasAttachment })
+            attachmentView.bind(msg.takeIf { showAttachment })
             if (forwardRecord != null) {
                 forwardCardView.visibility = View.VISIBLE
                 forwardCardView.bind(forwardRecord, palette)
@@ -431,7 +433,7 @@ class ChatMessageAdapter(
             // A quoted message forces the bubble chrome even for pure-emoji text —
             // the quote block needs a surface to sit on.
             val jumbo = showPlainText && !msg.isReply && isJumboEmoji(text)
-            val bareContent = msg.stickerId != null || msg.hasAttachment || jumbo
+            val bareContent = msg.stickerId != null || showAttachment || jumbo
             val cardSurface = forwardRecord != null
             tvContent.setTextColor(if (isSent && !bareContent && !cardSurface) Color.WHITE
                 else ContextCompat.getColor(ctx, R.color.v3_text_1))
@@ -514,16 +516,17 @@ class ChatMessageAdapter(
                 bubble.isClickable = true
                 bubble.setOnClickListener { v ->
                     WitHaptics.selection(v)
-                    onForwardRecordClick?.invoke(forwardRecord!!)
+                    onForwardRecordClick?.invoke(msg, forwardRecord!!)
                 }
                 bubble.setOnLongClickListener { v ->
                     WitHaptics.prepareLongClick(v)
                     itemView.performLongClick()
                 }
             } else {
-                bubble.isClickable = false
                 bubble.setOnClickListener(null)
                 bubble.setOnLongClickListener(null)
+                bubble.isClickable = false
+                bubble.isLongClickable = false
                 if (isSent) {
                     if (bareContent) {
                         bubble.background = null
