@@ -1,7 +1,9 @@
 package ceui.pixiv.workmeta
 
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteStatement
 import com.google.gson.JsonObject
+import java.io.Closeable
 
 internal data class WorkEngagement(val views: Int?, val bookmarks: Int?)
 
@@ -28,27 +30,56 @@ internal data class EngagementObservation(val counts: WorkEngagement, val record
     }
 }
 
-internal fun SQLiteDatabase.writeWorkEngagement(key: WorkMetadataKey, observation: EngagementObservation) {
-    val (views, bookmarks) = observation.counts
-    // The two fields can arrive independently. Record order even when the count itself is unchanged.
-    val order = observation.order
-    execSQL(
+internal class WorkEngagementWriter(db: SQLiteDatabase) : Closeable {
+    private val insert = db.compileStatement(
         """INSERT OR IGNORE INTO work_metadata_engagement(kind, work_id, views, view_order, bookmarks, bookmark_order)
-            VALUES (?, ?, ?, ?, ?, ?)""",
-        arrayOf<Any?>(key.kind.storageName, key.id, views, if (views == null) 0L else order,
-            bookmarks, if (bookmarks == null) 0L else order),
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)""",
     )
-    if (views != null) {
-        execSQL(
-            "UPDATE work_metadata_engagement SET views = ?, view_order = ? WHERE kind = ? AND work_id = ? AND view_order < ?",
-            arrayOf<Any>(views, order, key.kind.storageName, key.id, order),
+    private val update = lazy(LazyThreadSafetyMode.NONE) {
+        db.compileStatement(
+            """UPDATE work_metadata_engagement SET
+                    views = CASE WHEN view_order < ?4 THEN ?3 ELSE views END,
+                    view_order = MAX(view_order, ?4),
+                    bookmarks = CASE WHEN bookmark_order < ?6 THEN ?5 ELSE bookmarks END,
+                    bookmark_order = MAX(bookmark_order, ?6)
+                WHERE kind = ?1 AND work_id = ?2 AND (view_order < ?4 OR bookmark_order < ?6)""",
         )
     }
-    if (bookmarks != null) {
-        execSQL(
-            "UPDATE work_metadata_engagement SET bookmarks = ?, bookmark_order = ? WHERE kind = ? AND work_id = ? AND bookmark_order < ?",
-            arrayOf<Any>(bookmarks, order, key.kind.storageName, key.id, order),
-        )
+
+    fun write(key: WorkMetadataKey, views: EngagementObservation?, bookmarks: EngagementObservation?) {
+        insert.bind(key, views, bookmarks)
+        // Use the changed-row count because the table has no rowid.
+        if (insert.executeUpdateDelete() != 0) return
+
+        update.value.apply {
+            bind(key, views, bookmarks)
+            execute()
+        }
+    }
+
+    private fun SQLiteStatement.bind(key: WorkMetadataKey, views: EngagementObservation?, bookmarks: EngagementObservation?) {
+        bindString(1, key.kind.storageName)
+        bindLong(2, key.id)
+        bindCount(3, views?.counts?.views, views?.order ?: 0L)
+        bindCount(5, bookmarks?.counts?.bookmarks, bookmarks?.order ?: 0L)
+    }
+
+    private fun SQLiteStatement.bindCount(index: Int, value: Int?, order: Long) {
+        if (value == null) {
+            bindNull(index)
+            bindLong(index + 1, 0L)
+        } else {
+            bindLong(index, value.toLong())
+            bindLong(index + 1, order)
+        }
+    }
+
+    override fun close() {
+        try {
+            insert.close()
+        } finally {
+            if (update.isInitialized()) update.value.close()
+        }
     }
 }
 

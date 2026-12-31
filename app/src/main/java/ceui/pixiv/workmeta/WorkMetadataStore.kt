@@ -371,7 +371,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         val pin = Pin(reference, consumer)
         db.writeTransaction {
             writePins(db, listOf(pin))
-            observations.forEach { db.writeWorkEngagement(reference.key, it) }
+            if (observations.isNotEmpty()) WorkEngagementWriter(db).use { writer ->
+                observations.forEach { writer.write(reference.key, it, it) }
+            }
         }
         knownPins.put(pin, Unit)
         invalidateSharedCandidates(listOf(pin))
@@ -861,12 +863,18 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 if (pinsToInsert.isNotEmpty()) writePins(db, pinsToInsert)
                 if (acknowledgements.isNotEmpty()) deletePublishedDownloads(db, acknowledgements)
                 if (downloads.isNotEmpty()) writeDownloadJournal(db, downloads)
-                for ((key, requests) in observations) {
-                    val samples = requests.mapNotNull(PutRequest::engagement)
-                    val views = samples.filter { it.counts.views != null }.maxByOrNull(EngagementObservation::order)
-                    val bookmarks = samples.filter { it.counts.bookmarks != null }.maxByOrNull(EngagementObservation::order)
-                    if (views != null) db.writeWorkEngagement(key, views)
-                    if (bookmarks != null && bookmarks !== views) db.writeWorkEngagement(key, bookmarks)
+                if (observations.isNotEmpty()) WorkEngagementWriter(db).use { writer ->
+                    for ((key, requests) in observations) {
+                        val samples = requests.mapNotNull(PutRequest::engagement)
+                        val views = samples.filter { it.counts.views != null }.maxByOrNull(EngagementObservation::order)
+                        val bookmarks = samples.filter { it.counts.bookmarks != null }.maxByOrNull(EngagementObservation::order)
+                        if (views == null && bookmarks == null) continue
+                        // The view sample was applied first and won ties when it also carried bookmarks.
+                        val selectedBookmarks = views?.takeIf {
+                            it.counts.bookmarks != null && it.order == bookmarks?.order
+                        } ?: bookmarks
+                        writer.write(key, views, selectedBookmarks)
+                    }
                 }
             }
         }

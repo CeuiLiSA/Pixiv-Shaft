@@ -62,6 +62,27 @@ class WorkMetadataStoreTest {
         assertEquals(count, store.pins("owner:", null, 128).size)
     }
 
+    @Test fun engagementBatchKeepsIndependentOrderAndTheExistingTieRule() {
+        val json = """{"id":42,"title":"Work"}"""
+        fun sample(views: Int?, bookmarks: Int?, time: Long, fetchedAt: Long = 0) =
+            WorkMetadataStore.SnapshotInput(key, json, "history:row:11:illust", time,
+                EngagementObservation(WorkEngagement(views, bookmarks), time, fetchedAt))
+
+        store.putSnapshots(listOf(sample(null, 3, 20), sample(5, 7, 20)))
+        assertEquals(WorkEngagement(5, 7), store.readEngagement(setOf(key))[key])
+
+        store.putSnapshots(listOf(sample(90, 90, 19)))
+        assertEquals(WorkEngagement(5, 7), store.readEngagement(setOf(key))[key])
+
+        val snapshot = store.putSnapshots(listOf(sample(5, null, 21, fetchedAt = 10), sample(null, 0, 31))).first()
+        assertEquals(WorkEngagement(5, 0), store.readEngagement(setOf(key))[key])
+
+        assertTrue(store.retainSharedSnapshot(WorkMetadataStore.Reference(key, snapshot.revision), "downloads",
+            listOf(EngagementObservation(WorkEngagement(99, null), 100),
+                EngagementObservation(WorkEngagement(null, 2), 32))))
+        assertEquals(WorkEngagement(5, 2), store.readEngagement(setOf(key))[key])
+    }
+
     @Test fun warmedPinsAndValuesCanBeRemovedAndWrittenAgain() {
         val json = """{"id":42,"title":"Snapshot"}"""
         val original = store.putSnapshot(key, json, "owner:first")
