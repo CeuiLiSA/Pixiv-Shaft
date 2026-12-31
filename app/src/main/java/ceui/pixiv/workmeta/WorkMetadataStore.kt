@@ -1,11 +1,12 @@
 package ceui.pixiv.workmeta
 
-import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.database.sqlite.SQLiteStatement
 import android.os.CancellationSignal
+import android.util.LruCache
 import androidx.annotation.WorkerThread
 import com.github.luben.zstd.ZstdCompressCtx
 import com.github.luben.zstd.ZstdDecompressCtx
@@ -13,6 +14,12 @@ import com.github.luben.zstd.ZstdDictCompress
 import com.github.luben.zstd.ZstdDictDecompress
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,6 +41,16 @@ data class WorkMetadataKey(val kind: Kind, val id: Long) {
 class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context) {
     private val database = ValuesDatabase(context)
     private val databaseFile = context.getDatabasePath(DATABASE_NAME)
+    private val writer = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread(task, "work-metadata-writer").apply { isDaemon = true }
+    }
+    // Reserve before encoding, so a backlog does not pile up additional UTF-8 buffers.
+    private val pendingPayloadBytes = Semaphore(MAX_PENDING_PAYLOAD_BYTES, true)
+    @Volatile private var openedDatabase: SQLiteDatabase? = null
+
+    // Cache only committed state. All data mutations and cache invalidations run on writer.
+    private val knownVersions = LruCache<Reference, Version>(512)
+    private val knownPins = LruCache<Pin, Unit>(1024)
 
     private class Dictionary(loadBytes: () -> ByteArray) {
         private val bytes by lazy(loadBytes)
@@ -61,7 +78,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     internal fun read(key: WorkMetadataKey, revision: String, timing: ReadTiming?): String? =
         measureQuery(timing) {
-            database.readableDatabase.query(
+            readDatabase().query(
                 TABLE, arrayOf("codec", "dictionary_id", "raw_size", "payload"),
                 KEY_WHERE, key.args(revision), null, null, null,
             ).use { cursor ->
@@ -103,7 +120,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }.toTypedArray()
 
         measureQuery(timing) {
-            database.readableDatabase.rawQuery(sql, args).use { cursor ->
+            readDatabase().rawQuery(sql, args).use { cursor ->
                 while (cursor.moveToNext()) {
                     val reference = batch[cursor.getInt(0)]
                     readSafely(reference) {
@@ -159,7 +176,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
      * Identical bytes are only compressed and written once per revision.
      */
     fun putCurrent(key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumer: String) {
-        put(key, CURRENT, json, completeness, observedAt, setOf(consumer))
+        put(key, json, completeness, observedAt, setOf(consumer), snapshot = false)
     }
 
     data class Snapshot(val revision: String, val addedBytes: Int)
@@ -168,10 +185,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     fun putSnapshot(key: WorkMetadataKey, json: String, consumer: String): Snapshot =
         putSnapshot(key, json, setOf(consumer))
 
-    internal fun putSnapshot(key: WorkMetadataKey, json: String, consumers: Set<String>): Snapshot {
-        val revision = fingerprint(json.toByteArray(Charsets.UTF_8))
-        return Snapshot(revision, put(key, revision, json, 0, 0, consumers))
-    }
+    internal fun putSnapshot(key: WorkMetadataKey, json: String, consumers: Set<String>): Snapshot =
+        put(key, json, 0, 0, consumers, snapshot = true)
 
     data class PayloadUsage(
         val exclusiveBytes: Long = 0,
@@ -182,7 +197,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     fun payloadUsage(consumer: String, cancellationSignal: CancellationSignal? = null): PayloadUsage {
         cancellationSignal?.throwIfCanceled()
         if (!databaseFile.isFile) return PayloadUsage()
-        return database.readableDatabase.rawQuery(PAYLOAD_USAGE_SQL, arrayOf(consumer), cancellationSignal).use { cursor ->
+        return readDatabase().rawQuery(PAYLOAD_USAGE_SQL, arrayOf(consumer), cancellationSignal).use { cursor ->
             if (!cursor.moveToFirst()) return@use PayloadUsage()
             val population = cursor.getLong(0)
             val sampled = cursor.getLong(1)
@@ -198,7 +213,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     fun payloadBytes(consumer: String): Long {
         if (!databaseFile.isFile) return 0
-        return database.readableDatabase.rawQuery(
+        return readDatabase().rawQuery(
             "SELECT COALESCE(SUM(LENGTH(v.payload)), 0) FROM $TABLE v " +
                 "JOIN work_metadata_consumer c USING(kind, work_id, revision) WHERE c.consumer = ?",
             arrayOf(consumer),
@@ -206,12 +221,13 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     }
 
 
-    fun removeConsumer(consumer: String, key: WorkMetadataKey? = null) {
-        if (!databaseFile.isFile) return
-        val db = database.writableDatabase
+    fun removeConsumer(consumer: String, key: WorkMetadataKey? = null) = onWriter {
+        if (!databaseFile.isFile) return@onWriter
+        val db = writeDatabase()
         val keyArgs = key?.let { arrayOf(it.kind.storageName, it.id.toString()) } ?: emptyArray()
         val scope = if (key == null) "" else " AND kind = ? AND work_id = ?"
         db.delete("work_metadata_consumer", "consumer = ?$scope", arrayOf(consumer) + keyArgs)
+        knownPins.evictAll()
     }
 
     internal data class Pin(val reference: Reference, val consumer: String)
@@ -227,7 +243,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 AND (work_id > ? OR (work_id = ? AND revision > ?))))))"""
         }
         args.add(limit.toString())
-        return database.readableDatabase.rawQuery(
+        return readDatabase().rawQuery(
             """SELECT kind, work_id, revision, consumer FROM work_metadata_consumer
                 WHERE consumer >= ? AND consumer < ? $afterClause
                 ORDER BY consumer, kind, work_id, revision LIMIT ?""",
@@ -244,23 +260,21 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
 
     internal fun release(pins: List<Pin>) {
         if (pins.isEmpty()) return
-        val db = database.writableDatabase
-        db.beginTransactionNonExclusive()
-        try {
-            for ((reference, consumer) in pins) {
-                db.delete("work_metadata_consumer", "$KEY_WHERE AND consumer = ?", reference.key.args(reference.revision) + consumer)
+        onWriter {
+            val db = writeDatabase()
+            db.writeTransaction {
+                for ((reference, consumer) in pins) {
+                    db.delete("work_metadata_consumer", "$KEY_WHERE AND consumer = ?", reference.key.args(reference.revision) + consumer)
+                }
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            pins.forEach { knownPins.remove(it) }
         }
     }
 
-    internal fun reclaimCooled(now: Long = System.currentTimeMillis(), limit: Int = 128): Int {
-        if (!databaseFile.isFile) return 0
-        val db = database.writableDatabase
-        db.beginTransactionNonExclusive()
-        try {
+    internal fun reclaimCooled(now: Long = System.currentTimeMillis(), limit: Int = 128): Int = onWriter {
+        if (!databaseFile.isFile) return@onWriter 0
+        val db = writeDatabase()
+        val reclaimed = db.writeTransaction {
             val expired = db.rawQuery(
                 """SELECT kind, work_id, revision FROM work_metadata_retired
                     WHERE retired_at <= ? ORDER BY retired_at LIMIT ?""",
@@ -270,9 +284,9 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                     while (cursor.moveToNext()) add(arrayOf(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
                 }
             }
-            var reclaimed = 0
+            var deleted = 0
             for (args in expired) {
-                reclaimed += db.delete(
+                deleted += db.delete(
                     TABLE,
                     "$KEY_WHERE AND NOT EXISTS (SELECT 1 FROM work_metadata_consumer c " +
                         "WHERE c.kind = $TABLE.kind AND c.work_id = $TABLE.work_id AND c.revision = $TABLE.revision)",
@@ -280,74 +294,199 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 )
                 db.delete("work_metadata_retired", KEY_WHERE, args)
             }
-            db.setTransactionSuccessful()
-            return reclaimed
-        } finally {
-            db.endTransaction()
+            deleted
         }
+        if (reclaimed > 0) knownVersions.evictAll()
+        reclaimed
+    }
+
+    private data class Version(val digest: String, val completeness: Int, val observedAt: Long) {
+        fun supersedes(stored: Version): Boolean =
+            completeness > stored.completeness ||
+                (completeness == stored.completeness && digest != stored.digest && observedAt >= stored.observedAt)
     }
 
     private fun put(
-        key: WorkMetadataKey, revision: String, json: String, completeness: Int, observedAt: Long, consumers: Set<String>,
-    ): Int {
-        val bytes = json.toByteArray(Charsets.UTF_8)
-        require(bytes.size in 1..MAX_RAW_BYTES)
-        val digest = if (revision == CURRENT) fingerprint(bytes) else revision
-        val db = database.writableDatabase
-        db.beginTransactionNonExclusive()
+        key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumers: Set<String>, snapshot: Boolean,
+    ): Snapshot {
+        require(json.length in 1..MAX_RAW_BYTES)
+        // UTF-8 uses at most three bytes per UTF-16 code unit.
+        val reservedBytes = json.length * 3
+        pendingPayloadBytes.acquireUninterruptibly(reservedBytes)
         try {
-            val skip = db.query(
-                TABLE, arrayOf("digest", "completeness", "observed_at"),
-                KEY_WHERE, key.args(revision), null, null, null,
-            ).use { cursor ->
-                cursor.moveToFirst() && (
-                    revision != CURRENT || completeness < cursor.getInt(1) ||
-                        (completeness == cursor.getInt(1) &&
-                            (digest == cursor.getString(0) || observedAt < cursor.getLong(2)))
-                    )
-            }
-            var addedBytes = 0
-            if (!skip) {
-                val compressed = ZstdCompressCtx().use { encoder ->
-                    encoder.setChecksum(true).loadDict(dictionary(WRITE_DICTIONARY).compressor).compress(bytes)
-                }
-                val values = ContentValues().apply {
-                    put("kind", key.kind.storageName)
-                    put("work_id", key.id)
-                    put("revision", revision)
-                    put("codec", ZSTD)
-                    put("dictionary_id", WRITE_DICTIONARY)
-                    put("raw_size", bytes.size)
-                    put("payload", compressed)
-                    put("digest", digest)
-                    put("completeness", completeness)
-                    put("observed_at", observedAt)
-                }
-                check(db.replaceOrThrow(TABLE, null, values) != -1L)
-                addedBytes = compressed.size
-            }
-
-            for (consumer in consumers) {
-                val reference = ContentValues().apply {
-                    put("kind", key.kind.storageName)
-                    put("work_id", key.id)
-                    put("revision", revision)
-                    put("consumer", consumer)
-                }
-                db.insertWithOnConflict("work_metadata_consumer", null, reference, SQLiteDatabase.CONFLICT_IGNORE)
-            }
-            db.setTransactionSuccessful()
-            return addedBytes
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= MAX_RAW_BYTES)
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+            val reference = Reference(key, if (snapshot) digest else CURRENT)
+            val request = PutRequest(reference, Version(digest, completeness, observedAt), bytes, consumers)
+            writer.execute(request)
+            return Snapshot(reference.revision, request.result.awaitCommit())
         } finally {
-            db.endTransaction()
+            pendingPayloadBytes.release(reservedBytes)
+        }
+    }
+
+    private inner class PutRequest(
+        val reference: Reference,
+        val version: Version,
+        val bytes: ByteArray,
+        val consumers: Set<String>,
+    ) : Runnable {
+        val result = CompletableFuture<Int>()
+
+        override fun run() {
+            val batch = arrayListOf(this)
+            var batchBytes = bytes.size
+            // A removal or reclamation is a FIFO barrier between write batches.
+            while (batch.size < WRITE_BATCH_SIZE) {
+                val next = writer.queue.peek() as? PutRequest ?: break
+                if (batchBytes + next.bytes.size > WRITE_BATCH_BYTES) break
+                writer.queue.remove()
+                batch.add(next)
+                batchBytes += next.bytes.size
+            }
+            try {
+                val payloads = writeBatch(batch)
+                batch.forEach { it.result.complete(payloads[it]?.size ?: 0) }
+            } catch (error: Throwable) {
+                batch.forEach { it.result.completeExceptionally(error) }
+            }
+        }
+    }
+
+    private fun writeBatch(batch: List<PutRequest>): Map<PutRequest, ByteArray> {
+        val db = writeDatabase()
+        val writes = linkedMapOf<Reference, PutRequest>()
+        val uncachedPins = linkedSetOf<Pin>()
+        for (request in batch) {
+            val reference = request.reference
+            val previous = writes[reference]?.version ?: readVersion(db, reference)
+            if (previous == null || (reference.revision == CURRENT && request.version.supersedes(previous))) {
+                writes[reference] = request
+            }
+            for (consumer in request.consumers) {
+                val pin = Pin(reference, consumer)
+                if (knownPins.get(pin) == null) uncachedPins.add(pin)
+            }
+        }
+
+        // Probe cold pins only if it can save opening a write transaction for the whole batch.
+        val pinsToInsert = if (writes.isNotEmpty() || uncachedPins.isEmpty()) uncachedPins else {
+            db.compileStatement("SELECT EXISTS(SELECT 1 FROM work_metadata_consumer WHERE $KEY_WHERE AND consumer = ?)").use { select ->
+                uncachedPins.filter { pin ->
+                    select.bind(pin)
+                    select.simpleQueryForLong() == 0L
+                }
+            }
+        }
+
+        // Only compress the final value for each reference, before taking SQLite's write lock.
+        val payloads = if (writes.isEmpty()) emptyMap() else ZstdCompressCtx().use { encoder ->
+            encoder.setChecksum(true).loadDict(dictionary(WRITE_DICTIONARY).compressor)
+            writes.values.associateWith { encoder.compress(it.bytes) }
+        }
+
+        if (payloads.isNotEmpty() || pinsToInsert.isNotEmpty()) {
+            db.writeTransaction {
+                if (payloads.isNotEmpty()) writePayloads(db, payloads)
+                if (pinsToInsert.isNotEmpty()) writePins(db, pinsToInsert)
+            }
+        }
+
+        writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
+        uncachedPins.forEach { knownPins.put(it, Unit) }
+        return payloads
+    }
+
+    private fun readVersion(db: SQLiteDatabase, reference: Reference): Version? =
+        knownVersions.get(reference) ?: db.query(
+            TABLE, arrayOf("digest", "completeness", "observed_at"), KEY_WHERE,
+            reference.key.args(reference.revision), null, null, null,
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            Version(cursor.getString(0), cursor.getInt(1), cursor.getLong(2)).also {
+                knownVersions.put(reference, it)
+            }
+        }
+
+    private fun writePayloads(db: SQLiteDatabase, payloads: Map<PutRequest, ByteArray>) {
+        db.compileStatement(
+            """INSERT OR REPLACE INTO $TABLE
+                (kind, work_id, revision, codec, dictionary_id, raw_size, payload, digest, completeness, observed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        ).use { insert ->
+            for ((request, compressed) in payloads) {
+                insert.bind(request.reference)
+                insert.bindLong(4, ZSTD.toLong())
+                insert.bindLong(5, WRITE_DICTIONARY.toLong())
+                insert.bindLong(6, request.bytes.size.toLong())
+                insert.bindBlob(7, compressed)
+                insert.bindString(8, request.version.digest)
+                insert.bindLong(9, request.version.completeness.toLong())
+                insert.bindLong(10, request.version.observedAt)
+                insert.execute()
+            }
+        }
+    }
+
+    private fun writePins(db: SQLiteDatabase, pins: Collection<Pin>) {
+        db.compileStatement(
+            "INSERT OR IGNORE INTO work_metadata_consumer (kind, work_id, revision, consumer) VALUES (?, ?, ?, ?)",
+        ).use { insert ->
+            for (pin in pins) {
+                insert.bind(pin)
+                insert.execute()
+            }
+        }
+    }
+
+    private fun SQLiteStatement.bind(reference: Reference) {
+        bindString(1, reference.key.kind.storageName)
+        bindLong(2, reference.key.id)
+        bindString(3, reference.revision)
+    }
+
+    private fun SQLiteStatement.bind(pin: Pin) {
+        bind(pin.reference)
+        bindString(4, pin.consumer)
+    }
+
+    private fun readDatabase(): SQLiteDatabase = openedDatabase ?: onWriter(::writeDatabase)
+
+    private fun writeDatabase(): SQLiteDatabase =
+        openedDatabase ?: database.writableDatabase.also { openedDatabase = it }
+
+    // Synchronous callers may publish their Room references only after the value transaction commits.
+    private fun <T> onWriter(action: () -> T): T {
+        val result = CompletableFuture<T>()
+        writer.execute {
+            try {
+                result.complete(action())
+            } catch (error: Throwable) {
+                result.completeExceptionally(error)
+            }
+        }
+        return result.awaitCommit()
+    }
+
+    private fun <T> CompletableFuture<T>.awaitCommit(): T =
+        try {
+            join()
+        } catch (error: CompletionException) {
+            throw error.cause ?: error
+        }
+
+    private inline fun <T> SQLiteDatabase.writeTransaction(action: () -> T): T {
+        beginTransactionNonExclusive()
+        try {
+            return action().also { setTransactionSuccessful() }
+        } finally {
+            endTransaction()
         }
     }
 
     private fun WorkMetadataKey.args(revision: String) =
         arrayOf(kind.storageName, id.toString(), revision)
-
-    private fun fingerprint(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private class ValuesDatabase(context: Context) :
         SQLiteOpenHelper(context, DATABASE_NAME, null, 2) {
@@ -418,6 +557,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         private const val ZSTD = 1
         private const val WRITE_DICTIONARY = 1
         private const val READ_BATCH_SIZE = 100
+        private const val WRITE_BATCH_SIZE = 64
+        private const val WRITE_BATCH_BYTES = 4 * 1024 * 1024
         private const val USAGE_BLOCK_COUNT = 4
         private const val USAGE_BLOCK_SIZE = 128
         private const val USAGE_SAMPLE_LIMIT = USAGE_BLOCK_COUNT * USAGE_BLOCK_SIZE
@@ -459,5 +600,6 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         }
         internal const val RETENTION_MS = 24 * 60 * 60 * 1000L
         private const val MAX_RAW_BYTES = 8 * 1024 * 1024
+        private const val MAX_PENDING_PAYLOAD_BYTES = MAX_RAW_BYTES * 3
     }
 }
