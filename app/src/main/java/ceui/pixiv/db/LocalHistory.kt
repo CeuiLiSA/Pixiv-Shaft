@@ -417,6 +417,33 @@ abstract class LocalHistoryDao {
     """)
     abstract fun hasWorkMetaMetadata(uid: Long, operationId: String, revision: String, types: List<String>, id: Long): Boolean
 
+    @Query("""
+        SELECT * FROM browse_history
+        WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga')
+        ORDER BY viewed_at DESC, target_type ASC, target_id DESC LIMIT :limit OFFSET :offset
+    """)
+    internal abstract fun recentViewedArt(uid: Long, limit: Int, offset: Int): List<HistoryRecord>
+
+    @Query("""
+        SELECT target_id FROM browse_history
+        WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga')
+    """)
+    internal abstract fun viewedArtIds(uid: Long): List<Long>
+
+    @Query("""
+        SELECT metadata_revision FROM (
+            SELECT metadata_revision, viewed_at, 0 AS source FROM browse_history
+            WHERE viewer_uid = :uid AND target_type IN ('illust', 'manga') AND target_id = :id
+              AND metadata_revision IS NOT NULL
+            UNION ALL
+            SELECT c.metadata_revision, c.viewed_at, 1 AS source FROM browse_history_cloud_member c
+            WHERE :includeCloud AND c.viewer_uid = :uid AND c.target_type IN ('illust', 'manga')
+              AND c.target_id = :id AND c.metadata_revision IS NOT NULL AND """ + CLOUD_KEY_VISIBLE + """
+        )
+        ORDER BY source, viewed_at DESC
+    """)
+    internal abstract fun artworkSnapshotRevisions(uid: Long, id: Long, includeCloud: Boolean): List<String>
+
     @Query("SELECT COUNT(*) FROM browse_history WHERE viewer_uid = :uid")
     abstract fun countByUid(uid: Long): Int
 

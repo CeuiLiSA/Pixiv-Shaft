@@ -5,6 +5,7 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
+import ceui.pixiv.session.SessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,11 +44,12 @@ class DiscoveryPool @Inject constructor(
         profileManager.addOnProfileChanged { debounceMs -> rescorePool(debounceMs) }
     }
 
-    // 单飞并行度：initialize/collect/rescore 全部串行执行，pooledIds/seenIds
-    // 这两个裸 HashSet 的线程安全靠它保证（并发 collect 同时写会竞态）
+    // initialize、collect 和 rescore 串行执行，下列集合只在该协程调度器内访问。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val pooledIds = mutableSetOf<Long>()
-    private val seenIds = mutableSetOf<Long>()
+    private val legacySeenIds = mutableSetOf<Long>()
+    private var accountSeenIds = emptySet<Long>()
+    private var seenAccountUid: Long? = null
     private var initialized = false
     private var rescoreJob: Job? = null
 
@@ -64,17 +66,28 @@ class DiscoveryPool @Inject constructor(
                 val unshown = dao.countUnshown()
                 Timber.d("$TAG initialize pooledIds=${pooledIds.size}, db(total=$total, unshown=$unshown)")
 
-                val legacyIds = db.downloadDao().allViewHistoryIds
-                seenIds.addAll(legacyIds)
-                try {
-                    seenIds.addAll(db.generalDao().getAllIdsByRecordType(ceui.pixiv.db.RecordType.VIEW_ILLUST_HISTORY))
-                } catch (_: Exception) {}
+                legacySeenIds.addAll(db.downloadDao().allViewHistoryIds)
+                refreshAccountSeenIds(db)
 
                 initialized = true
-                Timber.d("$TAG initialize done in ${System.currentTimeMillis() - t}ms, seenIds=${seenIds.size}")
+                Timber.d("$TAG initialize done in ${System.currentTimeMillis() - t}ms, " +
+                    "seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}")
             } catch (e: Exception) {
                 Timber.e(e, "$TAG initialize failed")
             }
+        }
+    }
+
+    private fun refreshAccountSeenIds(db: AppDatabase) {
+        val uid = SessionManager.loggedInUid
+        if (uid == seenAccountUid) return
+        try {
+            accountSeenIds = db.localHistoryDao().viewedArtIds(uid).toHashSet()
+            seenAccountUid = uid
+        } catch (error: Exception) {
+            accountSeenIds = emptySet()
+            seenAccountUid = null
+            Timber.w(error, "$TAG could not read viewed artwork IDs")
         }
     }
 
@@ -97,7 +110,9 @@ class DiscoveryPool @Inject constructor(
                         profile.mutedTags.size, profile.mutedAuthors.size, profile.avoidedTags.size)
                 }
 
-                val dao = AppDatabase.getAppDatabase(app).discoveryDao()
+                val db = AppDatabase.getAppDatabase(app)
+                val dao = db.discoveryDao()
+                refreshAccountSeenIds(db)
                 val gson = Shaft.sGson
                 var accepted = 0
                 var skipInvalid = 0; var skipSeen = 0; var skipPooled = 0
@@ -108,7 +123,7 @@ class DiscoveryPool @Inject constructor(
                 for (illust in illusts) {
                     val illustId = illust.id
                     if (illustId <= 0) { skipInvalid++; continue }
-                    if (illustId in seenIds) { skipSeen++; continue }
+                    if (illustId in legacySeenIds || illustId in accountSeenIds) { skipSeen++; continue }
                     if (illustId in pooledIds) { skipPooled++; continue }
                     if (illust.is_bookmarked == true) { skipBookmarked++; continue }
 
@@ -400,7 +415,8 @@ class DiscoveryPool @Inject constructor(
     fun getStats(): String {
         return try {
             val dao = AppDatabase.getAppDatabase(app).discoveryDao()
-            "pool(total=${dao.count()}, unshown=${dao.countUnshown()}), mem(pooled=${pooledIds.size}, seen=${seenIds.size}), init=$initialized"
+            "pool(total=${dao.count()}, unshown=${dao.countUnshown()}), " +
+                "mem(pooled=${pooledIds.size}, seenLegacy=${legacySeenIds.size}, seenAccount=${accountSeenIds.size}), init=$initialized"
         } catch (e: Exception) { "error: ${e.message}" }
     }
 }

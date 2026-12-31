@@ -5,7 +5,6 @@ import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Mapper
-import ceui.lisa.database.AppDatabase
 import ceui.lisa.model.ListIllust
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.http.fromJson
@@ -20,7 +19,7 @@ import ceui.pixiv.utils.fetchFullIllustDetail
 import ceui.pixiv.utils.reconcileViewerStateFromMirror
 import ceui.pixiv.utils.isFullDetail
 import ceui.pixiv.utils.isRestrictedCaptionMissing
-import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
 import ceui.pixiv.feeds.FeedSource
@@ -32,7 +31,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * ArtworkV3 详情页的 feeds 数据源。零捕获:只持有 [illustId]。
+ * ArtworkV3 详情页的 feeds 数据源。
  *
  * - 首页 `load(null)`:解析出完整详情 bean → 拼「顶部大图页 + header 区块 + 相关作品第 1 页」,
  *   cursor = 相关 nextUrl;
@@ -43,6 +42,7 @@ import timber.log.Timber
  */
 class ArtworkV3FeedSource(
     private val illustId: Long,
+    private val browseHistory: BrowseHistory,
     /** false = 平板排版：作品图由舞台渲染（ArtworkTabletStage），列表里不出图片条目。 */
     private val includePages: Boolean = true,
 ) : FeedSource<String> {
@@ -73,8 +73,7 @@ class ArtworkV3FeedSource(
      * 1. 池里已是完整版 → 直接用(从列表页进来的常态,零请求);
      * 2. 回 v1/illust/detail 拉完整版(顺带覆盖池)——覆盖精简来源 / 深链接;
      * 3. 拉取失败 / 已删,但池里有(精简)bean → 降级用它(issue #569:按 Tag 筛选等);
-     * 4. 池空 + 拉取失败(离线深链接 / widget 冷启)→ 退回浏览历史 DB,
-     *    入池后返回,避免离线时看过的作品也整页空白(对齐 legacy loadData 的兜底链)。
+     * 4. 池空且拉取失败 → 读取当前账号的浏览历史快照，支持离线深链接和冷启动。
      *
      * ⚠️ 这一步是**首屏的阻塞路径**:它一走网络,整页就没有任何条目可提交,详情页(骨架图为 null)
      * 会画出全屏转圈。所以判据只能问一件事——「池里这条 bean 够不够把首屏画出来」,也就是
@@ -99,22 +98,16 @@ class ArtworkV3FeedSource(
             if (existing == null) "无此作品" else "只有精简版", illustId,
         )
         // 传输层异常留一份:它决定错误态是「网络不可用 + 去网络测试」还是「无权限查看的作品」。
+        val viewer = browseHistory.viewer.value
         var transportError: Throwable? = null
         fetchFullIllustDetail(illustId, onTransportError = { transportError = it })?.let { return it }
         Timber.tag(ARTWORK_LAZY_TAG).w("resolveFullIllust: 拉完整版失败,降级/兜底 illustId=%d", illustId)
         if (existing != null) return existing
-        val cached = withContext(Dispatchers.IO) {
-            val row = runCatching {
-                AppDatabase.getAppDatabase(Shaft.getContext()).generalDao()
-                    .getByRecordTypeAndId(RecordType.VIEW_ILLUST_HISTORY, illustId)
-                    ?.typedObject<Illust>()
-            }.getOrNull()
-            // 顺带覆盖池让 FAB VM 的 observer fire。
-            // ObjectPool.update 内部 setValue 抛后台线程异常会自愈成 postValue,IO 线程调用安全。
-            // 历史快照的 viewer 态是浏览当时的:同样清成未知并标记不可信,交给镜像补。
-            row?.also { ObjectPool.seedUntrusted(it) }
+        browseHistory.offlineArtwork(viewer, illustId)?.let { cached ->
+            // 快照入池后由收藏镜像补当前账号的互动状态。
+            ObjectPool.seedUntrusted(cached)
+            return cached
         }
-        if (cached != null) return cached
         throw transportError ?: IllustDetailUnavailableException()
     }
 

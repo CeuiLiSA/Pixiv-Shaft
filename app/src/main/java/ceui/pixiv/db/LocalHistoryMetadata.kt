@@ -2,11 +2,14 @@ package ceui.pixiv.db
 
 import android.content.Context
 import ceui.lisa.database.AppDatabase
+import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.EngagementObservation
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
+import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -144,6 +147,25 @@ class LocalHistoryMetadata private constructor(
             Timber.w(error, "Local history snapshot codec unavailable")
             null
         }
+
+    private val gson = Gson()
+
+    internal fun artworkSnapshot(dao: LocalHistoryDao, uid: Long, id: Long, includeCloud: Boolean): Illust? {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, id)
+        val refs = dao.artworkSnapshotRevisions(uid, id, includeCloud)
+            .mapTo(linkedSetOf()) { WorkMetadataStore.Reference(key, it) }
+        val snapshots = store.readAll(refs)
+        for (ref in refs) {
+            val raw = snapshots[ref] ?: continue
+            try {
+                val artwork = gson.fromJson(raw, Illust::class.java)
+                if (artwork?.id == id) return artwork
+            } catch (error: JsonParseException) {
+                Timber.w(error, "Invalid artwork history snapshot")
+            }
+        }
+        return null
+    }
 
     internal fun restore(rows: List<HistoryRecord>): List<HistoryRecord> {
         val refs = rows.mapNotNullTo(linkedSetOf()) { reference(it.targetType, it.targetId, it.metadataRevision) }

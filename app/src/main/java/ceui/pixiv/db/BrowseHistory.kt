@@ -3,6 +3,7 @@
 package ceui.pixiv.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -210,11 +211,27 @@ class BrowseHistory internal constructor(
                 before?.type,
                 before?.id,
                 limit,
-                includeCloud = !syncRequested() || settings.current()?.isSaveViewHistory == true,
+                includeCloud = canReadCloudHistory(),
             )
         }
         return metadata?.restore(rows) ?: rows
     }
+
+    internal suspend fun offlineArtwork(owner: HistoryViewer, illustId: Long): Illust? {
+        if (!isCurrentViewer(owner)) return null
+        val snapshots = metadata ?: return null
+        val artwork = withContext(Dispatchers.IO) {
+            try {
+                snapshots.artworkSnapshot(dao, owner.uid, illustId, owner.uid > 0 && canReadCloudHistory())
+            } catch (error: SQLiteException) {
+                Timber.w(error, "Could not read artwork history snapshot")
+                null
+            }
+        }
+        return artwork?.takeIf { isCurrentViewer(owner) }
+    }
+
+    private fun canReadCloudHistory(): Boolean = !syncRequested() || savesHistory()
 
     suspend fun delete(rows: List<HistoryRecord>) = withContext(writer) {
         if (rows.isEmpty()) return@withContext

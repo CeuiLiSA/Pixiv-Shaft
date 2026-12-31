@@ -4,11 +4,15 @@ import android.app.Application
 import androidx.room.Room
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
+import ceui.lisa.database.IllustHistoryEntity
 import ceui.lisa.utils.Params
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import com.google.gson.JsonParser
+import dagger.Lazy
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +51,52 @@ class LocalHistoryMetadataTest {
 
     @After fun tearDown() {
         db.close()
+    }
+
+    @Test fun offlineArtworkUsesOnlyAnActiveViewersReferencedSnapshot() = runBlocking {
+        var uid = 11L
+        val history = BrowseHistory(Lazy { db }, { null }, Lazy { error("Unexpected cloud sync") },
+            { uid }, emptyFlow(), metadata)
+        val owner = history.viewer.value
+        store.putSnapshot(key, publicJson.replace("Work", "Download only"), "downloads")
+        assertTrue(metadata.record(db, row(22, firstJson.replace("Work", "Other account")), null))
+        assertTrue(metadata.record(db, row(0, firstJson.replace("Work", "Device history")), null))
+        assertTrue(metadata.record(db, row(11, firstJson.replace("Work", "Novel")).copy(targetType = "novel"), null))
+        assertNull(history.offlineArtwork(owner, 42))
+
+        val manga = row(11, firstJson.replace("Work", "Account manga")).copy(targetType = "manga", viewedAt = 2)
+        assertTrue(metadata.record(db, manga, null))
+        val artwork = requireNotNull(history.offlineArtwork(owner, 42))
+        assertEquals("Account manga", artwork.title)
+        assertNull(artwork.is_bookmarked)
+        assertNull(artwork.user?.is_followed)
+        uid = 22L
+        assertNull(history.offlineArtwork(owner, 42))
+        assertEquals("Other account", metadata.artworkSnapshot(local, 22L, 42L, false)?.title)
+    }
+
+    @Test fun deviceArtworkHistoryMergesLegacyRowsWithoutPublishingThem() {
+        val recent = row(0, firstJson)
+        assertTrue(metadata.record(db, recent, null))
+        assertTrue(metadata.record(db, row(11, secondJson), null))
+        assertEquals(listOf(42L), local.viewedArtIds(0))
+        assertEquals(listOf(42L), metadata.restore(local.recentViewedArt(0, 10, 0)).map(HistoryRecord::targetId))
+        assertEquals(listOf(42L), local.devicePage(0, listOf("illust"), null, null, null, null, 10).map(HistoryRecord::targetId))
+
+        db.downloadDao().insertHistories(listOf(42L, 43L).map { id ->
+            IllustHistoryEntity().apply {
+                illustID = id
+                illustJson = """{"id":$id,"title":"Legacy"}"""
+                time = 100L
+                type = 0
+            }
+        })
+        val rows = metadata.restore(local.devicePage(0, listOf("illust"), null, null, null, null, 10))
+        assertEquals(listOf(43L, 42L), rows.map(HistoryRecord::targetId))
+        assertJson(firstJson, rows.last().payload)
+        assertEquals(2, db.downloadDao().viewHistoryCount)
+        assertEquals(1, local.countByUid(0))
+        assertNull(metadata.artworkSnapshot(local, 0, 43, false))
     }
 
     @Test fun downloadAccountsAndPendingVisitKeepIndependentPinsUntilCooled() {
@@ -152,6 +202,9 @@ class LocalHistoryMetadataTest {
         assertEquals(revision, local.cloudMetadataRevision(11, "illust", 42))
         assertEquals(publicJson, store.read(key, revision))
         val cloudRow = page(11).single()
+        assertEquals("Work", metadata.artworkSnapshot(local, 11, 42, true)?.title)
+        assertNull(metadata.artworkSnapshot(local, 11, 42, false))
+        assertNull(metadata.artworkSnapshot(local, 22, 42, true))
         assertEquals(cloudRow.toString(), revision, cloudRow.metadataRevision)
         assertJson(secondJson, metadata.restore(listOf(cloudRow)).single().payload)
         assertTrue(cloud.missingSnapshots(11, targets).isEmpty())

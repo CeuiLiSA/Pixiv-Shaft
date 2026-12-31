@@ -38,6 +38,7 @@ import ceui.pixiv.api.model.COMMENT_ACCESS_CONTROL_DISABLED
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.api.model.ObjectType
 import ceui.pixiv.cache.ObjectPool
+import ceui.pixiv.db.BrowseHistory
 import ceui.pixiv.download.IllustCaptionExporter
 import ceui.pixiv.feeds.FeedCell
 import ceui.pixiv.feeds.FeedItem
@@ -114,6 +115,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
     @Inject lateinit var settingsProvider: SettingsProvider
 
     @Inject lateinit var objectPool: ObjectPool
+    @Inject lateinit var browseHistory: BrowseHistory
 
     private val currentSettings: Settings?
         get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
@@ -162,7 +164,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
         }
 
     override val feedViewModel by feedViewModels(autoLoad = false) {
-        // 零捕获:只把 id/快照 id/是否自动 读进局部值交给长命 VM 持有的数据源,不钉 Fragment。
+        // 数据源由长命 VM 持有，只传导航参数和服务。
         val snapshot = arguments?.getString(SnapshotManagerFragment.ARG_SNAPSHOT_ID)
         val snapshotAuto =
             arguments?.getBoolean(SnapshotManagerFragment.ARG_SNAPSHOT_IS_AUTO, false) ?: false
@@ -176,6 +178,7 @@ class ArtworkV3Fragment : IllustFeedFragment(R.layout.fragment_artwork_v3) {
             val autoExpand = currentSettings?.isArtworkV3AutoExpandMultiPage == true
             ArtworkV3FeedSource(
                 Params.getLongCompat(requireArguments(), "illust_id"),
+                browseHistory = browseHistory,
                 includePages = includeArtworkPages(configuration, autoExpand),
             )
         }

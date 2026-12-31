@@ -10,6 +10,8 @@ import ceui.pixiv.api.Client
 import kotlinx.coroutines.runBlocking
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.communication.EventPublisher
+import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.events.DiscoveryProfileReady
 import ceui.pixiv.events.appEventBusOrNull
@@ -35,6 +37,7 @@ class ProfileManager internal constructor(
     private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
     private val readDownloadMetadata: (DownloadEntity) -> String?,
     private val readDownloadEngagement: (Set<Long>) -> Map<Long, WorkEngagement> = { emptyMap() },
+    private val restoreHistory: (List<HistoryRecord>) -> List<HistoryRecord> = { it },
 ) {
     @Inject
     constructor(
@@ -42,7 +45,8 @@ class ProfileManager internal constructor(
 
         readyPublisher: EventPublisher<DiscoveryProfileReady>,
         downloadMetadata: DownloadMetadata,
-    ) : this(app, { readyPublisher }, downloadMetadata::read, downloadMetadata::engagementFor)
+        historyMetadata: LocalHistoryMetadata,
+    ) : this(app, { readyPublisher }, downloadMetadata::read, downloadMetadata::engagementFor, historyMetadata::restore)
 
     internal constructor(app: Context) : this(
         app, { app.appEventBusOrNull()?.discoveryProfileReadyPublisher }, { it.illustGson },
@@ -134,6 +138,7 @@ class ProfileManager internal constructor(
 
         val db = AppDatabase.getAppDatabase(app)
         val gson = Shaft.sGson
+        val myUserId = SessionManager.loggedInUid
 
         // ====== 1. 读取本地数据源（只取最近的，够算画像就行）======
         // 每批 100 条，避免大 JSON 字段撑爆 CursorWindow (2MB)
@@ -143,11 +148,15 @@ class ProfileManager internal constructor(
         val bookmarks = paginate(500) { limit, offset -> db.downloadDao().getFeatureList(limit, offset) }
         Timber.d("$TAG buildProfile bookmarks=${bookmarks.size}")
 
-        val viewHistoryLegacy = paginate(500) { limit, offset -> db.downloadDao().getAllViewHistory(limit, offset) }
+        val viewHistoryLegacy = paginate(500) { limit, offset ->
+            db.downloadDao().getViewHistoryByType(0, limit, offset)
+        }
         Timber.d("$TAG buildProfile viewHistory(legacy)=${viewHistoryLegacy.size}")
 
         val viewHistoryNew = try {
-            db.generalDao().getByRecordType(RecordType.VIEW_ILLUST_HISTORY, 0, 500)
+            paginate(500) { limit, offset ->
+                restoreHistory(db.localHistoryDao().recentViewedArt(myUserId, limit, offset))
+            }
         } catch (e: Exception) {
             Timber.w(e, "$TAG buildProfile failed to read new view history")
             emptyList()
@@ -165,7 +174,6 @@ class ProfileManager internal constructor(
         // ====== 1.5 远程补充：收藏列表 + 关注列表 ======
         val remoteBookmarks = mutableListOf<Illust>()
         val remoteFollowedAuthorIds = mutableListOf<Long>()
-        val myUserId = SessionManager.loggedInUid
 
         if (myUserId > 0) {
             // buildProfile 是 Shaft.java 在专用后台线程上的同步调用（Java 调不了 suspend），
@@ -275,10 +283,10 @@ class ProfileManager internal constructor(
                 if (illust.id > 0) viewedIllusts[illust.id] = illust
             } catch (_: Exception) {}
         }
-        for (entity in viewHistoryNew) {
+        for (entity in viewHistoryNew.asReversed()) {
             try {
-                val illust = gson.fromJson(entity.json, Illust::class.java) ?: continue
-                if (illust.id > 0) viewedIllusts[illust.id] = illust
+                val illust = gson.fromJson(entity.payload, Illust::class.java) ?: continue
+                if (illust.id > 0 && illust.id == entity.targetId) viewedIllusts[illust.id] = illust
             } catch (_: Exception) {}
         }
         for ((id, record) in likedIllusts) viewedIllusts.putIfAbsent(id, record.illust)
