@@ -62,6 +62,25 @@ class WorkMetadataStoreTest {
         assertEquals(count, store.pins("owner:", null, 128).size)
     }
 
+    @Test fun newerIdenticalObservationBlocksLateEditsEvenAfterReopening() {
+        val current = """{"id":42,"title":"A"}"""
+        val late = """{"id":42,"title":"B"}"""
+        store.putCurrent(key, current, 1, 10, "downloads")
+        assertEquals(current, store.read(key))
+        store.putCurrent(key, current, 1, 30, "downloads")
+        store.putCurrent(key, late, 1, 20, "downloads")
+
+        val warm = WorkMetadataStore.ReadTiming()
+        assertEquals(current, store.read(key, WorkMetadataStore.CURRENT, warm))
+        assertEquals(1, warm.cacheHits)
+
+        val reopened = WorkMetadataStore(RuntimeEnvironment.getApplication())
+        reopened.putCurrent(key, late, 1, 25, "downloads")
+        assertEquals(current, reopened.read(key))
+        reopened.putCurrent(key, late, 1, 31, "downloads")
+        assertEquals(late, reopened.read(key))
+    }
+
     @Test fun engagementBatchKeepsIndependentOrderAndTheExistingTieRule() {
         val json = """{"id":42,"title":"Work"}"""
         fun sample(views: Int?, bookmarks: Int?, time: Long, fetchedAt: Long = 0) =

@@ -684,7 +684,8 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     private data class Version(val digest: String, val completeness: Int, val observedAt: Long) {
         fun supersedes(stored: Version): Boolean =
             completeness > stored.completeness ||
-                (completeness == stored.completeness && digest != stored.digest && observedAt >= stored.observedAt)
+                (completeness == stored.completeness &&
+                    (observedAt > stored.observedAt || (observedAt == stored.observedAt && digest != stored.digest)))
     }
 
     /** Immutable input for requests that carry identical UTF-8 bytes. */
@@ -844,22 +845,24 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
         }
 
-        // Only compress the final value for each reference, before taking SQLite's write lock.
-        val payloads = if (writes.isEmpty()) emptyMap() else ZstdCompressCtx().use { encoder ->
+        // A newer observation of identical bytes still rules out late edits. Keep the warm value.
+        val (refreshes, changes) = writes.values.partition { committed[it.reference]?.digest == it.version.digest }
+        val payloads = if (changes.isEmpty()) emptyMap() else ZstdCompressCtx().use { encoder ->
             encoder.setChecksum(true).loadDict(dictionary(WRITE_DICTIONARY).compressor)
-            writes.values.associateWith { encoder.compress(it.bytes) }
+            changes.associateWith { encoder.compress(it.bytes) }
         }
 
         val downloads = batch.mapIndexedNotNull { index, request ->
             request.download?.copy(revision = references[index].revision)
         }
         val observations = batch.filter { it.engagement != null }.groupBy { it.reference.key }
-        if (payloads.isNotEmpty() || pinsToInsert.isNotEmpty() || downloads.isNotEmpty() || observations.isNotEmpty()) {
+        if (writes.isNotEmpty() || pinsToInsert.isNotEmpty() || downloads.isNotEmpty() || observations.isNotEmpty()) {
             val acknowledgements = buildList {
                 repeat(WRITE_BATCH_SIZE * 2) { add(publishedDownloads.poll() ?: return@buildList) }
             }
             db.writeTransaction {
                 if (payloads.isNotEmpty()) writePayloads(db, payloads)
+                if (refreshes.isNotEmpty()) refreshVersions(db, refreshes)
                 if (pinsToInsert.isNotEmpty()) writePins(db, pinsToInsert)
                 if (acknowledgements.isNotEmpty()) deletePublishedDownloads(db, acknowledgements)
                 if (downloads.isNotEmpty()) writeDownloadJournal(db, downloads)
@@ -879,7 +882,7 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
             }
         }
 
-        if (writes.isNotEmpty()) invalidateDecoded(writes.keys)
+        if (changes.isNotEmpty()) invalidateDecoded(changes.map { it.reference })
         writes.forEach { (reference, request) -> knownVersions.put(reference, request.version) }
         uncachedPins.forEach { knownPins.put(it, Unit) }
         invalidateSharedCandidates(uncachedPins)
@@ -935,6 +938,19 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 if (taskId == null) insert.bindNull(9) else insert.bindString(9, taskId)
                 insert.bindString(10, download.revision)
                 insert.execute()
+            }
+        }
+    }
+
+    private fun refreshVersions(db: SQLiteDatabase, refreshes: List<PutRequest>) {
+        db.compileStatement(
+            "UPDATE $TABLE SET completeness = ?4, observed_at = ?5 WHERE kind = ?1 AND work_id = ?2 AND revision = ?3",
+        ).use { update ->
+            for (request in refreshes) {
+                update.bind(request.reference)
+                update.bindLong(4, request.version.completeness.toLong())
+                update.bindLong(5, request.version.observedAt)
+                update.execute()
             }
         }
     }
