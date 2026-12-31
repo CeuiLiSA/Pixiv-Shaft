@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 底部「原网页兜底入口」轻卡片（提供一键切到内置加速网页查看原文） -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/column_wrap"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="18dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="24dp">
+
+    <LinearLayout
+        android:id="@+id/footer_web_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:minHeight="54dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
+
+        <ImageView
+            android:id="@+id/footer_web_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_v3_social_link"
+            app:tint="@color/v3_text_2" />
+
+        <TextView
+            android:id="@+id/footer_web_text"
+            style="@style/textMontserratMedium"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/pivision_v3_footer_view_original"
+            android:textColor="@color/v3_text_2"
+            android:textSize="13sp" />
+
+        <ImageView
+            android:id="@+id/footer_web_chevron"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_v3_chevron_24"
+            app:tint="@color/v3_text_2" />
+    </LinearLayout>
+</FrameLayout>

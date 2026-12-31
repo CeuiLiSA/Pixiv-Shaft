@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pivision_v3_metric_works">Работы</string>
+    <string name="pivision_v3_metric_artists">Авторы</string>
+    <string name="pivision_v3_metric_images">Изображения</string>
+    <string name="pivision_v3_metric_tags">Теги</string>
+    <string name="pivision_v3_metric_related">Похожие</string>
+    <string name="pivision_v3_metric_read_time">Чтение</string>
+    <string name="pivision_v3_read_minutes_value">%1$d мин</string>
+    <string name="pivision_v3_section_tags">Теги статьи</string>
+    <string name="pivision_v3_section_related_default">Похожие статьи</string>
+    <string name="pivision_v3_long_image_badge">Длинное фото · Открыть ›</string>
+    <string name="pivision_v3_bookmark_artwork">В закладки</string>
+    <string name="pivision_v3_share">Поделиться</string>
+    <string name="pivision_v3_menu_open_webview">Открыть во встроенном браузере</string>
+    <string name="pivision_v3_menu_open_external">Открыть во внешнем браузере</string>
+    <string name="pivision_v3_menu_copy_link">Копировать ссылку</string>
+    <string name="pivision_v3_menu_refresh">Обновить</string>
+    <string name="pivision_v3_footer_view_original">Открыть оригинал во встроенном браузере</string>
+    <string name="pivision_v3_interactive_notice">Статья содержит интерактивные веб-блоки. Откройте в браузере для полной версии.</string>
+    <string name="pivision_v3_load_failed_title">Не удалось загрузить статью</string>
+    <string name="pivision_v3_load_failed_desc">Проверьте соединение и повторите попытку или откройте оригинал в браузере.</string>
+    <string name="pivision_v3_retry">Повторить</string>
+    <string name="pivision_v3_open_in_webview">В браузере</string>
+    <string name="pivision_v3_question_badge">Вопрос</string>
+</resources>

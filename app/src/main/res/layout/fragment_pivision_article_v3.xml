@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  V3「画廊浮岛 · Editorial Gallery」Pixivision 原生特辑详情页（对齐 UserActivityV3 架构）：
+  Child 0: 全出血 RecyclerView（封面幕布直顶状态栏 + 28dp 重叠浮岛 + 作品画廊流）
+  Child 1: HARD 顶部均匀毛玻璃实顶栏（首屏看封面时 alpha=0，上滑后平滑渐显）
+  Child 2: 1:1 几何全屏骨架（仅深链/无预置信息时可见）
+  Child 3: 错误兜底态（支持重试与一键切换内置加速网页）
+  Child 4: 悬浮于毛玻璃层之上的自适应顶栏（毛玻璃圆钮 + 吸顶迷你标题 + 分享 + 液态菜单）
+-->
+<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/refresh_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ceui.pixiv.witstudio.widget.WitLiquidGlassLayout
+        android:id="@+id/glass_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/v3_bg">
+
+        <!-- Child 0: 滚动底图子树 -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/article_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/v3_bg"
+            android:clipToPadding="false"
+            android:overScrollMode="ifContentScrolls" />
+
+        <!-- Child 1: HARD 顶部均匀毛玻璃实顶栏 -->
+        <ceui.pixiv.witstudio.widget.WitScrollEdgeBlurView
+            android:id="@+id/top_scroll_edge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:alpha="0"
+            app:wit_edgeOpaqueHeaderFallback="true"
+            app:wit_edgeScrimColor="@color/v3_bg"
+            app:wit_scrollEdgeStyle="hard" />
+
+        <!-- Child 2: 无预览时的全屏 1:1 几何骨架 -->
+        <ceui.pixiv.ui.pivision.PivisionArticleSkeletonView
+            android:id="@+id/full_skeleton"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <!-- Child 3: 失败/空态兜底面板 -->
+        <LinearLayout
+            android:id="@+id/error_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/v3_bg"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="32dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/error_icon"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_error_black_24dp" />
+
+            <TextView
+                android:id="@+id/error_title"
+                style="@style/textMontserratBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:text="@string/pivision_v3_load_failed_title"
+                android:textColor="@color/v3_text_1"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/error_message"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.45"
+                android:maxWidth="300dp"
+                android:text="@string/pivision_v3_load_failed_desc"
+                android:textColor="@color/v3_text_2"
+                android:textSize="13.5sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/error_retry_btn"
+                    style="@style/textMontserratBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:gravity="center"
+                    android:minWidth="108dp"
+                    android:paddingHorizontal="20dp"
+                    android:text="@string/pivision_v3_retry"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/error_open_web_btn"
+                    style="@style/textMontserratSemiBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:gravity="center"
+                    android:minWidth="124dp"
+                    android:paddingHorizontal="18dp"
+                    android:text="@string/pivision_v3_open_in_webview"
+                    android:textSize="13.5sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Child 4: 悬浮于模糊层之上的自适应顶栏 -->
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="@android:color/transparent"
+            android:contentInsetEnd="0dp"
+            android:contentInsetLeft="0dp"
+            android:contentInsetRight="0dp"
+            android:contentInsetStart="0dp"
+            app:contentInsetEnd="0dp"
+            app:contentInsetStart="0dp"
+            app:contentInsetStartWithNavigation="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:baselineAligned="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp">
+
+                <FrameLayout
+                    android:id="@+id/nav_back_btn"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/reader_desc_back"
+                    android:focusable="true">
+
+                    <View
+                        android:id="@+id/nav_back_pill"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_gravity="center" />
+
+                    <ImageView
+                        android:id="@+id/nav_back_icon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/baseline_arrow_back_24"
+                        app:tint="#FFFFFFFF" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/toolbar_mini_header"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:alpha="0"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/toolbar_title"
+                        style="@style/textMontserratBold"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textColor="@color/v3_text_1"
+                        android:textSize="15sp"
+                        tools:text="盛装打扮，华丽登场 - 派对礼服插画特辑 -" />
+
+                    <TextView
+                        android:id="@+id/toolbar_subtitle"
+                        style="@style/textMontserratMedium"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:singleLine="true"
+                        android:textColor="@color/v3_text_2"
+                        android:textSize="11sp"
+                        android:visibility="gone"
+                        tools:text="pixivision · 2026.12.31"
+                        tools:visibility="visible" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:id="@+id/share_action"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/pivision_v3_share"
+                    android:focusable="true">
+
+                    <View
+                        android:id="@+id/share_pill"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_gravity="center" />
+
+                    <ImageView
+                        android:id="@+id/share_icon"
+                        android:layout_width="19dp"
+                        android:layout_height="19dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_share_black_24dp"
+                        app:tint="#FFFFFFFF" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/more_action"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/more_actions"
+                    android:focusable="true">
+
+                    <View
+                        android:id="@+id/more_pill"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_gravity="center" />
+
+                    <ImageView
+                        android:id="@+id/more_icon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_more_vert_black_24dp"
+                        app:tint="#FFFFFFFF" />
+                </FrameLayout>
+            </LinearLayout>
+        </androidx.appcompat.widget.Toolbar>
+
+    </ceui.pixiv.witstudio.widget.WitLiquidGlassLayout>
+
+</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

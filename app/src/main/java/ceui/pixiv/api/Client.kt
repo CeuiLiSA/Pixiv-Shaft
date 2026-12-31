@@ -74,7 +74,24 @@ object Client {
         // comic 同理:它也 applyDirectConnect,漏了这行切完直连开关漫画页还是走旧客户端。
         _comicApi = null
         _fanboxApi = null
+        _pivisionHttpClient = null
     }
+
+    @Volatile private var _pivisionHttpClient: OkHttpClient? = null
+
+    val pivisionHttpClient: OkHttpClient
+        get() {
+            val cached = _pivisionHttpClient
+            return if (cached != null) {
+                cached
+            } else {
+                synchronized(this) {
+                    _pivisionHttpClient ?: clientManager.createPivisionHttpClient().also {
+                        _pivisionHttpClient = it
+                    }
+                }
+            }
+        }
 
     @Volatile private var _fanboxApi: FanboxApi? = null
 
@@ -559,6 +576,24 @@ class ClientManager {
             .client(httpBuilder.build())
             .build()
             .create(service)
+    }
+
+    /**
+     * Pixivision 原生文章抓取客户端：不带登录 Cookie，挂 [CronetInterceptor] 复用直连 H3/ECH
+     * 与优选 Cloudflare 边缘 IP，彻底绕开系统 WebView 直连慢/阻断问题。
+     */
+    fun createPivisionHttpClient(): OkHttpClient {
+        val httpBuilder =
+            OkHttpClient.Builder()
+                .connectTimeout(WebApiTimeouts.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(WebApiTimeouts.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(WebApiTimeouts.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .dns(IPv4OnlyDns)
+                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+
+        RequestLogInterceptor.installOn(httpBuilder, "Net/Pixivision")
+        applyDirectConnect(httpBuilder)
+        return httpBuilder.build()
     }
 
     fun <T> createMoonAPIService(service: Class<T>): T {

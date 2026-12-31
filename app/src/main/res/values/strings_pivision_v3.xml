@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pivision_v3_metric_works">收录作品</string>
+    <string name="pivision_v3_metric_artists">参与画师</string>
+    <string name="pivision_v3_metric_images">特辑配图</string>
+    <string name="pivision_v3_metric_tags">本文标签</string>
+    <string name="pivision_v3_metric_related">相关推荐</string>
+    <string name="pivision_v3_metric_read_time">预计阅读</string>
+    <string name="pivision_v3_read_minutes_value">%1$d 分钟</string>
+    <string name="pivision_v3_section_tags">本文标签</string>
+    <string name="pivision_v3_section_related_default">相关特辑</string>
+    <string name="pivision_v3_long_image_badge">长图 · 查看完整 ›</string>
+    <string name="pivision_v3_bookmark_artwork">收藏作品</string>
+    <string name="pivision_v3_share">分享特辑</string>
+    <string name="pivision_v3_menu_open_webview">在内置浏览器中打开</string>
+    <string name="pivision_v3_menu_open_external">在外部浏览器打开</string>
+    <string name="pivision_v3_menu_copy_link">复制特辑链接</string>
+    <string name="pivision_v3_menu_refresh">刷新内容</string>
+    <string name="pivision_v3_footer_view_original">在内置浏览器查看原网页</string>
+    <string name="pivision_v3_interactive_notice">本篇包含网页互动内容，可在内置浏览器查看完整版</string>
+    <string name="pivision_v3_load_failed_title">未能加载特辑内容</string>
+    <string name="pivision_v3_load_failed_desc">请检查网络后重试，或直接切换至内置浏览器阅读原网页。</string>
+    <string name="pivision_v3_retry">重试</string>
+    <string name="pivision_v3_open_in_webview">网页打开</string>
+    <string name="pivision_v3_question_badge">采访提问</string>
+    <string name="pivision_v3_brand_badge" translatable="false">PIXIVISION</string>
+    <string name="pivision_v3_toolbar_subtitle_format" translatable="false">pixivision · %1$s</string>
+</resources>

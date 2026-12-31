@@ -206,6 +206,15 @@ object TemplateRouteFactory {
             TemplateRoute.RECOMMENDED_USERS ->
                 RecmdUserFeedFragment.newInstance(intent.getStringExtra(Params.USER_MODEL))
             TemplateRoute.PIXIVISION -> FragmentPv()
+            TemplateRoute.PIXIVISION_ARTICLE ->
+                ceui.pixiv.ui.pivision.PivisionArticleFragment.newInstance(
+                    url = intent.getStringExtra(Params.URL).orEmpty(),
+                    title = intent.getStringExtra(Params.TITLE),
+                    thumbnailUrl = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_THUMBNAIL),
+                    publishDate = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_PUBLISH_DATE),
+                    categoryLabel = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_CATEGORY_LABEL),
+                    categorySlug = intent.getStringExtra(ceui.pixiv.ui.pivision.PivisionArticleNavigation.EXTRA_CATEGORY_SLUG),
+                )
             // 搜索本身由 WebView 发（引擎都在 Cloudflare 质询后面，见 ReverseImage），
             // 这里只是把引擎上传页和待搜图片转交过去。
             TemplateRoute.REVERSE_IMAGE_SEARCH ->
@@ -817,8 +826,8 @@ object TemplateRouteFactory {
 
     /** 按判定结果在主线程构造对应收藏页，不再触发任何同步 Room 查询。 */
     @JvmStatic
-    fun createBookmarkCollectionFragment(route: TemplateRoute, openLibrary: Boolean): Fragment {
-        return when (route) {
+    fun createBookmarkCollectionFragment(route: TemplateRoute, openLibrary: Boolean): Fragment =
+        when (route) {
             TemplateRoute.MY_ILLUST_COLLECTION -> {
                 if (openLibrary) {
                     ceui.pixiv.ui.library.BookmarkLibraryFragment.newInstance()
@@ -837,7 +846,6 @@ object TemplateRouteFactory {
             }
             else -> throw IllegalArgumentException("Not a bookmark collection route: $route")
         }
-    }
 }
 
 /**

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 本文标签区块（竖条强调分节头 + 原生 V3TagFlowView，点击直达站内标签搜索） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/column_wrap"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="18dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/accent_bar"
+            android:layout_width="3.5dp"
+            android:layout_height="14dp"
+            android:layout_marginEnd="8dp" />
+
+        <TextView
+            android:id="@+id/section_title"
+            style="@style/textMontserratBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/pivision_v3_section_tags"
+            android:textColor="@color/v3_text_1"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+    <ceui.pixiv.widgets.V3TagFlowView
+        android:id="@+id/tag_flow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" />
+</LinearLayout>

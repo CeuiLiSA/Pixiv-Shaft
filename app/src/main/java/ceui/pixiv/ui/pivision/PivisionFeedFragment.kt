@@ -1,16 +1,13 @@
 package ceui.pixiv.ui.pivision
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import ceui.lisa.R
-import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.databinding.CellPivisionBinding
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Params
-import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.lisa.view.LinearItemDecoration
 import ceui.pixiv.api.model.Article
 import ceui.pixiv.feeds.FeedArticleSkeletonView
@@ -23,8 +20,8 @@ import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.utils.ppppx
 import ceui.pixiv.utils.setOnClick
+import ceui.pixiv.witstudio.theme.V3Palette
 import com.bumptech.glide.Glide
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * 「特辑」(pixivision) 的 illust / manga tab（feeds 框架版，替代 legacy FragmentPivision +
@@ -57,9 +54,8 @@ class PivisionFeedFragment : FeedFragment() {
     }
 
     /** 竖向特辑卡的骨架图（大图 + 标题条）；基类默认只给瀑布流出骨架，这里是 Linear。 */
-    override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView {
-        return FeedArticleSkeletonView(requireContext())
-    }
+    override fun onCreateSkeletonView(layoutManager: RecyclerView.LayoutManager): FeedSkeletonView =
+        FeedArticleSkeletonView(requireContext())
 
     override fun onCreateRenderers(): List<FeedRenderer<out FeedItem, out ViewBinding>> {
         // Renderer 只活到 view 销毁(每次 onViewCreated 重建),可安全捕获 Fragment / palette
@@ -89,7 +85,7 @@ class PivisionFeedFragment : FeedFragment() {
             .load(GlideUtil.getUrl(article.thumbnail))
             .placeholder(R.color.light_bg)
             .into(cell.binding.cover)
-        cell.binding.title.text = article.title ?: ""
+        cell.binding.title.text = PivisionArticleV3Helper.formatDisplayTitle(article.title)
         cell.binding.publishDate.text = article.publish_date?.take(10) ?: ""
         val label = article.subcategory_label
         cell.binding.category.isVisible = !label.isNullOrEmpty()
@@ -97,15 +93,7 @@ class PivisionFeedFragment : FeedFragment() {
     }
 
     private fun openArticle(article: Article) {
-        val url = article.article_url ?: return
-        startActivity(
-            Intent(requireContext(), TemplateActivity::class.java).apply {
-                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.WEB_LINK.key)
-                putExtra(Params.URL, url)
-                putExtra(Params.TITLE, getString(R.string.pixiv_special))
-                putExtra(Params.PREFER_PRESERVE, true)
-            },
-        )
+        PivisionArticleNavigation.openArticle(requireContext(), article)
     }
 
     companion object {
@@ -113,10 +101,9 @@ class PivisionFeedFragment : FeedFragment() {
         const val TYPE_MANGA = PIVISION_CATEGORY_MANGA
 
         @JvmStatic
-        fun newInstance(dataType: String): PivisionFeedFragment {
-            return PivisionFeedFragment().apply {
+        fun newInstance(dataType: String): PivisionFeedFragment =
+            PivisionFeedFragment().apply {
                 arguments = Bundle().apply { putString(Params.DATA_TYPE, dataType) }
             }
-        }
     }
 }

@@ -33,6 +33,7 @@ enum class TemplateRoute(@JvmField val key: String) {
     SETTINGS_CATEGORY("设置分类"),
     RECOMMENDED_USERS("推荐用户"),
     PIXIVISION("特辑"),
+    PIXIVISION_ARTICLE("特辑详情"),
     REVERSE_IMAGE_SEARCH("以图搜图"),
     COMMENTS("相关评论"),
     ACCOUNT_SWITCH("账号管理"),

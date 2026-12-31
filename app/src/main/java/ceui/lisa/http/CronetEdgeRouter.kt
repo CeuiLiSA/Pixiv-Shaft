@@ -1276,7 +1276,7 @@ internal class CronetEdgeRouter(
 
         /**
          * 受 Cronet 直连保护的精确域名列表（唯一事实源）。
-         * 实测以下 6 个域名均托管在 Cloudflare 上，且同一组 Anycast 边缘 IP 可按 SNI
+         * 实测以下域名均托管在 Cloudflare 上，且同一组 Anycast 边缘 IP 可按 SNI
          * 正确路由，因此 `shouldInterceptHost`、`HostResolverRules` 与 `addQuicHint`
          * 全部由此列表统一生成，避免配置漂移。
          */
@@ -1289,6 +1289,8 @@ internal class CronetEdgeRouter(
                 "accounts.pixiv.net",
                 "comic.pixiv.net",
                 "api.fanbox.cc",
+                "www.pixivision.net",
+                "embed.pixiv.net",
             ),
         )
 

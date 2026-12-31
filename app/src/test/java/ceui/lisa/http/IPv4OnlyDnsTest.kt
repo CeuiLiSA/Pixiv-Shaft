@@ -1,8 +1,8 @@
 package ceui.lisa.http
 
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.net.InetAddress
 
 /**
  * [keepIpv4IfPossible] 的行为回归。
@@ -46,13 +46,15 @@ class IPv4OnlyDnsTest {
     }
 
     @Test
-    fun `四个 Pixiv 域名都在白名单里`() {
+    fun `Pixiv 与 Pixivision 域名都在白名单里`() {
         assertEquals(
             setOf(
                 "app-api.pixiv.net",
                 "oauth.secure.pixiv.net",
                 "www.pixiv.net",
                 "comic.pixiv.net",
+                "www.pixivision.net",
+                "embed.pixiv.net",
             ),
             IPV4_ONLY_HOSTS,
         )

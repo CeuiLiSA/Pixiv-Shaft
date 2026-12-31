@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pivision_v3_metric_works">掲載作品</string>
+    <string name="pivision_v3_metric_artists">クリエイター</string>
+    <string name="pivision_v3_metric_images">画像</string>
+    <string name="pivision_v3_metric_tags">タグ</string>
+    <string name="pivision_v3_metric_related">関連記事</string>
+    <string name="pivision_v3_metric_read_time">読了目安</string>
+    <string name="pivision_v3_read_minutes_value">約%1$d分</string>
+    <string name="pivision_v3_section_tags">この記事のタグ</string>
+    <string name="pivision_v3_section_related_default">関連特集</string>
+    <string name="pivision_v3_long_image_badge">縦長 · 全表示 ›</string>
+    <string name="pivision_v3_bookmark_artwork">作品をブックマーク</string>
+    <string name="pivision_v3_share">記事を共有</string>
+    <string name="pivision_v3_menu_open_webview">アプリ内ブラウザで開く</string>
+    <string name="pivision_v3_menu_open_external">外部ブラウザで開く</string>
+    <string name="pivision_v3_menu_copy_link">記事リンクをコピー</string>
+    <string name="pivision_v3_menu_refresh">再読み込み</string>
+    <string name="pivision_v3_footer_view_original">アプリ内ブラウザで元の記事を見る</string>
+    <string name="pivision_v3_interactive_notice">一部の埋め込み要素はアプリ内ブラウザでご覧いただけます</string>
+    <string name="pivision_v3_load_failed_title">特集を読み込めませんでした</string>
+    <string name="pivision_v3_load_failed_desc">通信状況を確認して再試行するか、アプリ内ブラウザで開いてください。</string>
+    <string name="pivision_v3_retry">再試行</string>
+    <string name="pivision_v3_open_in_webview">Webで開く</string>
+    <string name="pivision_v3_question_badge">インタビュー</string>
+</resources>

@@ -173,7 +173,12 @@ public class OutWakeActivity extends BaseActivity<ActivityOutWakeBinding> {
                 return true;
             }
             if (lowerCaseUri.contains(HOST_PIXIVISION)) {
-                openWebPage(uriString, getString(R.string.pixiv_special), true);
+                if (ceui.pixiv.ui.pivision.PivisionArticleNavigation.isArticleUrl(uriString)) {
+                    ceui.pixiv.ui.pivision.PivisionArticleNavigation.openArticle(mContext, uriString);
+                    finish();
+                } else {
+                    openWebPage(uriString, getString(R.string.pixiv_special), true);
+                }
                 return true;
             }
         } catch (Exception e) {

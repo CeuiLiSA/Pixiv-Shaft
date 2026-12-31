@@ -1,13 +1,13 @@
 package ceui.lisa.http
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import org.chromium.net.NetworkException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.io.InterruptedIOException
-import java.net.SocketTimeoutException
 
 class CronetInterceptorHostTest {
 
@@ -19,6 +19,8 @@ class CronetInterceptorHostTest {
         assertTrue(CronetInterceptor.shouldInterceptHost("accounts.pixiv.net"))
         assertTrue(CronetInterceptor.shouldInterceptHost("comic.pixiv.net"))
         assertTrue(CronetInterceptor.shouldInterceptHost("api.fanbox.cc"))
+        assertTrue(CronetInterceptor.shouldInterceptHost("www.pixivision.net"))
+        assertTrue(CronetInterceptor.shouldInterceptHost("embed.pixiv.net"))
     }
 
     @Test
