@@ -2,6 +2,8 @@ package ceui.pixiv.db.discovery
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import android.util.Log
 import androidx.room.Room
@@ -17,6 +19,7 @@ import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
 import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.model.DownloadRecordSlim
+import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,7 +45,15 @@ class DiscoveryMetadataDeviceTest {
             .bufferedReader().use { assertTrue(it.readText().contains("Status: ok")) }
         val scratch = File(target.cacheDir, "discovery-device-${SystemClock.elapsedRealtimeNanos()}").apply { mkdirs() }
         val context = object : ContextWrapper(target) {
-            override fun getDatabasePath(name: String): File = File(scratch, name)
+            override fun getDatabasePath(name: String): File = File(scratch, File(name).name)
+
+            // Older SQLiteOpenHelper versions open by name through ContextWrapper.
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =
+                target.openOrCreateDatabase(getDatabasePath(name).absolutePath, mode, factory)
+
+            override fun openOrCreateDatabase(
+                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?,
+            ) = target.openOrCreateDatabase(getDatabasePath(name).absolutePath, mode, factory, errorHandler)
         }
         val db = Room.databaseBuilder(target, AppDatabase::class.java, File(scratch, "room-test.db").absolutePath)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
@@ -50,6 +61,9 @@ class DiscoveryMetadataDeviceTest {
         val executor = Executors.newFixedThreadPool(9)
         try {
             val store = WorkMetadataStore(context)
+            // Check isolation before the first backfill can write any sample data.
+            store.read(WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 1))
+            assertTrue(File(scratch, WorkMetadataStore.DATABASE_NAME).isFile)
             val metadata = DiscoveryMetadata(db, store)
             val dao = db.discoveryDao()
             val original = (1L..2000L).map { candidate(it) }
@@ -64,7 +78,6 @@ class DiscoveryMetadataDeviceTest {
 
             var after = 0L
             while (true) after = metadata.adoptPage(after) {} ?: break
-            assertTrue(File(scratch, WorkMetadataStore.DATABASE_NAME).isFile)
             assertEquals(2000, dao.count())
             val reader = DiscoveryPool(db, ProfileManager(target), DiscoveryMetadata(db, WorkMetadataStore(context)))
             val start = SystemClock.elapsedRealtimeNanos()
