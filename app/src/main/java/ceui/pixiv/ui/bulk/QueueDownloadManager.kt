@@ -173,6 +173,11 @@ class QueueDownloadManager internal constructor(
     private val _queueRunningFlow = MutableStateFlow(false)
     val queueRunningFlow: StateFlow<Boolean> get() = _queueRunningFlow
 
+    // 拉取下一条作品详情时上一页可能已经移出了 Manager。这个阶段仍有真实的下载工作，
+    // 不能只凭空的页列表结束前台服务，也不能用空闲时仍可能为 true 的 queueRunningFlow 续命。
+    private val preparingRowState = MutableStateFlow(false)
+    internal val preparingRow: StateFlow<Boolean> get() = preparingRowState
+
     /**
      * 现算 [queueRunningFlow]。paused / userForced 是 @Volatile，value 写入线程安全。
      * [gateOpen] 由已经算过闸门的调用方（主循环）传入，避免再查一次网络。
@@ -856,7 +861,12 @@ class QueueDownloadManager internal constructor(
             // pullRowToInFlight 返回 false 时该行已就地 SUCCESS / FAILED / PENDING 处理；
             // 下一轮 while 自然继续尝试。retry path 进 inflight 后 footprint 会被
             // existing pages 顶起，下一轮 footprint 检查就 break。
-            pullRowToInFlight(row)
+            preparingRowState.value = true
+            try {
+                pullRowToInFlight(row)
+            } finally {
+                preparingRowState.value = false
+            }
         }
         if (safety <= 0) {
             Timber.tag(TAG).w("[QUEUE-CONSUMER] fillSlots safety exhausted (maxConc=$maxConc)")

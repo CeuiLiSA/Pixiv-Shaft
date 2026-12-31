@@ -65,6 +65,10 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class DownloadManagerV3Fragment : Fragment() {
 
+    companion object {
+        const val EXTRA_SHOW_ACTIVE = "download.show_active"
+    }
+
     /**
      * 注入一次而不是每次 `requireContext()` 去取:清空/重试这类操作跑在 IO 协程里,
      * 阻塞的 DB 调用返回时 Fragment 可能已 detach,再 requireContext 就崩。
@@ -132,6 +136,9 @@ class DownloadManagerV3Fragment : Fragment() {
         TabLayoutMediator(tabs!!, pager) { tab, pos ->
             tab.text = baseLabel(pos)
         }.attach()
+        if (savedInstanceState == null && requireActivity().intent.getBooleanExtra(EXTRA_SHOW_ACTIVE, false)) {
+            pager.setCurrentItem(1, false)
+        }
 
         // 进入下载管理页时（在主线程空闲帧）按屏幕大小与当前布局模式动态预做首屏可见 Holder 的 XML inflate，避开切页滑行期间阻塞主线程
         cancelDonePrewarm = DoneListV3Fragment.prewarmDoneHolders(

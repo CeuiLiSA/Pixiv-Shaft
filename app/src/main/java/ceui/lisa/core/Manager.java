@@ -32,6 +32,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.Shaft;
 import ceui.lisa.database.AppDatabase;
@@ -1320,20 +1321,20 @@ public class Manager {
                                 passSize, client, emitter);
                     }
                 } catch (Exception e) {
-                    // 「断流立即重连」：读超时（对端沉默）在「用户主动调小过阈值」的前提下算预期内事件，
-                    // 静默重连一次而不是直接判失败 —— 否则口径里的"更快重连"实际表现为"更快失败"。
-                    // 判定与额度见 shouldSilentlyRetryAfterReadTimeout（有副作用：会记下额度已用，放最后判）。
-                    //
+                    // #1500：切后台时 TCP 被系统中止，GitHub 版允许从断点重连一次。
+                    // 第二次传输在 catch 内直接执行，若再次断开就走原有失败路径。读超时仍单独受设置控制。
+                    boolean aborted = !BuildConfig.IS_LITE
+                            && ceui.lisa.http.NetworkFailureClassifierKt.isConnectionAborted(e);
                     // 就在这个传输任务里接着续传，不把状态翻回 INIT 再排队：泵关着时（行上单独
                     // 「重试」/「开始」、仅 Wi-Fi 下载离开 Wi-Fi）pump 不会再派发它，会卡在「等待中」。
                     // 留在同一个任务里，句柄、stage 单主锁、单独放行都还在；暂停 / 挂起取消了任务的话
                     // emitter 已 dispose，不会重连。不弹 toast、不发 DOWNLOAD_FAILED，对用户是"没发生过"。
                     boolean resumable = staged || "file".equals(targetUri.getScheme());
                     if (emitter.isDisposed() || !resumable
-                            || !shouldSilentlyRetryAfterReadTimeout(downloadItem, e)) {
+                            || (!aborted && !shouldSilentlyRetryAfterReadTimeout(downloadItem, e))) {
                         throw e;
                     }
-                    Common.showLog("[DL-RETRY] 读超时静默重连 uuid=" + downloadItem.getUuid()
+                    Common.showLog("[DL-RETRY] " + (aborted ? "连接中止" : "读超时") + "静默重连 uuid=" + downloadItem.getUuid()
                             + " name=" + downloadItem.getName());
                     // 换了条连接：旧戳会让 UI 在等新响应头时接着读秒「已断流」。
                     downloadItem.setLastByteAtMs(0L);

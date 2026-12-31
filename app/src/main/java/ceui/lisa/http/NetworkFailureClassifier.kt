@@ -1,7 +1,9 @@
 package ceui.lisa.http
 
 import ceui.pixiv.nana7mi.session.TransportFailureClassifier
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.CancellationException
 
 /**
  * Shared transport failure classification backed by `pixiv-premium-session`'s pure-JVM
@@ -12,6 +14,17 @@ internal typealias TransportFailureKind = ceui.pixiv.nana7mi.session.TransportFa
 
 internal fun classifyTransportFailure(error: Throwable): TransportFailureKind? =
     TransportFailureClassifier.DEFAULT.classify(error)
+
+/** 只认 TCP 连接中止。主动关闭、建立连接失败和普通 IO 错误不在这里重试。 */
+fun isConnectionAborted(error: Throwable): Boolean {
+    for (cause in generateSequence(error) { current -> current.cause?.takeUnless { it === current } }) {
+        if (cause is CancellationException) return false
+        if (cause !is SocketException) continue
+        val reason = cause.message.orEmpty()
+        return reason.contains("ECONNABORTED") || reason.contains("Software caused connection abort", ignoreCase = true)
+    }
+    return false
+}
 
 /**
  * 是不是**读超时** —— 对端在链路上沉默了，我们设的读超时到点。

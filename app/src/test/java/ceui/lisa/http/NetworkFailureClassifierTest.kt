@@ -2,6 +2,7 @@ package ceui.lisa.http
 
 import java.io.IOException
 import java.net.ConnectException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
@@ -13,6 +14,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkFailureClassifierTest {
+
+    @Test
+    fun `connection abort is separate from timeout close and cancellation`() {
+        val aborted = SocketException("Software caused connection abort")
+        assertTrue(isConnectionAborted(aborted))
+        assertTrue(isConnectionAborted(IOException("read", SocketException("recvfrom failed: ECONNABORTED"))))
+        assertFalse(isConnectionAborted(CancellationException("paused").apply { initCause(aborted) }))
+        assertFalse(isConnectionAborted(SocketException("Socket closed")))
+        assertFalse(isConnectionAborted(SocketTimeoutException("timeout")))
+        assertFalse(isConnectionAborted(IOException("Software caused connection abort")))
+    }
 
     @Test
     fun `specific cause wins through an IOException wrapper`() {

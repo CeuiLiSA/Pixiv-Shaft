@@ -89,6 +89,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
     @Inject ceui.pixiv.ui.translate.MangaBatchTranslateCenter mangaBatchTranslateCenter;
     @Inject ceui.pixiv.ui.fanbox.FanboxWebBridge fanboxWebBridge;
     @Inject ceui.pixiv.ui.bulk.QueueDownloadManager queueDownloadManager;
+    @Inject dagger.Lazy<ceui.pixiv.download.DownloadForeground> downloadForeground;
     @Inject ceui.pixiv.actions.PixivActionQueue pixivActionQueue;
     // 退到后台时释放不可见页面上的位图（Play Vitals 缓存态位图内存），见类注释。
     private final ceui.pixiv.cache.BackgroundBitmapReleaser bitmapReleaser =
@@ -724,6 +725,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
                 }
                 currentActivity = activity;
                 Timber.tag("ActivityTracker").d("RESUME %s", activity.getClass().getSimpleName());
+                if (!BuildConfig.IS_LITE) downloadForeground.get().onActivityResumed();
                 ceui.pixiv.ui.novel.reader.export.RecentNovelExportTracker.checkAndShowToast(activity);
             }
 
