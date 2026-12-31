@@ -14,11 +14,13 @@ internal data class EngagementObservation(val counts: WorkEngagement, val record
     companion object {
         private const val FETCH_ORDER = 1L shl 62
 
-        fun from(json: JsonObject, recordedAt: Long, fetchedAt: Long = 0): EngagementObservation? {
+        fun from(json: JsonObject, recordedAt: Long, fetchedAt: Long = 0): EngagementObservation? =
+            countsFrom(json)?.let { EngagementObservation(it, recordedAt, fetchedAt) }
+
+        fun countsFrom(json: JsonObject): WorkEngagement? {
             val views = json.count("total_view")
             val bookmarks = json.count("total_bookmarks")
-            return if (views == null && bookmarks == null) null
-            else EngagementObservation(WorkEngagement(views, bookmarks), recordedAt, fetchedAt)
+            return if (views == null && bookmarks == null) null else WorkEngagement(views, bookmarks)
         }
 
         private fun JsonObject.count(name: String): Int? =

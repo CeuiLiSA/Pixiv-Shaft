@@ -517,6 +517,15 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
         return download.copy(revision = stored.revision)
     }
 
+    internal fun putDownload(
+        download: PendingDownload, payload: PreparedPayload, completeness: Int, consumer: String,
+        engagement: EngagementObservation? = null,
+    ): PendingDownload {
+        val stored = put(download.key, payload.reservedBytes, completeness, download.downloadTime, setOf(consumer),
+            snapshot = false, download = download, engagement = engagement) { payload }
+        return download.copy(revision = stored.revision)
+    }
+
     internal fun acknowledgeDownload(download: PendingDownload) {
         // Flush acknowledgements with a subsequent write. After process death replay is idempotent.
         publishedDownloads.add(download.token)
@@ -676,6 +685,20 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
                 (completeness == stored.completeness && digest != stored.digest && observedAt >= stored.observedAt)
     }
 
+    /** Immutable input for requests that carry identical UTF-8 bytes. */
+    internal class PreparedPayload(
+        internal val bytes: ByteArray,
+        internal val digest: String,
+        internal val reservedBytes: Int,
+    )
+
+    internal fun preparePayload(json: String): PreparedPayload {
+        require(json.length in 1..MAX_RAW_BYTES)
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_RAW_BYTES)
+        return PreparedPayload(bytes, MessageDigest.getInstance("SHA-256").digest(bytes).toHexString(), json.length * 3)
+    }
+
     private fun put(
         key: WorkMetadataKey, json: String, completeness: Int, observedAt: Long, consumers: Set<String>, snapshot: Boolean,
         download: PendingDownload? = null,
@@ -683,14 +706,22 @@ class WorkMetadataStore @Inject constructor(@ApplicationContext context: Context
     ): Snapshot {
         require(json.length in 1..MAX_RAW_BYTES)
         // UTF-8 uses at most three bytes per UTF-16 code unit.
-        val reservedBytes = json.length * 3
+        return put(key, json.length * 3, completeness, observedAt, consumers, snapshot, download, engagement) {
+            preparePayload(json)
+        }
+    }
+
+    private inline fun put(
+        key: WorkMetadataKey, reservedBytes: Int, completeness: Int, observedAt: Long, consumers: Set<String>,
+        snapshot: Boolean, download: PendingDownload?, engagement: EngagementObservation?,
+        prepare: () -> PreparedPayload,
+    ): Snapshot {
         pendingPayloadBytes.acquireUninterruptibly(reservedBytes)
         try {
-            val bytes = json.toByteArray(Charsets.UTF_8)
-            require(bytes.size <= MAX_RAW_BYTES)
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
-            val reference = Reference(key, if (snapshot) digest else CURRENT)
-            val request = PutRequest(reference, Version(digest, completeness, observedAt), bytes, consumers, download, engagement)
+            val payload = prepare()
+            val reference = Reference(key, if (snapshot) payload.digest else CURRENT)
+            val request = PutRequest(reference, Version(payload.digest, completeness, observedAt), payload.bytes,
+                consumers, download, engagement)
             writer.execute(request)
             return request.result.awaitCommit()
         } finally {

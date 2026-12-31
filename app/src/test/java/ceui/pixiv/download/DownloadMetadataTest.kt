@@ -11,6 +11,8 @@ import ceui.pixiv.download.config.ConfigPresets
 import ceui.pixiv.download.config.StorageChoice
 import ceui.pixiv.download.importer.DownloadImporter
 import ceui.pixiv.download.maintenance.RenameSweeper
+import ceui.pixiv.workmeta.EngagementObservation
+import ceui.pixiv.workmeta.WorkEngagement
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import java.util.concurrent.Callable
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -69,6 +72,32 @@ class DownloadMetadataTest {
         assertEquals(listOf(2, 1), cards.map { it.pageCount })
         assertEquals(2, dao.countDoneCards(Params.NOVEL_KEY, "archive"))
         assertEquals(1, dao.countDoneCards(Params.NOVEL_KEY, "Artist"))
+    }
+
+    @Test fun repeatedPreparationUsesExactContentAndCurrentSharedCandidates() {
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 21)
+        val json = """{"id":21,"title":"Original"}"""
+        assertTrue(metadata.insert(record("21_p0.png", key.id, json)))
+        assertEquals(WorkMetadataStore.CURRENT, dao.getDownloadByFileName("21_p0.png").metadataRevision)
+
+        val owner = "history:row:11:illust"
+        val full = """{"id":21,"title":"Original","caption":"Full history"}"""
+        val shared = store.putSnapshot(key, full, owner)
+        assertTrue(metadata.insert(record("21_p1.png", key.id, String(json.toCharArray()))))
+        val second = dao.getDownloadByFileName("21_p1.png")
+        assertEquals(shared.revision, second.metadataRevision)
+        assertEquals(full, metadata.read(second))
+
+        store.removeConsumer(owner, key)
+        assertTrue(metadata.insert(record("21_p2.png", key.id, json)))
+        assertEquals(WorkMetadataStore.CURRENT, dao.getDownloadByFileName("21_p2.png").metadataRevision)
+
+        val revised = """{"id":21,"title":"Updated"}"""
+        assertTrue(metadata.insert(record("21_p3.png", key.id, revised)))
+        val updated = dao.getDownloadByFileName("21_p3.png")
+        assertEquals("Updated", updated.metadataSearchText)
+        assertEquals(revised, metadata.read(updated))
+        assertEquals(full, metadata.read(second))
     }
 
     @Test fun manualMigrationKeepsDifferentHistoricalSnapshotsAndIsIdempotent() {
@@ -325,6 +354,55 @@ class DownloadMetadataTest {
         assertNull(dao.getDownloadByFileName("missing.png"))
         assertTrue(reopenedStore.pendingDownloads(null, 16).isEmpty())
         assertEquals(0, recovered.recoverPendingDownloads(context))
+    }
+
+    @Test fun repeatedPreparationKeepsIndependentReceiptsAndFreshObservationTimes() {
+        val context = RuntimeEnvironment.getApplication()
+        val key = WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 87)
+        val json = """{"id":87,"title":"Multipage","total_view":10}"""
+        assertTrue(metadata.insert(record("87_p0.png", key.id, json).apply { metadataFetchedAt = 50 }))
+        store.putSnapshot(key, json, setOf("other"),
+            engagement = EngagementObservation(WorkEngagement(20, null), recordedAt = 100, fetchedAt = 75))
+
+        val room = db.openHelper.writableDatabase
+        room.execSQL("""
+            CREATE TRIGGER fail_page_projection BEFORE INSERT ON illust_download_table
+            BEGIN SELECT RAISE(ABORT, 'interrupt page projection'); END
+        """.trimIndent())
+        for ((index, fetchedAt) in listOf(60L, 90L).withIndex()) {
+            val page = index + 1
+            val name = "87_p$page.png"
+            val task = "task-$page"
+            val uri = Uri.parse("content://download-test/$name")
+            shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { "published page".byteInputStream() }
+            dao.insertDownloading(DownloadingEntity().apply { fileName = name; uuid = task })
+            val row = record(name, key.id, String(json.toCharArray())).apply {
+                filePath = uri.toString()
+                this.page = page
+                downloadTime = 100L + page
+                metadataFetchedAt = fetchedAt
+            }
+            assertFalse(metadata.publish(row, task) {})
+            assertEquals(if (page == 1) 20 else 10, metadata.engagementFor(setOf(key.id))[key.id]?.views)
+        }
+        val receipts = store.pendingDownloads(null, 8)
+        assertEquals(listOf("87_p1.png", "87_p2.png"), receipts.map { it.fileName })
+        assertEquals(listOf("task-1", "task-2"), receipts.map { it.taskId })
+        assertEquals(2, receipts.map { it.token }.toSet().size)
+
+        room.execSQL("DROP TRIGGER fail_page_projection")
+        val reopenedStore = WorkMetadataStore(context)
+        val recovered = DownloadMetadata(reopenedStore, dao)
+        assertEquals(2, recovered.recoverPendingDownloads(context))
+        for (receipt in receipts) {
+            val row = dao.getDownloadByFileName(receipt.fileName)
+            assertEquals(receipt.page, row.page)
+            assertEquals(receipt.filePath, row.filePath)
+            assertEquals(receipt.downloadTime, row.downloadTime)
+            assertEquals(json, recovered.read(row))
+        }
+        dao.getDownloadingBatch(0, dao.downloadingHighWaterMark, 8).use { assertEquals(0, it.count) }
+        assertTrue(reopenedStore.pendingDownloads(null, 8).isEmpty())
     }
 
     @Test fun coldReplayRestoresThePinnedHistoryRevisionWithoutCreatingACurrentPayload() {

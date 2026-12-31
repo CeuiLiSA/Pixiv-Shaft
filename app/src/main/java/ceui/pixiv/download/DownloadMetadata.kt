@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.annotation.WorkerThread
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.DownloadDao
@@ -50,6 +51,11 @@ class DownloadMetadata @Inject constructor(
     private val fileLocks = Array(64) { ReentrantLock() }
     private val cardMetadata = DownloadCardMetadataCache()
     private val snapshotModel = DownloadWorkSnapshot()
+    private val preparationLocks = Array(32) { ReentrantLock() }
+    private val preparedWorks = object : LruCache<PreparationInput, PreparedWork>(2 * 1024 * 1024) {
+        override fun sizeOf(key: PreparationInput, value: PreparedWork): Int =
+            key.json.length * (if (value.fields == null) 5 else 9) + value.summary.searchText.length * 2 + 256
+    }
     private val sharing = Channel<HistorySnapshot>(64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -110,21 +116,25 @@ class DownloadMetadata @Inject constructor(
         val json = record.illustGson?.takeIf(String::isNotBlank) ?: return null
         return try {
             val key = key(record) ?: error("Missing work ID")
-            val work = JsonParser.parseString(json).asJsonObject
-            val summary = summarize(work, key.id)
             val candidates = runCatching { store.sharedSnapshots(key) }.getOrElse {
                 Timber.w(it, "Could not look up a shared download snapshot")
                 emptyList()
             }
-            val fields = if (candidates.isNotEmpty()) snapshotModel.fields(key, json, work) else null
-            val shared = fields?.let { candidates.firstOrNull { ref -> readSnapshotFields(ref) == fields } }
+            val prepared = prepareWork(key, json, candidates.isNotEmpty())
+            val shared = if (candidates.isEmpty()) null else {
+                val fields = prepared.fields ?: snapshotModel.fields(key, json)
+                fields?.let { candidates.firstOrNull { ref -> readSnapshotFields(ref) == fields } }
+            }
             val pending = WorkMetadataStore.PendingDownload(key, UUID.randomUUID().toString(), record.fileName,
-                record.filePath ?: error("Missing destination"), record.page, record.downloadTime, summary.searchText,
+                record.filePath ?: error("Missing destination"), record.page, record.downloadTime, prepared.summary.searchText,
                 taskId = taskId, revision = shared?.revision ?: WorkMetadataStore.CURRENT,
             )
-            store.putDownload(pending, json, summary.completeness, CONSUMER,
-                EngagementObservation.from(work, record.downloadTime, record.metadataFetchedAt),
-            )
+            val observation = prepared.counts?.let { EngagementObservation(it, record.downloadTime, record.metadataFetchedAt) }
+            if (prepared.payload == null) {
+                store.putDownload(pending, json, prepared.summary.completeness, CONSUMER, observation)
+            } else {
+                store.putDownload(pending, prepared.payload, prepared.summary.completeness, CONSUMER, observation)
+            }
         } catch (error: Exception) {
             Timber.w(error, "Could not separate download metadata; using the record payload")
             null
@@ -132,6 +142,39 @@ class DownloadMetadata @Inject constructor(
             Timber.w(error, "Download metadata codec unavailable; using the record payload")
             null
         }
+    }
+
+    private data class PreparationInput(val key: WorkMetadataKey, val json: String)
+
+    private data class PreparedWork(
+        val summary: Summary,
+        val counts: WorkEngagement?,
+        val fields: DownloadWorkSnapshot.Fields?,
+        val payload: WorkMetadataStore.PreparedPayload?,
+    )
+
+    private fun prepareWork(key: WorkMetadataKey, json: String, compareWithShared: Boolean): PreparedWork {
+        if (json.length > MAX_CACHED_JSON_CHARS) return buildPreparation(key, json, compareWithShared)
+        val input = PreparationInput(key, json)
+        preparedWorks.get(input)?.let { return it }
+
+        // Pages of one work can finish together. Only a cold preparation needs the per-work lock.
+        val lock = preparationLocks[(key.hashCode() and Int.MAX_VALUE) % preparationLocks.size]
+        return lock.withLock {
+            preparedWorks.get(input) ?: buildPreparation(key, json, compareWithShared).also {
+                preparedWorks.put(input, it)
+            }
+        }
+    }
+
+    private fun buildPreparation(key: WorkMetadataKey, json: String, compareWithShared: Boolean): PreparedWork {
+        val work = JsonParser.parseString(json).asJsonObject
+        val summary = summarize(work, key.id)
+        val counts = EngagementObservation.countsFrom(work)
+        val fields = if (compareWithShared) snapshotModel.fields(key, json, work) else null
+        // Larger payloads use the writer's existing byte admission limit before encoding.
+        val payload = if (json.length <= MAX_CACHED_JSON_CHARS) store.preparePayload(json) else null
+        return PreparedWork(summary, counts, fields, payload)
     }
 
     private fun applyMetadataReference(record: DownloadEntity, pending: WorkMetadataStore.PendingDownload) {
@@ -468,6 +511,7 @@ class DownloadMetadata @Inject constructor(
     companion object {
         private const val IMPORTED = "imported"
         private const val CONSUMER = "downloads"
+        private const val MAX_CACHED_JSON_CHARS = 64 * 1024
 
         /** Bridge for legacy download entry points that are still static. */
         @JvmStatic
