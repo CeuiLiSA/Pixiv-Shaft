@@ -1,34 +1,37 @@
 package ceui.pixiv.download
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.database.SQLException
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
 import ceui.pixiv.ui.bulk.QueueDownloadManager
 import ceui.pixiv.utils.AppProcessUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.internal.GeneratedComponentManager
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /** 在用户开始下载时立即提升进程优先级。等 Activity.onStop 再启动，Android 12+ 可能已经不允许了。 */
@@ -37,16 +40,19 @@ class DownloadForeground @Inject constructor(
     @param:ApplicationContext private val app: Context,
     private val queue: QueueDownloadManager,
     private val saver: ImagePageSaver,
+    private val notificationSettings: DownloadNotificationSettings,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observing = false
     private var retryOnResume = false
+    private val serviceRequested = MutableStateFlow(false)
+    private var ordinaryNotifications: DownloadNotifications? = null
 
     // 用本轮开始前的累计值作基准，首帧前已完成的快速下载也能计入，空闲后重新计数。
     private val successes: Long get() = Manager.get().completedPages + queue.completedWorks + saver.completedPages
     private var previousSuccesses = 0L
     private var previousBatchPages = 0L
-    internal val completed: Long
+    private val completed: Long
         get() {
             // 整队运行时按作品结算。闸门关闭后只统计用户单独放行的页，不带入之前的批量页。
             val released = if (queue.queueRunningFlow.value) 0L else Manager.get().completedBatchPages - previousBatchPages
@@ -68,6 +74,10 @@ class DownloadForeground @Inject constructor(
         .keepAcrossHandoff()
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    fun onAppForegrounded() {
+        notificationSettings.refresh()
+    }
+
     fun onActivityResumed() {
         if (!observing) {
             observing = true
@@ -78,32 +88,66 @@ class DownloadForeground @Inject constructor(
             }
             scope.launch {
                 active.collect { running ->
-                    if (running) {
-                        start()
-                    } else {
+                    if (!running) {
                         previousSuccesses = successes
                         previousBatchPages = Manager.get().completedBatchPages
                     }
                 }
             }
-        } else if (active.value && retryOnResume) {
+            val keepAlive = notificationSettings.state.map { it.ready && it.keepAlive }.distinctUntilChanged()
+            scope.launch {
+                combine(active, keepAlive) { running, enabled -> running && enabled }
+                    .distinctUntilChanged().collect { needed ->
+                        if (needed) start() else retryOnResume = false
+                    }
+            }
+            scope.launch {
+                combine(active, notificationSettings.state, serviceRequested) { running, settings, service ->
+                    running && settings.showProgress && !service
+                }.distinctUntilChanged().collectLatest { show ->
+                    if (!show) return@collectLatest
+                    val notifications = DownloadNotifications(app)
+                    ordinaryNotifications = notifications
+                    try {
+                        progressSnapshots().collect { progress ->
+                            if (!serviceRequested.value && notificationSettings.state.value.showProgress) {
+                                notifications.update(progress, DownloadNotifications.ORDINARY_ID)
+                            }
+                        }
+                    } finally {
+                        notifications.cancelOrdinary()
+                        ordinaryNotifications = null
+                    }
+                }
+            }
+            scope.launch {
+                combine(active, notificationSettings.state) { _, _ -> Unit }.collect {
+                    showNotificationFeedback()
+                }
+            }
+        } else if (wantsService() && retryOnResume) {
             start()
         }
+        showNotificationFeedback()
     }
 
+    private fun wantsService(): Boolean = active.value && notificationSettings.state.value.let { it.ready && it.keepAlive }
+
     private fun start() {
+        if (serviceRequested.value || !wantsService()) return
         retryOnResume = false
+        serviceRequested.value = true
+        ordinaryNotifications?.cancelOrdinary()
         try {
             ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
         } catch (error: IllegalStateException) {
             // 例如 Wi-Fi 在后台恢复。保留原下载，用户回到前台时再试。
             promotionDenied(error)
-            return
+            serviceRequested.value = false
         } catch (error: SecurityException) {
             promotionDenied(error)
-            return
+            serviceRequested.value = false
         }
-        requestNotificationsOnce()
     }
 
     internal fun promotionDenied(error: RuntimeException) {
@@ -111,17 +155,43 @@ class DownloadForeground @Inject constructor(
         retryOnResume = true
     }
 
-    // POST_NOTIFICATIONS 只影响通知栏展示。拒绝授权不取消下载，也不在每一批重新弹窗。
-    private fun requestNotificationsOnce() {
-        if (Build.VERSION.SDK_INT < 33) return
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED) return
-        val activity = AppProcessUtils.topActivity() ?: return
-        if ((activity as? LifecycleOwner)?.lifecycle?.currentState != Lifecycle.State.RESUMED) return
-        val prefs = app.getSharedPreferences("download_notifications", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("requested", false)) return
-        prefs.edit { putBoolean("requested", true) }
-        activity.requestPermissions(arrayOf(permission), 1500)
+    internal fun serviceDestroyed(restartIfNeeded: Boolean) {
+        serviceRequested.value = false
+        if (restartIfNeeded && !retryOnResume) start()
+    }
+
+    private fun showNotificationFeedback() = scope.launch(Dispatchers.Main) {
+        val activity = AppProcessUtils.topActivity() as? FragmentActivity ?: return@launch
+        if (activity.lifecycle.currentState != Lifecycle.State.RESUMED || activity !is GeneratedComponentManager<*>) {
+            return@launch
+        }
+        val prompt = when {
+            notificationSettings.hasPendingLossNotice() -> DownloadNotificationPrompt.permissionRevoked(
+                notificationSettings.state.value,
+            )
+            active.value && notificationSettings.shouldShowIntroduction() -> DownloadNotificationPrompt()
+            else -> return@launch
+        }
+        val fragments = activity.supportFragmentManager
+        val tag = DownloadNotificationPrompt::class.java.name
+        if (!fragments.isStateSaved && fragments.findFragmentByTag(tag) == null) {
+            prompt.showNow(fragments, tag)
+        }
+    }
+
+    internal fun progressSnapshots(): Flow<DownloadProgress?> = flow {
+        // 高并发时仍只按秒取一份快照。没有可见进度时不收集这条流。
+        while (true) {
+            try {
+                val done = completed
+                val queuedWorks = withContext(Dispatchers.IO) { queue.remainingWorks() }
+                val pages = withContext(Dispatchers.Default) { Manager.get().foregroundPages() }
+                if (done == completed) emit(downloadProgress(done, queuedWorks, pages, saver.states.value.values))
+            } catch (error: SQLException) {
+                Timber.w(error, "Cannot read remaining download count")
+            }
+            delay(1_000L)
+        }
     }
 
     internal fun pauseAll() {

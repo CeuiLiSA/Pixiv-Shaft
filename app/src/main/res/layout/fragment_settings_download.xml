@@ -227,6 +227,32 @@
                 app:m3Title="@string/download_toast_entry_title"
                 app:m3Accessory="value" />
 
+            <LinearLayout
+                android:id="@+id/download_notification_settings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ceui.pixiv.widgets.M3SetRowView
+                    android:id="@+id/download_progress_notification"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/download_progress_notification_title"
+                    app:m3Desc="@string/download_progress_notification_off_description"
+                    app:m3TextsMarginEnd="92dp"
+                    app:m3Accessory="toggle" />
+
+                <ceui.pixiv.widgets.M3SetRowView
+                    android:id="@+id/download_foreground_keep_alive"
+                    style="@style/M3SetRow"
+                    android:background="@drawable/wit_row_mid"
+                    app:m3Title="@string/download_foreground_keep_alive_title"
+                    app:m3Desc="@string/download_foreground_keep_alive_description"
+                    app:m3Accessory="toggle" />
+
+            </LinearLayout>
+
             <ceui.pixiv.widgets.M3SetRowView
                 android:id="@+id/auto_export_caption"
                 style="@style/M3SetRow"

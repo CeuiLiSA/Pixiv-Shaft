@@ -1,6 +1,7 @@
 package ceui.pixiv.widgets
 
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Parcelable
 import android.util.SparseArray
 import android.view.LayoutInflater
@@ -19,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = Application::class)
@@ -149,5 +151,57 @@ class M3SetRowViewTest {
 
         assertEquals(expected, restoredRows.map { it.isChecked })
         assertTrue("Restoring hierarchy state must not fire checked listeners: $listenerCalls", listenerCalls.isEmpty())
+    }
+
+    @Test
+    fun `download notification rows follow download notices and permission copy keeps its line breaks`() {
+        val app = RuntimeEnvironment.getApplication()
+        val configuration = Configuration(app.resources.configuration).apply { setLocale(Locale.SIMPLIFIED_CHINESE) }
+        val context = ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.AppTheme)
+        val root = LayoutInflater.from(context).inflate(R.layout.fragment_settings_download, null)
+        val notices = root.findViewById<View>(R.id.download_toasts_summary)
+        val group = root.findViewById<ViewGroup>(R.id.download_notification_settings)
+        val parent = notices.parent as ViewGroup
+
+        assertEquals(parent.indexOfChild(notices) + 1, parent.indexOfChild(group))
+        assertEquals(R.id.download_progress_notification, group.getChildAt(0).id)
+        assertEquals(R.id.download_foreground_keep_alive, group.getChildAt(1).id)
+
+        val action = context.getString(R.string.download_progress_notification_request_button)
+        val lines = context.getString(R.string.download_notification_revoked_message, action).lines()
+        assertEquals(3, lines.size)
+        assertEquals("如果是您的意志可以忽略这条弹窗；", lines[1])
+        assertEquals("如果不是您的意志可以点击「$action」恢复。", lines[2])
+    }
+
+    @Test
+    fun `notification permission label replaces the toggle and description can be hidden`() {
+        val app = RuntimeEnvironment.getApplication()
+        val configuration = Configuration(app.resources.configuration).apply {
+            fontScale = 2f
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        }
+        val context = ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.AppTheme)
+        val root = LayoutInflater.from(context).inflate(R.layout.fragment_settings_download, null)
+        val row = root.findViewById<M3SetRowView>(R.id.download_progress_notification)
+        row.setToggleStatus(R.string.download_progress_notification_no_permission)
+        row.setDescription(R.string.download_progress_notification_request_description)
+        assertEquals(View.GONE, row.toggleButton().visibility)
+        assertEquals(context.getString(R.string.download_progress_notification_no_permission), row.text)
+        val hint = collectViews(row, TextView::class.java).single {
+            it.text == context.getString(R.string.download_progress_notification_request_description)
+        }
+        assertEquals(View.VISIBLE, hint.visibility)
+
+        val width = (320 * context.resources.displayMetrics.density).toInt()
+        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        row.layout(0, 0, width, row.measuredHeight)
+        val status = collectViews(row, TextView::class.java).single { it.text == row.text }
+        assertTrue((hint.parent as View).right <= status.left)
+
+        row.setToggleStatus(0)
+        row.setDescription(0)
+        assertEquals(View.VISIBLE, row.toggleButton().visibility)
+        assertEquals(View.GONE, hint.visibility)
     }
 }

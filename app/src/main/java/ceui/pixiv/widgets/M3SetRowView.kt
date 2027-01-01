@@ -5,6 +5,7 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
@@ -37,6 +38,7 @@ class M3SetRowView @JvmOverloads constructor(
     private var descView: AppCompatTextView? = null
     private var accessoryTextView: AppCompatTextView? = null
     private var toggle: SwitchCompat? = null
+    private val textsMarginEnd: Int
 
     init {
         val a = context.obtainStyledAttributes(attrs, R.styleable.M3SetRowView, defStyleAttr, 0)
@@ -44,7 +46,6 @@ class M3SetRowView @JvmOverloads constructor(
         val desc: CharSequence?
         val valueText: CharSequence?
         val accessory: Int
-        val textsMarginEnd: Int
         try {
             title = a.getText(R.styleable.M3SetRowView_m3Title)
             desc = a.getText(R.styleable.M3SetRowView_m3Desc)
@@ -158,6 +159,30 @@ class M3SetRowView @JvmOverloads constructor(
     /** 需要把开关本身交给别的组件（例如防重复弹窗的绑定工具）时用。 */
     fun toggleButton(): CompoundButton =
         checkNotNull(toggle) { "M3SetRowView is not configured with m3Accessory=\"toggle\"" }
+
+    /** 动态描述行通过 m3Desc 创建描述控件，传 0 隐藏。 */
+    fun setDescription(@StringRes resId: Int) {
+        descView?.apply {
+            if (resId != 0) setText(resId)
+            visibility = if (resId == 0) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** 用可读、可换行的状态文字暂时代替开关，传 0 恢复开关。 */
+    fun setToggleStatus(@StringRes resId: Int) {
+        toggleButton().visibility = if (resId == 0) View.VISIBLE else View.GONE
+        if (resId == 0) {
+            accessoryTextView?.visibility = View.GONE
+        } else {
+            ensureAccessoryTextView().apply {
+                isSingleLine = false
+                ellipsize = null
+                maxWidth = textsMarginEnd - dp(8)
+                setText(resId)
+                visibility = View.VISIBLE
+            }
+        }
+    }
 
     /** Java 侧常直接传 `R.string.*`，这里替它做一次解析，等价于对原 TextView 的 `setText(int)`。 */
     fun setText(@StringRes resId: Int) {

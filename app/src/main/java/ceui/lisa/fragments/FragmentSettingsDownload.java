@@ -1,17 +1,23 @@
 package ceui.lisa.fragments;
 
+import android.Manifest;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.CompoundButton;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 import ceui.pixiv.witstudio.dialog.WitDialog;
 
+import ceui.lisa.BuildConfig;
 import ceui.lisa.R;
 import ceui.lisa.activities.BaseActivity;
 import ceui.lisa.activities.Shaft;
@@ -22,15 +28,18 @@ import ceui.lisa.utils.DownloadLimitTypeUtil;
 import ceui.lisa.utils.Local;
 import ceui.lisa.utils.Params;
 import ceui.lisa.utils.Settings;
+import ceui.pixiv.download.DownloadNotificationSettings;
 import ceui.pixiv.download.DownloadsRegistry;
 import ceui.pixiv.download.config.OverwritePolicy;
 import ceui.pixiv.download.toast.DownloadToasts;
 import ceui.pixiv.ui.navigation.TemplateRoute;
 import ceui.pixiv.services.SettingsProvider;
 import ceui.pixiv.ui.settings.DownloadConcurrencyDialog;
+import ceui.pixiv.ui.settings.DownloadNotificationRows;
 import ceui.pixiv.ui.settings.DownloadToastDialog;
 import ceui.pixiv.ui.settings.RenameDownloadedFilesFlow;
 import ceui.pixiv.ui.usage.PlanEntitlements;
+import dagger.Lazy;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
 
@@ -40,8 +49,51 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
 
     @Inject PlanEntitlements entitlements;
     @Inject SettingsProvider settingsProvider;
+    @Inject Lazy<DownloadNotificationSettings> notificationSettings;
 
     private RenameDownloadedFilesFlow renameFlow;
+    private boolean requestingNotifications;
+    private boolean notificationRationaleBefore;
+    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                requestingNotifications = false;
+                notificationSettings.get().onPermissionResult(granted, notificationRationaleBefore,
+                        shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+            });
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            requestingNotifications = savedInstanceState.getBoolean("requestingNotifications");
+            notificationRationaleBefore = savedInstanceState.getBoolean("notificationRationaleBefore");
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean("requestingNotifications", requestingNotifications);
+        outState.putBoolean("notificationRationaleBefore", notificationRationaleBefore);
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        if (BuildConfig.IS_LITE || baseBind == null) return;
+        baseBind.downloadNotificationSettings.setVisibility(View.VISIBLE);
+        DownloadNotificationRows.bind(getViewLifecycleOwner(), requireActivity(), baseBind.downloadProgressNotification,
+                baseBind.downloadForegroundKeepAlive, notificationSettings.get(), this::requestDownloadNotifications);
+    }
+
+    private void requestDownloadNotifications() {
+        if (requestingNotifications) return;
+        String permission = Manifest.permission.POST_NOTIFICATIONS;
+        notificationRationaleBefore = shouldShowRequestPermissionRationale(permission);
+        requestingNotifications = true;
+        notificationSettings.get().finishIntroduction();
+        notificationPermission.launch(permission);
+    }
 
     @Override
     public void initLayout() {
@@ -519,6 +571,7 @@ public class FragmentSettingsDownload extends SettingsPageFragment<FragmentSetti
     @Override
     public void onResume() {
         super.onResume();
+        if (!BuildConfig.IS_LITE) notificationSettings.get().refresh();
         refreshOverwritePolicyRow();
         // 从 aria2 设置子页返回时把开关状态同步到入口行。
         refreshAria2Label();

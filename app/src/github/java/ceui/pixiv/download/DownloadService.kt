@@ -3,13 +3,10 @@ package ceui.pixiv.download
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.database.SQLException
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
-import ceui.lisa.core.Manager
-import ceui.pixiv.ui.bulk.QueueDownloadManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -17,24 +14,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import timber.log.Timber
 
 /** 服务仅跟随已有下载，绝不 startAll 或重新入队，避免覆盖用户暂停、Wi-Fi 限制和冷启动确认。 */
 @AndroidEntryPoint
 class DownloadService : Service() {
     @Inject lateinit var foreground: DownloadForeground
 
-    @Inject lateinit var queue: QueueDownloadManager
-
-    @Inject lateinit var saver: ImagePageSaver
+    @Inject lateinit var notificationSettings: DownloadNotificationSettings
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val notifications by lazy { DownloadNotifications(this) }
     private var wakeLock: PowerManager.WakeLock? = null
     private var promoted = false
+    private var restartIfNeeded = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,7 +49,7 @@ class DownloadService : Service() {
             ServiceCompat.startForeground(
                 this,
                 DownloadNotifications.ID,
-                notifications.summary(),
+                notifications.summary(showProgress = notificationSettings.state.value.showProgress),
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
         } catch (error: IllegalStateException) {
@@ -64,12 +62,16 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         promoted = true
+        val keepAlive = notificationSettings.state.map { it.keepAlive }.distinctUntilChanged()
         scope.launch {
-            foreground.active.collect { active ->
-                if (!active) stopSelf()
+            combine(foreground.active, keepAlive) { active, enabled -> active && enabled }.collect { needed ->
+                if (!needed) {
+                    restartIfNeeded = true
+                    stopSelf()
+                }
             }
         }
-        if (!foreground.active.value) return START_NOT_STICKY
+        if (!foreground.active.value || !notificationSettings.state.value.keepAlive) return START_NOT_STICKY
 
         // 前台服务本身不阻止熄屏后 CPU 休眠。仅传输期间持有，带超时并在服务退出时立即释放。
         val lock = getSystemService(PowerManager::class.java)!!
@@ -83,20 +85,19 @@ class DownloadService : Service() {
             }
         }
         scope.launch {
-            // 高并发时可有每秒数百个进度回调。只在服务活跃期间按秒取一份快照。
-            while (isActive) {
-                try {
-                    val completed = foreground.completed
-                    val queuedWorks = withContext(Dispatchers.IO) { queue.remainingWorks() }
-                    val pages = withContext(Dispatchers.Default) { Manager.get().foregroundPages() }
-                    // 采样期间恰好完成了一项时，避免把旧的完成数和新的剩余数拼在一起。
-                    if (completed == foreground.completed) {
-                        notifications.update(downloadProgress(completed, queuedWorks, pages, saver.states.value.values))
+            notificationSettings.state.map { state ->
+                state.progressEnabled.takeIf { state.access == DownloadNotificationSettings.Access.AVAILABLE }
+            }.distinctUntilChanged().collectLatest { showProgress ->
+                when (showProgress) {
+                    true -> {
+                        notifications.resetProgress()
+                        foreground.progressSnapshots().collect { progress ->
+                            if (notificationSettings.state.value.showProgress) notifications.update(progress)
+                        }
                     }
-                } catch (error: SQLException) {
-                    Timber.w(error, "Cannot read remaining download count")
+                    false -> notifications.showServiceStatus()
+                    null -> Unit
                 }
-                delay(1_000L)
             }
         }
         return START_NOT_STICKY
@@ -104,6 +105,7 @@ class DownloadService : Service() {
 
     // Android 15+ 的 dataSync 后台额度耗尽。保留断点，等用户回到前台手动继续。
     override fun onTimeout(startId: Int, fgsType: Int) {
+        restartIfNeeded = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         foreground.pauseAll()
@@ -114,6 +116,7 @@ class DownloadService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         if (promoted) stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+        foreground.serviceDestroyed(restartIfNeeded)
     }
 
     companion object {

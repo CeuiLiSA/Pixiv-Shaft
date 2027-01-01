@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.core.graphics.ColorUtils
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
+import ceui.lisa.BuildConfig
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.pixiv.ui.navigation.TemplateRoute
@@ -232,6 +233,10 @@ object SettingsCatalog {
         add(Entry(DOWNLOAD, R.id.max_concurrent_downloads, R.string.setting_max_concurrent_downloads, keywords = "并发 同时 多任务 线程 速度 concurrent"))
         add(Entry(DOWNLOAD, R.id.illust_long_press_download, R.string.string_405, keywords = "长按 下载 long press"))
         add(Entry(DOWNLOAD, R.id.download_toasts_summary, R.string.download_toast_entry_title, R.string.download_toast_dialog_hint, keywords = "提示 通知 弹窗 消息 完成 失败 入队 队列 批量 汇总 进度 安静 静音 不弹 关闭 关掉 toast notice"))
+        if (!BuildConfig.IS_LITE) {
+            add(Entry(DOWNLOAD, R.id.download_progress_notification, R.string.download_progress_notification_title, keywords = "通知栏 下载进度 权限 静音 progress notification permission"))
+            add(Entry(DOWNLOAD, R.id.download_foreground_keep_alive, R.string.download_foreground_keep_alive_title, R.string.download_foreground_keep_alive_description, keywords = "保活 后台下载 前台服务 锁屏 background foreground service"))
+        }
         add(Entry(DOWNLOAD, R.id.silent_download, R.string.setting_silent_download_title, R.string.setting_silent_download_desc, keywords = "低调 静默 隐藏 隐身 最近 微信 qq 相册 时间 recent hide silent wechat"))
         add(Entry(DOWNLOAD, R.id.aria2_rela, R.string.aria2_settings_title, R.string.aria2_settings_entry_desc, keywords = "aria2 远程 nas rpc 服务器 remote"))
 
