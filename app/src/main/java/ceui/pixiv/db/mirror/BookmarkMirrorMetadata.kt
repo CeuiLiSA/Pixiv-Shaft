@@ -1,7 +1,6 @@
 package ceui.pixiv.db.mirror
 
 import androidx.annotation.WorkerThread
-import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
@@ -12,6 +11,7 @@ import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import ceui.pixiv.workmeta.coversWorkSnapshot
 import ceui.pixiv.workmeta.isShareableWorkSnapshot
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.locks.ReentrantLock
@@ -28,6 +28,7 @@ class BookmarkMirrorMetadata @Inject constructor(
     private val db: AppDatabase,
     private val store: WorkMetadataStore,
     private val downloads: DownloadMetadata,
+    private val gson: Gson,
 ) {
     private val dao get() = db.bookmarkMirrorDao()
     private val publication = ReentrantLock(true)
@@ -173,7 +174,7 @@ class BookmarkMirrorMetadata @Inject constructor(
         return rows.map { row ->
             val content = restoreContent(row, values)
             finishPublication(null) {
-                if (content == null) Shaft.sGson.fromJson(row.payloadJson, type) else Shaft.sGson.fromJson(content, type)
+                if (content == null) gson.fromJson(row.payloadJson, type) else gson.fromJson(content, type)
             }
         }
     }

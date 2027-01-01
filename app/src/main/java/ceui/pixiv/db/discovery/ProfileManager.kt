@@ -1,7 +1,6 @@
 package ceui.pixiv.db.discovery
 
 import android.content.Context
-import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.Client
 import ceui.pixiv.api.model.Illust
@@ -14,6 +13,7 @@ import ceui.pixiv.events.DiscoveryProfileReady
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.session.historyAccountUids
+import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
@@ -46,6 +46,7 @@ class ProfileManager internal constructor(
     app: Context,
     private val readyPublisherProvider: () -> EventPublisher<DiscoveryProfileReady>?,
     private val downloadMetadata: DownloadMetadata?,
+    private val gson: Gson,
     private val restoreHistory: (List<HistoryRecord>) -> List<HistoryRecord> = { it },
     private val currentUid: () -> Long = { SessionManager.loggedInUid },
     private val accountUids: Flow<Long> = emptyFlow(),
@@ -55,12 +56,14 @@ class ProfileManager internal constructor(
         @ApplicationContext app: Context,
         readyPublisher: EventPublisher<DiscoveryProfileReady>,
         downloadMetadata: DownloadMetadata,
+        gson: Gson,
         historyMetadata: LocalHistoryMetadata,
         sessionManager: SessionManager,
     ) : this(
         app,
         { readyPublisher },
         downloadMetadata,
+        gson,
         historyMetadata::restore,
         { sessionManager.loggedInUid },
         sessionManager.loggedInAccount.historyAccountUids(),
@@ -74,6 +77,7 @@ class ProfileManager internal constructor(
         app,
         { app.appEventBusOrNull()?.discoveryProfileReadyPublisher },
         null,
+        Gson(),
         currentUid = currentUid,
         accountUids = accountUids,
     )
@@ -193,7 +197,6 @@ class ProfileManager internal constructor(
         Timber.d("$TAG buildProfile >>> started")
 
         val db = AppDatabase.getAppDatabase(app)
-        val gson = Shaft.sGson
 
         // ====== 1. 读取本地数据源（只取最近的，够算画像就行）======
         // 每批 100 条，避免大 JSON 字段撑爆 CursorWindow (2MB)
@@ -269,7 +272,7 @@ class ProfileManager internal constructor(
         }
 
         // ====== 2. 反序列化，分正面池和全量池 ======
-        val likedIllusts = collectProfileDownloads(downloads, downloadMetadata)
+        val likedIllusts = collectProfileDownloads(downloads, downloadMetadata, gson)
         Timber.d("$TAG buildProfile parsed downloads -> liked=${likedIllusts.size}")
 
         var bookmarkParsed = 0

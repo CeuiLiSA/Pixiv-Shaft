@@ -1,7 +1,6 @@
 package ceui.pixiv.db.discovery
 
 import androidx.annotation.WorkerThread
-import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.DiscoveryEntity
@@ -13,6 +12,7 @@ import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
 import ceui.pixiv.workmeta.coversWorkSnapshot
 import ceui.pixiv.workmeta.isShareableWorkSnapshot
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.locks.ReentrantLock
@@ -29,6 +29,7 @@ internal data class DiscoveryWork(val row: DiscoveryEntity, val illust: Illust)
 class DiscoveryMetadata @Inject constructor(
     private val db: AppDatabase,
     private val store: WorkMetadataStore,
+    private val gson: Gson,
 ) {
     private val dao get() = db.discoveryDao()
     private val publication = ReentrantLock(true)
@@ -159,7 +160,7 @@ class DiscoveryMetadata @Inject constructor(
             if (forScoring && ref != null && body == null) return@mapNotNull null
             val illust = recovering(null) {
                 if (body == null) {
-                    Shaft.sGson.fromJson(row.illustJson, Illust::class.java)
+                    gson.fromJson(row.illustJson, Illust::class.java)
                 } else {
                     val card = parse(row.illustJson)
                     for (field in engagementFields) {
@@ -167,7 +168,7 @@ class DiscoveryMetadata @Inject constructor(
                         if (value == null) body.remove(field) else body.add(field, value)
                     }
                     stripViewerState(body)
-                    Shaft.sGson.fromJson(body, Illust::class.java)
+                    gson.fromJson(body, Illust::class.java)
                 }
             }
             illust?.takeIf { it.id > 0 && it.id == row.illustId }?.let { DiscoveryWork(row, it) }

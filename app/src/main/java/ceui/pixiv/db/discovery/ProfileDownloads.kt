@@ -1,10 +1,10 @@
 package ceui.pixiv.db.discovery
 
-import ceui.lisa.activities.Shaft
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.download.DownloadMetadata
+import com.google.gson.Gson
 import timber.log.Timber
 
 internal data class LikedRecord(val illust: Illust, val weight: Float, val timestamp: Long)
@@ -13,6 +13,7 @@ internal data class LikedRecord(val illust: Illust, val weight: Float, val times
 internal fun collectProfileDownloads(
     downloads: List<DownloadEntity>,
     metadata: DownloadMetadata?,
+    gson: Gson,
 ): MutableMap<Long, LikedRecord> {
     val works = mutableMapOf<Long, LikedRecord>()
     val art = downloads.filterNot { it.fileName.contains(Params.NOVEL_KEY) }
@@ -51,7 +52,7 @@ internal fun collectProfileDownloads(
             }
             try {
                 val raw = read(index, entity)
-                val saved = Shaft.sGson.fromJson(raw, Illust::class.java) ?: continue
+                val saved = gson.fromJson(raw, Illust::class.java) ?: continue
                 if (saved.id <= 0) continue
                 val prior = works[saved.id]
                 if (prior != null) {

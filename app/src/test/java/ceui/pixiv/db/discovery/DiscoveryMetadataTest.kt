@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 
 internal fun discoveryPoolForTest(app: Context): DiscoveryPool {
     val db = AppDatabase.getAppDatabase(app)
-    return DiscoveryPool(db, ProfileManager(app), DiscoveryMetadata(db, WorkMetadataStore(app)))
+    return DiscoveryPool(db, ProfileManager(app), DiscoveryMetadata(db, WorkMetadataStore(app), Gson()))
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -54,7 +54,7 @@ class DiscoveryMetadataTest {
         app.deleteDatabase(WorkMetadataStore.DATABASE_NAME)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         store = WorkMetadataStore(app)
-        metadata = DiscoveryMetadata(db, store)
+        metadata = DiscoveryMetadata(db, store, gson)
     }
 
     @After fun close() {
@@ -83,7 +83,7 @@ class DiscoveryMetadataTest {
             add(entry("earlier.jpg", 43, gson.toJson(art(43)), 500))
             add(entry("book" + Params.NOVEL_KEY, 44, gson.toJson(art(44)), 400))
         }
-        val works = collectProfileDownloads(entries, downloads)
+        val works = collectProfileDownloads(entries, downloads, gson)
         assertEquals(setOf(42L, 43L), works.keys)
         assertEquals(510f, works.getValue(42).weight, 0f)
         assertEquals(900L, works.getValue(42).timestamp)

@@ -67,7 +67,7 @@ class BookmarkMirrorMetadataTest {
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         store = WorkMetadataStore(app)
         downloads = DownloadMetadata(store, db.downloadDao())
-        metadata = BookmarkMirrorMetadata(db, store, downloads)
+        metadata = BookmarkMirrorMetadata(db, store, downloads, gson)
     }
 
     @After fun close() {

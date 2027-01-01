@@ -9,7 +9,6 @@ import android.util.Log
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.loxia.ImageUrls
@@ -21,6 +20,7 @@ import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.model.DownloadRecordSlim
 import ceui.pixiv.workmeta.WorkMetadataKey
 import ceui.pixiv.workmeta.WorkMetadataStore
+import com.google.gson.Gson
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -35,6 +35,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DiscoveryMetadataDeviceTest {
+    private val gson = Gson()
+
     @Test fun loadsFirstPageAfterBackfillAndWhileWritingDownloadCompletions() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val target = instrumentation.targetContext
@@ -67,14 +69,14 @@ class DiscoveryMetadataDeviceTest {
             // Check isolation before the first backfill can write any sample data.
             store.read(WorkMetadataKey(WorkMetadataKey.Kind.ILLUST, 1))
             assertTrue(File(scratch, WorkMetadataStore.DATABASE_NAME).isFile)
-            val metadata = DiscoveryMetadata(db, store)
+            val metadata = DiscoveryMetadata(db, store, gson)
             val dao = db.discoveryDao()
             val original = (1L..2000L).map { candidate(it) }
             dao.insertAll(original)
             val pageSize = 30
             val before = SystemClock.elapsedRealtimeNanos()
             val legacy = dao.getUnshown(pageSize * 4).take(pageSize).map {
-                Shaft.sGson.fromJson(it.illustJson, Illust::class.java)
+                gson.fromJson(it.illustJson, Illust::class.java)
             }
             val legacyMs = elapsedMs(before)
             assertEquals(pageSize, legacy.size)
@@ -82,7 +84,7 @@ class DiscoveryMetadataDeviceTest {
             var after = 0L
             while (true) after = metadata.adoptPage(after) {} ?: break
             assertEquals(2000, dao.count())
-            val reader = DiscoveryPool(db, ProfileManager(target), DiscoveryMetadata(db, WorkMetadataStore(context)))
+            val reader = DiscoveryPool(db, ProfileManager(target), DiscoveryMetadata(db, WorkMetadataStore(context), gson))
             val start = SystemClock.elapsedRealtimeNanos()
             val initial = reader.getDiscoveryFeedDiversified(pageSize)
             val firstPageMs = elapsedMs(start)
@@ -167,7 +169,7 @@ class DiscoveryMetadataDeviceTest {
 
     private fun candidate(id: Long, score: Float = id.toFloat()): DiscoveryEntity {
         val illust = art(id)
-        return DiscoveryEntity(id, Shaft.sGson.toJson(illust), score, "device", authorId = id)
+        return DiscoveryEntity(id, gson.toJson(illust), score, "device", authorId = id)
     }
 
     private fun art(id: Long) = Illust(
@@ -182,7 +184,7 @@ class DiscoveryMetadataDeviceTest {
         filePath = "/test/$fileName"
         illustId = id
         downloadTime = 100
-        illustGson = Shaft.sGson.toJson(DownloadRecordSlim.toSlim(art(id)))
+        illustGson = gson.toJson(DownloadRecordSlim.toSlim(art(id)))
     }
 
     private fun fileName(id: Long, worker: Int) = "$id-$worker.jpg"
