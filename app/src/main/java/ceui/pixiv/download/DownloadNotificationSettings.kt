@@ -53,13 +53,20 @@ class DownloadNotificationSettings @Inject constructor(
             val filter = IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).apply {
                 addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
             }
-            ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action == NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED ||
-                        intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) == CHANNEL_ID
-                    ) refresh()
-                }
-            }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(
+                app,
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED ||
+                            intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) == CHANNEL_ID
+                        ) {
+                            refresh()
+                        }
+                    }
+                },
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
         }
         scope.launch {
             for (ignored in refreshes) {
@@ -145,15 +152,19 @@ class DownloadNotificationSettings @Inject constructor(
     private fun readAccess(): Access {
         // Register the channel during the first refresh so users can find it before any download.
         val manager = notificationManager
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) return if (prefs.getBoolean(OPEN_SETTINGS, false)) Access.APP_SETTINGS else Access.REQUEST
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return if (prefs.getBoolean(OPEN_SETTINGS, false)) Access.APP_SETTINGS else Access.REQUEST
+        }
 
         if (prefs.getBoolean(OPEN_SETTINGS, false)) prefs.edit { remove(OPEN_SETTINGS) }
         if (!manager.areNotificationsEnabled()) return Access.APP_SETTINGS
         if (Build.VERSION.SDK_INT >= 26 &&
             manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
-        ) return Access.CHANNEL_SETTINGS
+        ) {
+            return Access.CHANNEL_SETTINGS
+        }
         return Access.AVAILABLE
     }
 

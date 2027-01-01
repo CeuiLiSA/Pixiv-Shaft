@@ -44,12 +44,21 @@ class DownloadNotificationPrompt : DialogFragment() {
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val action = if (openSettings) R.string.download_notification_revoked_settings else
+        val action = if (openSettings) {
+            R.string.download_notification_revoked_settings
+        } else {
             R.string.download_progress_notification_request_button
-        val title = if (revoked) R.string.download_notification_revoked_title else
+        }
+        val title = if (revoked) {
+            R.string.download_notification_revoked_title
+        } else {
             R.string.download_progress_notification_title
-        val secondary = if (revoked) R.string.download_notification_revoked_ignore else
+        }
+        val secondary = if (revoked) {
+            R.string.download_notification_revoked_ignore
+        } else {
             R.string.download_progress_notification_skip
+        }
         val message = if (revoked) {
             buildString {
                 append(getString(R.string.download_notification_revoked_message, getString(action)))

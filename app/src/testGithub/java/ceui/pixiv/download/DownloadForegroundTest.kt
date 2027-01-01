@@ -184,7 +184,9 @@ class DownloadForegroundTest {
             assertFalse(settings.state.value.showProgress)
             notifications.createNotificationChannel(
                 NotificationChannel(
-                    DownloadNotificationSettings.CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_NONE,
+                    DownloadNotificationSettings.CHANNEL_ID,
+                    "Downloads",
+                    NotificationManager.IMPORTANCE_NONE,
                 ),
             )
             settings.refresh()
@@ -205,7 +207,10 @@ class DownloadForegroundTest {
 
             manager.setNotificationsEnabled(true)
             restarted.onPermissionResult(
-                granted = true, rationaleBefore = false, rationaleAfter = false, enableProgressOnGrant = false,
+                granted = true,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                enableProgressOnGrant = false,
             )
             val restored = restarted.state.first { it.access == DownloadNotificationSettings.Access.CHANNEL_SETTINGS }
             assertTrue(restored.keepAlive)

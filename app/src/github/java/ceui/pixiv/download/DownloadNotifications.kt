@@ -114,7 +114,7 @@ internal class DownloadNotifications(private val context: Context) {
         // 独立通知带有效期，进程被系统结束也会消失。传输仍在进行时只低频续期。
         val ordinary = id == ORDINARY_ID
         val now = SystemClock.elapsedRealtime()
-        if (progress == null || progress == lastProgress && (!ordinary || now - lastPostedAt < 10_000L)) return
+        if (progress == null || (progress == lastProgress && (!ordinary || now - lastPostedAt < 10_000L))) return
         post(id, summary(progress, ordinary = ordinary))
         lastProgress = progress
         lastPostedAt = now
