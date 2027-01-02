@@ -1,7 +1,11 @@
 package ceui.pixiv.ui.novel.reader.export
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.net.toFile
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -9,6 +13,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.MergedSeriesExportDao
 import ceui.lisa.database.MergedSeriesExportRecord
+import ceui.pixiv.api.model.WebNovel
 import ceui.pixiv.download.Downloads
 import ceui.pixiv.download.backend.StorageBackend
 import ceui.pixiv.download.config.BucketDefaults
@@ -18,6 +23,7 @@ import ceui.pixiv.download.config.StorageChoice
 import ceui.pixiv.download.model.Bucket
 import ceui.pixiv.download.model.RelativePath
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.util.zip.ZipFile
@@ -25,12 +31,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -248,6 +256,164 @@ class MergedSeriesExportTest {
         assertEquals(original, recovered.uri.toFile())
     }
 
+    @Test
+    fun `canceled incremental update does not block later main collection append`() = runBlocking<Unit> {
+        val fixture = Fixture(OverwritePolicy.Skip)
+        val initial = fixture.export("one", "two").uri.toFile()
+
+        val catalogue = listOf(100L, 101L, 102L, 103L)
+        val firstSync = fixture.planSync(catalogue, filename = "series.txt")
+        assertEquals(listOf(2, 3), firstSync.missing)
+
+        val partial = fixture.exportIncremental(
+            sync = firstSync,
+            catalogue = catalogue,
+            chapters = listOf(102L to MergedChapter.numbered(3, "Chapter 3", "three")),
+            partial = true,
+            filename = "series.txt",
+        )
+        assertEquals("3", partial.supplementRange)
+        assertTrue(partial.uri.toFile().readText().contains("three"))
+        assertTrue("Partial cancel must not be committed as a verified supplement", fixture.supplements().isEmpty())
+
+        val retrySync = fixture.planSync(catalogue, filename = "series.txt")
+        assertEquals(listOf(2, 3), retrySync.missing)
+        val completed = fixture.exportIncremental(
+            sync = retrySync,
+            catalogue = catalogue,
+            chapters = listOf(
+                102L to MergedChapter.numbered(3, "Chapter 3", "three"),
+                103L to MergedChapter.numbered(4, "Chapter 4", "four"),
+            ),
+            partial = false,
+            filename = "series.txt",
+        )
+        assertEquals(null, completed.supplementRange)
+        assertEquals(initial, completed.uri.toFile())
+        val finalText = initial.readText()
+        assertTrue(finalText.contains("one") && finalText.contains("three") && finalText.contains("four"))
+    }
+
+    @Test
+    fun `epub export degrades unresolvable image references instead of failing`() = runBlocking<Unit> {
+        val fixture = Fixture(OverwritePolicy.Skip, ExportFormat.Epub)
+        val result = fixture.exportWithChapters(
+            listOf(
+                100L to MergedChapter.numbered(
+                    1,
+                    "Chapter 1",
+                    "before\n[pixivimage:999999]\nafter",
+                    WebNovel(text = "before\n[pixivimage:999999]\nafter"),
+                ),
+            ),
+        )
+        ZipFile(result.uri.toFile()).use { zip ->
+            val xhtml = zip.getInputStream(zip.getEntry("OEBPS/content.xhtml")).bufferedReader().use { it.readText() }
+            assertTrue(xhtml.contains("before") && xhtml.contains("after"))
+            assertTrue(xhtml.contains("[图片 pixiv 999999:"))
+        }
+    }
+
+    @Test
+    fun `recovery handles deleted SAF document without misnaming a chapter-count file`() = runBlocking<Unit> {
+        val authority = "ceui.pixiv.test.deleted.saf"
+        val deletedOldUri = Uri.parse("content://$authority/document/series-2.txt")
+        Robolectric.buildContentProvider(DeletedSafProvider::class.java).create(authority)
+
+        val fixture = Fixture(OverwritePolicy.Skip)
+        val first = fixture.export("one", "two", filename = "series-2.txt")
+        val committed = fixture.committedRecord()
+        val stagedFile = File(fixture.directory, "series-3.txt").apply { writeText("recovered 3 chapters") }
+        val stagedDigest = fixture.sha256(stagedFile)
+        fixture.putRecord(
+            committed.copy(
+                pending = true,
+                uri = stagedFile.toURI().toASCIIString(),
+                fileDigest = stagedDigest,
+                chapterDigests = "${committed.chapterDigests},d3",
+                chapterIds = "100,101,102",
+                replacesUri = deletedOldUri.toString(),
+            ),
+        )
+        assertTrue(first.uri.toFile().delete())
+
+        val sync = fixture.planSync(listOf(100L, 101L, 102L, 103L), filename = "series-4.txt")
+        assertNotNull(sync.original)
+        assertEquals(listOf(100L, 101L, 102L), sync.originalIds)
+        assertTrue("Recovered 3-chapter file must keep its own filename", stagedFile.exists())
+        assertFalse("Must not rename 3-chapter file to 4-chapter filename", File(fixture.directory, "series-4.txt").exists())
+        assertEquals(stagedFile, Uri.parse(sync.original!!.uri).toFile())
+    }
+
+    @Test
+    fun `recovery restores collision filename after original deletion and retires abandoned sibling on edit`() =
+        runBlocking<Unit> {
+            val fixture = Fixture(OverwritePolicy.Skip)
+            val original = fixture.export("one", "two", filename = "series.txt").uri.toFile()
+            val committed = fixture.committedRecord()
+
+            // Case 1: original was edited on disk before recovery -> abandoned sibling must be retired.
+            original.writeText("user edited original")
+            val abandoned = File(fixture.directory, "series (1).txt").apply { writeText("staged new") }
+            fixture.putRecord(
+                committed.copy(
+                    pending = true,
+                    uri = abandoned.toURI().toASCIIString(),
+                    fileDigest = fixture.sha256(abandoned),
+                    chapterDigests = "${committed.chapterDigests},d3",
+                    chapterIds = "100,101,102",
+                    replacesUri = committed.uri,
+                ),
+            )
+            val afterEdit = fixture.planSync(listOf(100L, 101L, 102L), filename = "series.txt")
+            assertEquals(listOf(100L, 101L), afterEdit.originalIds)
+            assertFalse("Abandoned staged sibling should be cleaned up", abandoned.exists())
+            assertTrue(original.exists())
+
+            // Case 2: original is already gone (originalName == null) and sibling is a collision copy -> restore name.
+            assertTrue(original.delete())
+            val sibling = File(fixture.directory, "series (1).txt").apply { writeText("recovered sibling") }
+            val authority = "ceui.pixiv.test.deleted.collision"
+            Robolectric.buildContentProvider(DeletedSafProvider::class.java).create(authority)
+            fixture.putRecord(
+                committed.copy(
+                    pending = true,
+                    uri = sibling.toURI().toASCIIString(),
+                    fileDigest = fixture.sha256(sibling),
+                    chapterDigests = "${committed.chapterDigests},d3",
+                    chapterIds = "100,101,102",
+                    replacesUri = "content://$authority/document/series.txt",
+                ),
+            )
+            val recovered = fixture.planSync(listOf(100L, 101L, 102L), filename = "series.txt")
+            assertEquals(listOf(100L, 101L, 102L), recovered.originalIds)
+            assertTrue(original.exists())
+            assertFalse(sibling.exists())
+            assertEquals("recovered sibling", original.readText())
+        }
+
+    class DeletedSafProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor? = null
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+            throw FileNotFoundException("deleted: $uri")
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(
+            uri: Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+        ): Int = 0
+    }
+
     private suspend fun verifyAppend(policy: OverwritePolicy, keepOriginal: Boolean) {
         val fixture = Fixture(policy)
         val first = fixture.export("one", "two").uri.toFile()
@@ -330,6 +496,70 @@ class MergedSeriesExportTest {
             dao,
             Downloads(config) { backend },
         ) { config.resolve(Bucket.NovelSeries) }
+
+        fun committedRecord(): MergedSeriesExportRecord =
+            records.values.single { !it.pending && it.supplementFor == null }
+
+        fun supplements(): List<MergedSeriesExportRecord> =
+            records.values.filter { it.supplementFor != null }
+
+        fun putRecord(record: MergedSeriesExportRecord) {
+            records[record.scope to record.pending] = record
+        }
+
+        fun sha256(file: File): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            digest.update(file.readBytes())
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+
+        suspend fun planSync(
+            catalogue: List<Long>,
+            filename: String = "series.${format.extension}",
+        ): MergedSeriesSync = exporter.planSync(
+            accountId = 10,
+            seriesId = 50,
+            format = format,
+            target = MergedSeriesExportTarget(RelativePath.parse(filename)),
+            catalogue = catalogue,
+        )
+
+        suspend fun exportIncremental(
+            sync: MergedSeriesSync,
+            catalogue: List<Long>,
+            chapters: List<Pair<Long, MergedChapter>>,
+            partial: Boolean,
+            filename: String = "series.${format.extension}",
+        ): MergedSeriesExportResult = exporter.export(
+            accountId = 10,
+            seriesId = 50,
+            format = format,
+            destination = RelativePath.parse(filename),
+            content = MergedNovelContent("Series", null, null, null, chapters.map { it.second }, "series-50"),
+            chapterIds = chapters.map { it.first },
+            partial = partial,
+            forceExport = false,
+            checkSession = {},
+            sync = sync,
+            catalogue = catalogue,
+            onImage = { _, _ -> },
+        )
+
+        suspend fun exportWithChapters(
+            chapters: List<Pair<Long, MergedChapter>>,
+            filename: String = "series.${format.extension}",
+        ): MergedSeriesExportResult = exporter.export(
+            accountId = 10,
+            seriesId = 50,
+            format = format,
+            destination = RelativePath.parse(filename),
+            content = MergedNovelContent("Series", null, null, null, chapters.map { it.second }, "series-50"),
+            chapterIds = chapters.map { it.first },
+            partial = false,
+            forceExport = false,
+            checkSession = {},
+            onImage = { _, _ -> },
+        )
 
         suspend fun export(
             vararg texts: String,

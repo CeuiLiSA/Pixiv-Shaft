@@ -21,6 +21,7 @@ import ceui.pixiv.download.model.RelativePath
 import ceui.pixiv.download.sanitize.FsSanitizer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -254,7 +255,7 @@ class MergedSeriesExport internal constructor(
                 chapters,
                 chapterIds,
                 supplementFor = scope,
-            )
+            ).takeUnless { partial }
             return withStage {
                 render(it, format, content, null, partial, onImage)
                 checkNotNull(publishStage(it, supplement, storage, format, record, null, checkSession, beforePublish))
@@ -471,22 +472,37 @@ class MergedSeriesExport internal constructor(
                 return null
             }
         } else if (!isGone(oldUri)) {
+            retire(published)
             return null
         }
-        if (originalName == null || originalName == destination.filename) {
+        val shouldRestoreName = originalName == destination.filename ||
+            (originalName == null && isCollisionSibling(displayName(published), destination.filename))
+        if (shouldRestoreName) {
             return restorePublishedName(published, destination, storage) ?: published
         }
         return published
     }
 
-    private fun isGone(uri: Uri): Boolean = probe {
+    private fun isGone(uri: Uri): Boolean = try {
         if (uri.scheme == "file") {
             !uri.toFile().exists()
         } else {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { !it.moveToFirst() }
+            val cursor = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            if (cursor != null) {
+                cursor.use { !it.moveToFirst() }
+            } else {
+                // DocumentsProvider.query catches FileNotFoundException and returns null for deleted documents.
+                resolver.openFileDescriptor(uri, "r")?.use { false } ?: false
+            }
         }
-    } == true
+    } catch (_: FileNotFoundException) {
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "Cannot access a merged novel export")
+        false
+    }
 
     private fun snapshot(record: MergedSeriesExportRecord): File? {
         val snapshot = File.createTempFile("series-original-", ".part", context.cacheDir)
@@ -621,6 +637,17 @@ internal suspend fun commitMergedSeriesFile(
         }
         throw failure
     }
+}
+
+private fun isCollisionSibling(publishedName: String?, targetName: String): Boolean {
+    if (publishedName == null || publishedName == targetName) return false
+    val dot = targetName.lastIndexOf('.')
+    val hasExt = dot in 1 until targetName.length
+    val stem = if (hasExt) targetName.substring(0, dot) else targetName
+    val ext = if (hasExt) targetName.substring(dot) else ""
+    if (!publishedName.startsWith("$stem (") || !publishedName.endsWith(")$ext")) return false
+    val counter = publishedName.substring(stem.length + 2, publishedName.length - ext.length - 1)
+    return counter.isNotEmpty() && counter.all(Char::isDigit)
 }
 
 private fun MergedSeriesExportRecord.orderedIds(): List<Long>? {

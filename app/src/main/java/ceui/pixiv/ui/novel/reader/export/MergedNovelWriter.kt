@@ -586,8 +586,9 @@ private object MergedEpubWriter : MergedNovelWriter {
         }
 
         if (requireImages) {
-            val missing = tokenized.flatMap { it.tokens }.mapNotNull(::imageKey).toSet() - images.keys - archivedImages
-            check(missing.isEmpty()) { context.getString(ceui.lisa.R.string.merge_novel_missing_images, missing.size) }
+            check(failedImages.isEmpty()) {
+                context.getString(ceui.lisa.R.string.merge_novel_missing_images, failedImages.size)
+            }
         }
 
         val imageKeys = archivedImages + images.keys
