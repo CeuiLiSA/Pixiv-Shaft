@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 @Singleton
 class DownloadNotificationSettings @Inject constructor(
@@ -78,14 +80,18 @@ class DownloadNotificationSettings @Inject constructor(
                 val previous = prefs.getBoolean(WAS_AUTHORIZED, prefs.getBoolean(WAS_AVAILABLE, false))
                 val pending = prefs.getBoolean(LOSS_PENDING, false)
                 val showLoss = !authorized && (previous || pending)
-                if (!prefs.contains(WAS_AUTHORIZED) || authorized != previous || showLoss != pending) {
+                // 系统侧撤权（尤其是 Android 13+ 关闭通知开关）通常不会再弹出系统授权框，直接引导前往系统设置。
+                val resolvedAccess = if (showLoss && access == Access.REQUEST) Access.APP_SETTINGS else access
+                val markOpenSettings = resolvedAccess == Access.APP_SETTINGS && access == Access.REQUEST
+                if (!prefs.contains(WAS_AUTHORIZED) || authorized != previous || showLoss != pending || markOpenSettings) {
                     prefs.edit {
                         putBoolean(WAS_AUTHORIZED, authorized)
                         putBoolean(LOSS_PENDING, showLoss)
                         if (authorized) putBoolean(INTRO_HANDLED, true)
+                        if (markOpenSettings) putBoolean(OPEN_SETTINGS, true)
                     }
                 }
-                mutableState.value = State(access, progress, keepAlive)
+                mutableState.value = State(resolvedAccess, progress, keepAlive)
             }
         }
         refresh()
@@ -126,27 +132,61 @@ class DownloadNotificationSettings @Inject constructor(
         rationaleBefore: Boolean,
         rationaleAfter: Boolean,
         enableProgressOnGrant: Boolean = true,
+        allowRetryOnDismiss: Boolean = false,
     ) {
         if (granted && enableProgressOnGrant) setProgressEnabled(true)
-        // 初次划走系统弹窗也会返回 false。只有经历过可再次申请的拒绝才记住永久拒绝。
-        if (!granted && rationaleBefore && !rationaleAfter) {
-            prefs.edit { putBoolean(OPEN_SETTINGS, true) }
+        when {
+            granted -> prefs.edit {
+                remove(OPEN_SETTINGS)
+                remove(DISMISSED_ONCE)
+            }
+            rationaleAfter -> if (prefs.getBoolean(DISMISSED_ONCE, false)) {
+                prefs.edit { remove(DISMISSED_ONCE) }
+            }
+            rationaleBefore || !allowRetryOnDismiss ||
+                prefs.getBoolean(DISMISSED_ONCE, false) || prefs.getBoolean("requested", false) -> {
+                // 经历可再次申请后的拒绝、已有请求/划走记录、或下载设置里静默被拒（如已 USER_FIXED）时，改跳系统设置避免死循环。
+                prefs.edit {
+                    putBoolean(OPEN_SETTINGS, true)
+                    remove(DISMISSED_ONCE)
+                }
+            }
+            else -> {
+                // 初次说明弹窗划走系统授权框也会返回 false，保留一次在下载设置里再申请的机会。
+                prefs.edit { putBoolean(DISMISSED_ONCE, true) }
+            }
         }
         refresh()
     }
 
     internal fun openSystemSettings(activity: Activity, access: Access) {
-        val intent = when {
-            access == Access.CHANNEL_SETTINGS && Build.VERSION.SDK_INT >= 26 ->
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
-            Build.VERSION.SDK_INT >= 26 -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
-            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                .setData(android.net.Uri.fromParts("package", app.packageName, null))
+        val candidates = buildList {
+            if (access == Access.CHANNEL_SETTINGS && Build.VERSION.SDK_INT >= 26) {
+                add(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID),
+                )
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                add(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName),
+                )
+            }
+            add(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.fromParts("package", app.packageName, null)),
+            )
         }
-        activity.startActivity(intent)
+        for (intent in candidates) {
+            try {
+                activity.startActivity(intent)
+                return
+            } catch (error: ActivityNotFoundException) {
+                Timber.w(error, "Cannot open notification settings with %s", intent.action)
+            }
+        }
     }
 
     private fun readAccess(): Access {
@@ -158,7 +198,12 @@ class DownloadNotificationSettings @Inject constructor(
             return if (prefs.getBoolean(OPEN_SETTINGS, false)) Access.APP_SETTINGS else Access.REQUEST
         }
 
-        if (prefs.getBoolean(OPEN_SETTINGS, false)) prefs.edit { remove(OPEN_SETTINGS) }
+        if (prefs.getBoolean(OPEN_SETTINGS, false) || prefs.getBoolean(DISMISSED_ONCE, false)) {
+            prefs.edit {
+                remove(OPEN_SETTINGS)
+                remove(DISMISSED_ONCE)
+            }
+        }
         if (!manager.areNotificationsEnabled()) return Access.APP_SETTINGS
         if (Build.VERSION.SDK_INT >= 26 &&
             manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
@@ -177,6 +222,7 @@ class DownloadNotificationSettings @Inject constructor(
         private const val WAS_AUTHORIZED = "was_authorized"
         private const val LOSS_PENDING = "loss_pending"
         private const val OPEN_SETTINGS = "open_settings"
+        private const val DISMISSED_ONCE = "dismissed_once"
 
         fun registerDownloadChannel(context: Context): NotificationManager =
             context.getSystemService(NotificationManager::class.java)!!.apply {

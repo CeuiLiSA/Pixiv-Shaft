@@ -1,9 +1,14 @@
 package ceui.pixiv.download
 
+import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.core.DownloadItem
@@ -216,6 +221,150 @@ class DownloadForegroundTest {
             assertTrue(restored.keepAlive)
             assertFalse(restored.progressEnabled)
             assertFalse(restarted.hasPendingLossNotice())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Config(sdk = [33])
+    @Test
+    fun `android 13 revocation routes to app settings and user fixed denials break out of request loop`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val app = RuntimeEnvironment.getApplication()
+            val notifications = app.getSystemService(NotificationManager::class.java)!!
+            shadowOf(notifications).setNotificationsEnabled(true)
+            shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+            val settings = DownloadNotificationSettings(app)
+            assertEquals(
+                DownloadNotificationSettings.Access.REQUEST,
+                settings.state.first { it.ready }.access,
+            )
+            assertFalse(settings.hasPendingLossNotice())
+
+            // First swipe-away from intro dialog keeps one retry chance in download settings.
+            settings.onPermissionResult(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                enableProgressOnGrant = true,
+                allowRetryOnDismiss = true,
+            )
+            runCurrent()
+            assertEquals(DownloadNotificationSettings.Access.REQUEST, settings.state.value.access)
+
+            // First explicit denial (rationale becomes true) still allows requesting once more.
+            settings.onPermissionResult(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = true,
+                enableProgressOnGrant = true,
+                allowRetryOnDismiss = false,
+            )
+            runCurrent()
+            assertEquals(DownloadNotificationSettings.Access.REQUEST, settings.state.value.access)
+
+            // Silent USER_FIXED denial from download settings (rationale false -> false) must switch to app settings.
+            settings.onPermissionResult(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                enableProgressOnGrant = true,
+                allowRetryOnDismiss = false,
+            )
+            assertEquals(
+                DownloadNotificationSettings.Access.APP_SETTINGS,
+                settings.state.first { it.access == DownloadNotificationSettings.Access.APP_SETTINGS }.access,
+            )
+
+            // Granting permission clears OPEN_SETTINGS and records authorization.
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            settings.refresh()
+            assertEquals(
+                DownloadNotificationSettings.Access.AVAILABLE,
+                settings.state.first { it.access == DownloadNotificationSettings.Access.AVAILABLE }.access,
+            )
+            assertFalse(settings.hasPendingLossNotice())
+
+            // Revoking permission in system settings immediately routes to APP_SETTINGS across restarts.
+            shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            settings.refresh()
+            assertEquals(
+                DownloadNotificationSettings.Access.APP_SETTINGS,
+                settings.state.first { it.access == DownloadNotificationSettings.Access.APP_SETTINGS }.access,
+            )
+            assertTrue(settings.hasPendingLossNotice())
+
+            val restarted = DownloadNotificationSettings(app)
+            assertEquals(
+                DownloadNotificationSettings.Access.APP_SETTINGS,
+                restarted.state.first { it.ready }.access,
+            )
+            assertTrue(restarted.hasPendingLossNotice())
+
+            // Restoring permission clears loss notice and returns to AVAILABLE.
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            restarted.refresh()
+            assertEquals(
+                DownloadNotificationSettings.Access.AVAILABLE,
+                restarted.state.first { it.access == DownloadNotificationSettings.Access.AVAILABLE }.access,
+            )
+            assertFalse(restarted.hasPendingLossNotice())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `openSystemSettings falls back across channel app and details intents without crashing`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val app = RuntimeEnvironment.getApplication()
+            shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+            val settings = DownloadNotificationSettings(app)
+
+            val triedChannel = mutableListOf<String?>()
+            val channelFallbackHost = object : Activity() {
+                override fun startActivity(intent: Intent) {
+                    triedChannel.add(intent.action)
+                    if (intent.action == Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS) {
+                        throw ActivityNotFoundException("No channel settings")
+                    }
+                }
+            }
+            settings.openSystemSettings(channelFallbackHost, DownloadNotificationSettings.Access.CHANNEL_SETTINGS)
+            assertEquals(
+                listOf(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, Settings.ACTION_APP_NOTIFICATION_SETTINGS),
+                triedChannel,
+            )
+
+            val triedDetails = mutableListOf<Intent>()
+            val detailsFallbackHost = object : Activity() {
+                override fun startActivity(intent: Intent) {
+                    triedDetails.add(intent)
+                    if (intent.action != Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
+                        throw ActivityNotFoundException("No notification settings")
+                    }
+                }
+            }
+            settings.openSystemSettings(detailsFallbackHost, DownloadNotificationSettings.Access.CHANNEL_SETTINGS)
+            assertEquals(
+                listOf(
+                    Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS,
+                    Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                ),
+                triedDetails.map { it.action },
+            )
+            assertEquals("package:${app.packageName}", triedDetails.last().data?.toString())
+
+            val unavailableHost = object : Activity() {
+                override fun startActivity(intent: Intent) = throw ActivityNotFoundException("Unavailable")
+            }
+            settings.openSystemSettings(unavailableHost, DownloadNotificationSettings.Access.APP_SETTINGS)
         } finally {
             Dispatchers.resetMain()
         }

@@ -26,6 +26,7 @@ class DownloadNotificationPrompt : DialogFragment() {
             rationaleBefore,
             shouldShowRequestPermissionRationale(permission),
             enableProgressOnGrant = !revoked,
+            allowRetryOnDismiss = !revoked,
         )
         dismissAllowingStateLoss()
     }
@@ -90,6 +91,7 @@ class DownloadNotificationPrompt : DialogFragment() {
                 launcher.launch(permission)
             }
             .addAction(secondary) { _, _ ->
+                if (requesting) return@addAction
                 finishNotice()
                 dismiss()
             }
