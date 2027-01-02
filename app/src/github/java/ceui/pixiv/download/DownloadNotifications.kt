@@ -1,16 +1,12 @@
 package ceui.pixiv.download
 
-import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import ceui.lisa.R
 import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.core.DownloadItem
@@ -50,11 +46,12 @@ internal fun downloadProgress(
     return DownloadProgress(completed, remaining, percent?.coerceIn(0, 100))
 }
 
-/** 全程复用前台服务这一条通知。保持排序时间、标题布局和操作不变。 */
+/** 服务通知与独立进度通知各自使用固定 ID，切换保活时可以安全清理已退出的通知。 */
 internal class DownloadNotifications(private val context: Context) {
-    private val manager = context.getSystemService(NotificationManager::class.java)!!
+    private val manager = DownloadNotificationSettings.registerDownloadChannel(context)
     private val startedAt = System.currentTimeMillis()
     private var lastProgress: DownloadProgress? = null
+    private var lastPostedAt = 0L
     private val open = PendingIntent.getActivity(
         context,
         ID,
@@ -64,19 +61,13 @@ internal class DownloadNotifications(private val context: Context) {
             .putExtra("hideStatusBar", true),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    private val pause = PendingIntent.getService(
-        context,
-        ID,
-        Intent(context, DownloadService::class.java).setAction(DownloadService.PAUSE),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    init {
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, context.getString(R.string.dlmgr_title), NotificationManager.IMPORTANCE_LOW),
-            )
-        }
+    private val pause by lazy {
+        PendingIntent.getService(
+            context,
+            ID,
+            Intent(context, DownloadService::class.java).setAction(DownloadService.PAUSE),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun base() = NotificationCompat.Builder(context, CHANNEL)
@@ -91,10 +82,15 @@ internal class DownloadNotifications(private val context: Context) {
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 
-    fun summary(progress: DownloadProgress? = null): Notification {
+    fun summary(progress: DownloadProgress? = null, showProgress: Boolean = true, ordinary: Boolean = false): Notification {
         val builder = base()
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(R.drawable.ic_v3_pause_all_24, context.getString(R.string.dlmgr_active_action_pause_all), pause)
+        if (!showProgress) {
+            return builder.setContentTitle(context.getString(R.string.download_foreground_status))
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setSilent(true)
+                .build()
+        }
         if (progress != null) {
             // Android 折叠进度通知时会隐藏正文，三个数字都放在标题里。
             val title = if (progress.singlePercent != null) {
@@ -106,23 +102,43 @@ internal class DownloadNotifications(private val context: Context) {
                 .setContentText(context.getString(R.string.now_downloading))
                 .setPublicVersion(base().build())
         }
+        if (ordinary) {
+            builder.setTimeoutAfter(30_000L)
+        } else {
+            builder.addAction(R.drawable.ic_v3_pause_all_24, context.getString(R.string.dlmgr_active_action_pause_all), pause)
+        }
         return builder.setProgress(100, progress?.percent ?: 0, false).build()
     }
 
-    fun update(progress: DownloadProgress?) {
-        // 换页或收尾时保留上一帧，等下一份数据或由 stopForeground 一次移除。
-        if (progress == null || progress == lastProgress) return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        manager.notify(ID, summary(progress))
+    fun update(progress: DownloadProgress?, id: Int = ID) {
+        // 独立通知带有效期，进程被系统结束也会消失。传输仍在进行时只低频续期。
+        val ordinary = id == ORDINARY_ID
+        val now = SystemClock.elapsedRealtime()
+        if (progress == null || (progress == lastProgress && (!ordinary || now - lastPostedAt < 10_000L))) return
+        post(id, summary(progress, ordinary = ordinary))
         lastProgress = progress
+        lastPostedAt = now
+    }
+
+    fun showServiceStatus() {
+        resetProgress()
+        post(ID, summary(showProgress = false))
+    }
+
+    fun resetProgress() {
+        lastProgress = null
+    }
+
+    fun cancelOrdinary() = manager.cancel(ORDINARY_ID)
+
+    @SuppressLint("MissingPermission") // 调用端只在已缓存的通知状态可用时发布更新。
+    private fun post(id: Int, notification: Notification) {
+        manager.notify(id, notification)
     }
 
     companion object {
         const val ID = 0x444C00
-        private const val CHANNEL = "artwork_downloads"
+        const val ORDINARY_ID = ID + 1
+        private const val CHANNEL = DownloadNotificationSettings.CHANNEL_ID
     }
 }

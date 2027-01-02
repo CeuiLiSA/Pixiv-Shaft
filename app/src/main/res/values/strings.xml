@@ -917,6 +917,23 @@
          witstudio 弹窗逐项控制，全部默认开；被关掉的按「已安静 N 条消息」计数。
          原先只有「下载完成App内提示」一个总开关（toast_download_result，已废弃）。 -->
     <string name="download_toast_entry_title">下载相关提示消息</string>
+    <string name="download_progress_notification_title">下载进度通知</string>
+    <string name="download_progress_notification_off_description">通知栏不显示下载进度。后台下载期间，系统可能显示一条静音通知，下载结束后自动消失。如需彻底静默，可关闭「使用前台服务保活后台下载」。</string>
+    <string name="download_progress_notification_no_permission">没有权限</string>
+    <string name="download_progress_notification_channel_disabled">系统已关闭</string>
+    <string name="download_progress_notification_request_description">点击将向系统申请权限</string>
+    <string name="download_progress_notification_settings_description">点击前往系统设置开启通知</string>
+    <string name="download_progress_notification_intro">下载进度通知需要通知权限。你可以跳过，下载会继续。之后可前往「下载设置 → 下载进度通知」开启。</string>
+    <string name="download_progress_notification_request_button">拉起系统的授权弹窗</string>
+    <string name="download_progress_notification_skip">跳过</string>
+    <string name="download_notification_revoked_title">通知权限被撤销</string>
+    <string name="download_notification_revoked_message">检测到通知权限被关闭，无法确定是否为用户意图还是系统的某些行为意外的在用户之外关闭了通知权限。\n如果是您的意志可以忽略这条弹窗；\n如果不是您的意志可以点击「%1$s」恢复。</string>
+    <string name="download_notification_revoked_ignore">忽略</string>
+    <string name="download_notification_revoked_settings">前往系统设置</string>
+    <string name="download_notification_revoked_keep_alive">「使用前台服务保活后台下载」可能不再有效。</string>
+    <string name="download_foreground_keep_alive_title">使用前台服务保活后台下载</string>
+    <string name="download_foreground_keep_alive_description">提高切到后台或锁屏后继续下载的稳定性。实际效果受系统后台限制。</string>
+    <string name="download_foreground_status">后台下载中</string>
     <string name="download_toast_entry_summary">已安静 %1$d 条消息</string>
     <string name="download_toast_dialog_hint">逐项控制与下载相关的弹出消息，关掉的将不再打扰</string>
     <string name="download_toast_group_image">图片下载</string>

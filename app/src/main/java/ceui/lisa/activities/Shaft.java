@@ -715,6 +715,9 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
             @Override
             public void onActivityStarted(@NonNull Activity activity) {
                 startedActivityCount++;
+                if (startedActivityCount == 1 && !BuildConfig.IS_LITE) {
+                    downloadForeground.get().onAppForegrounded();
+                }
             }
 
             @Override
