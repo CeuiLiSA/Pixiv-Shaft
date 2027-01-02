@@ -178,11 +178,12 @@ class Downloads(
         rawPath: RelativePath,
         mime: String,
         overwrite: OverwritePolicy? = null,
+        storage: StorageChoice? = null,
     ): StorageBackend.WriteHandle? {
         require(bucket != Bucket.TempCache) { "openRaw is not intended for TempCache" }
         val resolved = configProvider().resolve(bucket)
         val cleaned = FsSanitizer.clean(rawPath)
-        val backend = backendFactory(resolved.storage)
+        val backend = backendFactory(storage ?: resolved.storage)
         val policy = overwrite ?: resolved.overwrite
         val (finalPath, skip) = applyOverwritePolicy(cleaned, backend, policy, mime)
         if (skip) return null
@@ -195,6 +196,9 @@ class Downloads(
             backend.open(finalPath, mime)
         }
     }
+
+    internal fun findPublishedRaw(path: RelativePath, storage: StorageChoice): Uri? =
+        backendFactory(storage).findExistingUri(FsSanitizer.clean(path))
 
     private fun resolveBucket(bucket: Bucket, config: DownloadConfig): ResolvedBucket =
         if (bucket == Bucket.TempCache) TEMP_CACHE_FIXED else config.resolve(bucket)

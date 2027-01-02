@@ -956,7 +956,14 @@
     <string name="series_download_all_separate">Download all (separate)</string>
     <string name="series_download_all_separate_desc">Download every chapter as its own file</string>
     <string name="series_download_merge_one">Merge into one</string>
-    <string name="series_download_merge_one_desc">Merge all chapters into a single file</string>
+    <string name="series_download_merge_one_desc">Update the collection with new chapters</string>
+    <string name="series_download_rebuild_merge">Verify and rebuild collection</string>
+    <string name="series_download_rebuild_merge_desc">Fetch all chapters again and rebuild the collection</string>
+    <string name="merge_novel_rebuild_required">The original collection cannot be read or has no usable chapter record. Use Verify and rebuild collection.</string>
+    <string name="merge_novel_supplement_filename">Supplement</string>
+    <string name="merge_novel_supplement_written">Original collection unchanged. Saved chapters %1$s as a supplement.</string>
+    <string name="merge_novel_supplement_current">No new chapters. The original is unchanged. Chapters %1$s are already in a supplement.</string>
+    <string name="merge_novel_no_new_chapters">No new chapters</string>
     <string name="merge_download_failed_empty">Series is still loading, please try again later</string>
     <string name="cross_series_download_options_title">Download author\'s novel series</string>
     <string name="cross_series_download_pick">Pick series</string>
@@ -1793,7 +1800,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">Cancel</string>
     <string name="bulk_fetch_dialog_btn_open_manager">Download manager →</string>
     <string name="bulk_fetch_dialog_btn_close">Close</string>
-    <string name="merge_novel_dialog_close_hint">The download runs entirely in this window — keep it open until it finishes. The file is written to Downloads/Novel. Tap Cancel to stop early (already-fetched chapters are kept).</string>
+    <string name="merge_novel_dialog_close_hint">Open the collection after export. Stopping early saves the fetched chapters separately.</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — already-fetched chapters discarded; no file written.</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — writing truncated file, wrapping up…</string>
     <string name="merge_novel_dialog_done_title">✓ Merge complete</string>
@@ -3972,4 +3979,18 @@
     <string name="chat_forward_preview_hide">Collapse preview</string>
     <string name="chat_forward_load_retry">Unable to load chat history. Tap to retry.</string>
     <string name="chat_forward_interrupted">Forwarding was interrupted. Select the messages again.</string>
+    <string name="merge_novel_already_running">This series is already being merged</string>
+    <string name="merge_novel_account_changed">The account changed. Export stopped.</string>
+    <string name="merge_novel_chapter_unavailable">Chapter %1$d could not be fetched. The collection was not updated.</string>
+    <string name="merge_novel_no_output">No collection was created</string>
+    <string name="merge_novel_directory_incomplete">The chapter list is incomplete. The collection was not updated.</string>
+    <string name="merge_novel_missing_images">%1$d image(s) could not be fetched. The collection was not updated.</string>
+    <string name="merge_novel_empty_output">The collection file is empty</string>
+    <string name="merge_novel_publish_failed">Could not verify the saved collection</string>
+    <string name="merge_novel_previous_retained">The new version was saved separately. The original was kept.</string>
+    <string name="merge_novel_already_current">✓ Already up to date</string>
+    <string name="merge_novel_partial_written">✓ Partial collection saved</string>
+    <string name="merge_novel_open_file">Open file</string>
+    <string name="merge_novel_export_again">Export again</string>
+    <string name="merge_novel_open_failed">Could not open the collection</string>
 </resources>

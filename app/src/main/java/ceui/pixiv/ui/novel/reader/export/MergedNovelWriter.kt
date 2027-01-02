@@ -14,8 +14,11 @@ import ceui.pixiv.ui.novel.reader.model.ContentToken
 import ceui.pixiv.ui.novel.reader.paginate.ContentParser
 import ceui.pixiv.ui.novel.reader.paginate.ImageResolver
 import ceui.pixiv.ui.novel.reader.paginate.TextMeasurer
+import java.io.File
+import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
@@ -23,9 +26,8 @@ import java.util.zip.ZipOutputStream
  * [NovelExporter]（Novel + WebNovel + tokens），合并下载没有 tokens 这一层（章节
  * 是从 Web API 字符串里抠的），所以另开一套抽象，避免硬把 [String] 塞进 token AST。
  *
- * 文件命名 / 目录由 caller 通过 [RelativePath] 决定 —— writer 只负责把内容按格式
- * 落盘。所有 writer 都走 [ExportUtils.saveToDownloads] 写 [Bucket.NovelSeries] 桶
- * ——合集的存储位置 / 覆盖策略跟用户给「小说系列 · 合并下载」配的那套走。
+ * 调用方决定输出位置和提交方式。单系列通过 [render] 先生成临时成品，
+ * 作者批量导出通过 [write] 直接使用下载设置。
  */
 interface MergedNovelWriter {
     val format: ExportFormat
@@ -43,8 +45,34 @@ interface MergedNovelWriter {
         destination: RelativePath,
         retryPolicy: EpubImageRetryPolicy = EpubImageRetryPolicy.Batch(),
         onImageBundled: suspend (key: String, bytes: Int) -> Unit = { _, _ -> },
-    ): Boolean
+    ): Boolean {
+        var written = false
+        render(context, content, null, false, retryPolicy, onImageBundled) { writer ->
+            written = ExportUtils.saveToDownloads(context, destination, format.mimeType, Bucket.NovelSeries, writer) != null
+        }
+        return written
+    }
+
+    suspend fun render(
+        context: Context,
+        content: MergedNovelContent,
+        prefix: MergedNovelPrefix?,
+        requireImages: Boolean,
+        retryPolicy: EpubImageRetryPolicy,
+        onImageBundled: suspend (key: String, bytes: Int) -> Unit,
+        output: ((OutputStream) -> Unit) -> Unit,
+    )
 }
+
+data class MergedNovelPrefix(
+    val file: File,
+    val chapterCount: Int,
+    val includesPrefix: Boolean = true,
+) {
+    internal val chaptersToSkip: Int get() = if (includesPrefix) chapterCount else 0
+}
+
+internal class MergedNovelAppendUnavailable(cause: Exception? = null) : Exception(cause)
 
 /**
  * 合并下载的内容包：封面元数据 + 章节列表。chapter 的 text 已经做了 br→\n、
@@ -156,22 +184,26 @@ object MergedNovelWriters {
 private object MergedTxtWriter : MergedNovelWriter {
     override val format = ExportFormat.Txt
 
-    override suspend fun write(
+    override suspend fun render(
         context: Context,
         content: MergedNovelContent,
-        destination: RelativePath,
+        prefix: MergedNovelPrefix?,
+        requireImages: Boolean,
         retryPolicy: EpubImageRetryPolicy,
         onImageBundled: suspend (key: String, bytes: Int) -> Unit,
-    ): Boolean {
+        output: ((OutputStream) -> Unit) -> Unit,
+    ) {
         val text = buildString {
-            append("《").append(content.displayTitle).append("》\n")
-            content.author?.takeIf { it.isNotBlank() }?.let { append("作者: ").append(it).append('\n') }
-            content.sourceUrl?.takeIf { it.isNotBlank() }?.let { append("来源: ").append(it).append('\n') }
-            content.caption?.takeIf { it.isNotBlank() }?.let {
-                append('\n').append("简介:\n").append(it.trim()).append('\n')
+            if (prefix == null) {
+                append("《").append(content.displayTitle).append("》\n")
+                content.author?.takeIf { it.isNotBlank() }?.let { append("作者: ").append(it).append('\n') }
+                content.sourceUrl?.takeIf { it.isNotBlank() }?.let { append("来源: ").append(it).append('\n') }
+                content.caption?.takeIf { it.isNotBlank() }?.let {
+                    append('\n').append("简介:\n").append(it.trim()).append('\n')
+                }
+                append('\n').append("----------------------\n\n\n")
             }
-            append('\n').append("----------------------\n\n\n")
-            content.chapters.forEach { ch ->
+            content.chapters.drop(prefix?.chaptersToSkip ?: 0).forEach { ch ->
                 // 章节头独占一行、不加装饰符号 —— 阅读 App 才能用「^第N章」正则
                 // 自动拆章(#903)。装饰版 <===== 标题 =====> 没有软件认。
                 // 头行可能是截短版(见 MergedChapter.txtHeaderLine);截短过的把
@@ -183,10 +215,10 @@ private object MergedTxtWriter : MergedNovelWriter {
                 append("\n\n")
             }
         }
-        val uri = ExportUtils.saveToDownloads(context, destination, format.mimeType, Bucket.NovelSeries) { out ->
+        output { out ->
+            prefix?.file?.inputStream()?.use { it.copyTo(out) }
             out.write(text.toByteArray(Charsets.UTF_8))
         }
-        return uri != null
     }
 }
 
@@ -197,22 +229,26 @@ private object MergedTxtWriter : MergedNovelWriter {
 private object MergedMarkdownWriter : MergedNovelWriter {
     override val format = ExportFormat.Markdown
 
-    override suspend fun write(
+    override suspend fun render(
         context: Context,
         content: MergedNovelContent,
-        destination: RelativePath,
+        prefix: MergedNovelPrefix?,
+        requireImages: Boolean,
         retryPolicy: EpubImageRetryPolicy,
         onImageBundled: suspend (key: String, bytes: Int) -> Unit,
-    ): Boolean {
+        output: ((OutputStream) -> Unit) -> Unit,
+    ) {
         val text = buildString {
-            append("# ").append(content.displayTitle).append("\n\n")
-            content.author?.takeIf { it.isNotBlank() }?.let { append("**作者**: ").append(it).append("  \n") }
-            content.sourceUrl?.takeIf { it.isNotBlank() }?.let { append("**来源**: <").append(it).append(">  \n") }
-            content.caption?.takeIf { it.isNotBlank() }?.let {
-                append('\n').append("> ").append(it.trim().replace("\n", "\n> ")).append('\n')
+            if (prefix == null) {
+                append("# ").append(content.displayTitle).append("\n\n")
+                content.author?.takeIf { it.isNotBlank() }?.let { append("**作者**: ").append(it).append("  \n") }
+                content.sourceUrl?.takeIf { it.isNotBlank() }?.let { append("**来源**: <").append(it).append(">  \n") }
+                content.caption?.takeIf { it.isNotBlank() }?.let {
+                    append('\n').append("> ").append(it.trim().replace("\n", "\n> ")).append('\n')
+                }
+                append("\n---\n")
             }
-            append("\n---\n")
-            content.chapters.forEach { ch ->
+            content.chapters.drop(prefix?.chaptersToSkip ?: 0).forEach { ch ->
                 append("\n## ").append(ch.title).append("\n\n")
                 ch.text.split('\n').forEach { line ->
                     val trimmed = line.trim()
@@ -220,10 +256,10 @@ private object MergedMarkdownWriter : MergedNovelWriter {
                 }
             }
         }
-        val uri = ExportUtils.saveToDownloads(context, destination, format.mimeType, Bucket.NovelSeries) { out ->
+        output { out ->
+            prefix?.file?.inputStream()?.use { it.copyTo(out) }
             out.write(text.toByteArray(Charsets.UTF_8))
         }
-        return uri != null
     }
 }
 
@@ -245,13 +281,15 @@ private object MergedPdfWriter : MergedNovelWriter {
     private const val MARGIN_PT = 48f
     private val contentWidthPt: Float = PAGE_WIDTH_PT - MARGIN_PT * 2
 
-    override suspend fun write(
+    override suspend fun render(
         context: Context,
         content: MergedNovelContent,
-        destination: RelativePath,
+        prefix: MergedNovelPrefix?,
+        requireImages: Boolean,
         retryPolicy: EpubImageRetryPolicy,
         onImageBundled: suspend (key: String, bytes: Int) -> Unit,
-    ): Boolean {
+        output: ((OutputStream) -> Unit) -> Unit,
+    ) {
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("serif", Typeface.NORMAL)
             textSize = 12f
@@ -323,11 +361,11 @@ private object MergedPdfWriter : MergedNovelWriter {
         }
         state.finish(document)
 
-        val uri = ExportUtils.saveToDownloads(context, destination, format.mimeType, Bucket.NovelSeries) { out ->
-            document.writeTo(out)
+        try {
+            output { document.writeTo(it) }
+        } finally {
+            document.close()
         }
-        document.close()
-        return uri != null
     }
 
     /** Drawing cursor shared between the cover block, chapter heads, and paragraph flow. */
@@ -446,23 +484,29 @@ private object MergedEpubWriter : MergedNovelWriter {
 
     private data class BundledImage(val fileName: String, val bytes: ByteArray)
 
+    private data class ArchivedPrefix(val html: String, val navPoints: String, val imageKeys: Set<String>)
+
     private class TokenizedChapter(
         val title: String,
         val tokens: List<ContentToken>,
         val resolver: (ContentToken) -> String?,
     )
 
-    override suspend fun write(
+    override suspend fun render(
         context: Context,
         content: MergedNovelContent,
-        destination: RelativePath,
+        prefix: MergedNovelPrefix?,
+        requireImages: Boolean,
         retryPolicy: EpubImageRetryPolicy,
         onImageBundled: suspend (key: String, bytes: Int) -> Unit,
-    ): Boolean {
+        output: ((OutputStream) -> Unit) -> Unit,
+    ) {
         val title = content.displayTitle.ifEmpty { "novel_merge" }
         val novelId = content.documentId.ifEmpty { System.currentTimeMillis().toString() }
         val author = content.author.orEmpty()
 
+        val archived = prefix?.takeUnless { it.includesPrefix }?.let(::inspectArchivedPrefix)
+        val archivedImages = archived?.imageKeys.orEmpty()
         val tokenized = content.chapters.map { ch ->
             val resolver: (ContentToken) -> String? =
                 ch.webNovel?.let { ImageResolver.of(it) } ?: { null }
@@ -480,7 +524,7 @@ private object MergedEpubWriter : MergedNovelWriter {
         for (ch in tokenized) {
             for (token in ch.tokens) {
                 val key = imageKey(token) ?: continue
-                if (images.containsKey(key)) continue
+                if (key in archivedImages || images.containsKey(key)) continue
                 val url = ch.resolver(token)
                 if (url.isNullOrEmpty()) {
                     timber.log.Timber.w("MergedEpubWriter: url is null for $key in ${ch.title}")
@@ -541,26 +585,100 @@ private object MergedEpubWriter : MergedNovelWriter {
             }
         }
 
-        val chapterHtml = buildChapterXhtml(
-            title, author, content.sourceUrl, content.caption, tokenized, images,
-        )
-        val opf = buildContentOpf(novelId, title, author, images.keys)
-        val ncx = buildTocNcx(novelId, title, tokenized)
-
-        val uri = ExportUtils.saveToDownloads(context, destination, format.mimeType, Bucket.NovelSeries) { out ->
-            ZipOutputStream(out).use { zip ->
-                storeEntry(zip, "mimetype", "application/epub+zip".toByteArray(Charsets.US_ASCII))
-                deflateEntry(zip, "META-INF/container.xml", CONTAINER_XML.toByteArray(Charsets.UTF_8))
-                deflateEntry(zip, "OEBPS/content.opf", opf.toByteArray(Charsets.UTF_8))
-                deflateEntry(zip, "OEBPS/toc.ncx", ncx.toByteArray(Charsets.UTF_8))
-                deflateEntry(zip, "OEBPS/content.xhtml", chapterHtml.toByteArray(Charsets.UTF_8))
-                for ((_, img) in images) {
-                    deflateEntry(zip, "OEBPS/images/${img.fileName}", img.bytes)
-                }
+        if (requireImages) {
+            check(failedImages.isEmpty()) {
+                context.getString(ceui.lisa.R.string.merge_novel_missing_images, failedImages.size)
             }
         }
-        return uri != null
+
+        val imageKeys = archivedImages + images.keys
+        val opf = buildContentOpf(novelId, title, author, imageKeys)
+        val ncx = buildTocNcx(
+            novelId,
+            title,
+            tokenized,
+            precedingPoints = archived?.navPoints.orEmpty(),
+            startIndex = if (archived != null) checkNotNull(prefix).chapterCount else 0,
+        )
+
+        output { out ->
+            val previousEntries = prefix?.file?.let(::ZipFile)
+            previousEntries.use { previous ->
+                val oldHtml = archived?.html ?: previous?.readMember("OEBPS/content.xhtml")?.toString(Charsets.UTF_8)
+                val count = prefix?.chapterCount ?: 0
+                val chapterHtml = if (oldHtml != null && oldHtml.endsWith(HTML_END)) {
+                    buildString {
+                        append(oldHtml.removeSuffix(HTML_END))
+                        appendChapters(tokenized.drop(prefix?.chaptersToSkip ?: 0), imageKeys, startIndex = count)
+                        append(HTML_END)
+                    }
+                } else {
+                    buildChapterXhtml(title, author, content.sourceUrl, content.caption, tokenized, imageKeys)
+                }
+                writeArchive(out, previous, opf, ncx, chapterHtml, images.values, archivedImages)
+            }
+        }
     }
+
+    private fun inspectArchivedPrefix(prefix: MergedNovelPrefix): ArchivedPrefix {
+        try {
+            return ZipFile(prefix.file).use { zip ->
+                val html = zip.readMember("OEBPS/content.xhtml")?.toString(Charsets.UTF_8)
+                val ncx = zip.readMember("OEBPS/toc.ncx")?.toString(Charsets.UTF_8)
+                val navPoints = ncx?.substringAfter("<navMap>", "")?.substringBefore("</navMap>", "")?.trim()
+                val anchors = Regex("""<h2 id="ch(\d+)">""").findAll(html.orEmpty()).map { it.groupValues[1] }.toList()
+                val navAnchors = Regex("""src="content\.xhtml#ch(\d+)\b""").findAll(navPoints.orEmpty())
+                    .map { it.groupValues[1] }.toList()
+                val expected = (1..prefix.chapterCount).map(Int::toString)
+                if (html == null || !html.endsWith(HTML_END) || navPoints == null ||
+                    anchors != expected || navAnchors != expected
+                ) {
+                    throw MergedNovelAppendUnavailable()
+                }
+                val imageKeys = zip.entries().asSequence().mapNotNull {
+                    ARCHIVE_IMAGE.matchEntire(it.name)?.groupValues?.get(1)
+                }.toSet()
+                ArchivedPrefix(html, navPoints, imageKeys)
+            }
+        } catch (e: java.io.IOException) {
+            throw MergedNovelAppendUnavailable(e)
+        }
+    }
+
+    private val ARCHIVE_IMAGE = Regex("""OEBPS/images/((?:uploaded_\d+|pixiv_\d+_\d+))\.jpg""")
+
+    private fun writeArchive(
+        out: OutputStream,
+        previous: ZipFile?,
+        opf: String,
+        ncx: String,
+        chapterHtml: String,
+        images: Collection<BundledImage>,
+        archivedImages: Set<String>,
+    ) {
+        ZipOutputStream(out).use { zip ->
+            storeEntry(zip, "mimetype", "application/epub+zip".toByteArray(Charsets.US_ASCII))
+            deflateEntry(zip, "META-INF/container.xml", CONTAINER_XML.toByteArray(Charsets.UTF_8))
+            deflateEntry(zip, "OEBPS/content.opf", opf.toByteArray(Charsets.UTF_8))
+            deflateEntry(zip, "OEBPS/toc.ncx", ncx.toByteArray(Charsets.UTF_8))
+            deflateEntry(zip, "OEBPS/content.xhtml", chapterHtml.toByteArray(Charsets.UTF_8))
+            for (key in archivedImages) {
+                val path = "OEBPS/images/$key.jpg"
+                val original = checkNotNull(previous)
+                zip.putNextEntry(ZipEntry(path).apply { time = 0L })
+                original.getInputStream(original.getEntry(path)).use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            for (image in images) {
+                val path = "OEBPS/images/${image.fileName}"
+                val existing = previous?.readMember(path)?.takeIf { it.contentEquals(image.bytes) }
+                deflateEntry(zip, path, existing ?: image.bytes)
+            }
+        }
+    }
+
+    private fun ZipFile.readMember(path: String): ByteArray? =
+        getEntry(path)?.let { getInputStream(it).use { stream -> stream.readBytes() } }
 
     private fun imageKey(token: ContentToken): String? = when (token) {
         is ContentToken.UploadedImage -> "uploaded_${token.imageId}"
@@ -574,7 +692,7 @@ private object MergedEpubWriter : MergedNovelWriter {
         sourceUrl: String?,
         caption: String?,
         chapters: List<TokenizedChapter>,
-        images: Map<String, BundledImage>,
+        images: Set<String>,
     ): String {
         val body = buildString {
             append("<h1>").append(escape(title)).append("</h1>\n")
@@ -590,54 +708,7 @@ private object MergedEpubWriter : MergedNovelWriter {
                 append("</p></div>\n")
             }
             append("<hr/>\n")
-            chapters.forEachIndexed { index, ch ->
-                val anchor = "ch${index + 1}"
-                append("<h2 id=\"").append(anchor).append("\">")
-                append(escape(ch.title)).append("</h2>\n")
-                for (token in ch.tokens) {
-                    when (token) {
-                        is ContentToken.Paragraph -> {
-                            append("<p>").append(escape(token.text)).append("</p>\n")
-                        }
-                        is ContentToken.BlankLine -> append("<br/>\n")
-                        is ContentToken.PageBreak -> append("<hr/>\n")
-                        is ContentToken.Chapter -> {
-                            // 章内嵌套的 [chapter:] 标题降一级，避免和合集 h2 撞
-                            append("<h3>").append(escape(token.title)).append("</h3>\n")
-                        }
-                        is ContentToken.PixivImage -> {
-                            val key = imageKey(token)
-                            if (key != null && images.containsKey(key)) {
-                                append("<p class=\"image\"><img src=\"images/").append(key)
-                                    .append(".jpg\" alt=\"pixiv ").append(token.illustId)
-                                    .append("\"/></p>\n")
-                            } else {
-                                val url = ch.resolver(token).orEmpty()
-                                append("<p class=\"image\"><em>[图片 pixiv ")
-                                    .append(token.illustId).append(": ")
-                                    .append(escape(url)).append("]</em></p>\n")
-                            }
-                        }
-                        is ContentToken.UploadedImage -> {
-                            val key = imageKey(token)
-                            if (key != null && images.containsKey(key)) {
-                                append("<p class=\"image\"><img src=\"images/").append(key)
-                                    .append(".jpg\" alt=\"uploaded ").append(token.imageId)
-                                    .append("\"/></p>\n")
-                            } else {
-                                val url = ch.resolver(token).orEmpty()
-                                append("<p class=\"image\"><em>[图片 ")
-                                    .append(token.imageId).append(": ")
-                                    .append(escape(url)).append("]</em></p>\n")
-                            }
-                        }
-                        is ContentToken.Jump -> {
-                            append("<p class=\"jump\"><em>[跳转→第 ")
-                                .append(token.target).append(" 段]</em></p>\n")
-                        }
-                    }
-                }
-            }
+            appendChapters(chapters, images, startIndex = 0)
         }
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
@@ -660,11 +731,65 @@ private object MergedEpubWriter : MergedNovelWriter {
   </style>
 </head>
 <body>
-$body
-</body>
-</html>
-"""
+$body$HTML_END"""
     }
+
+    private fun StringBuilder.appendChapters(
+        chapters: List<TokenizedChapter>,
+        images: Set<String>,
+        startIndex: Int,
+    ) {
+        chapters.forEachIndexed { index, ch ->
+            val anchor = "ch${startIndex + index + 1}"
+            append("<h2 id=\"").append(anchor).append("\">")
+            append(escape(ch.title)).append("</h2>\n")
+            for (token in ch.tokens) {
+                when (token) {
+                    is ContentToken.Paragraph -> {
+                        append("<p>").append(escape(token.text)).append("</p>\n")
+                    }
+                    is ContentToken.BlankLine -> append("<br/>\n")
+                    is ContentToken.PageBreak -> append("<hr/>\n")
+                    is ContentToken.Chapter -> {
+                        // 章内嵌套的 [chapter:] 标题降一级，避免和合集 h2 撞
+                        append("<h3>").append(escape(token.title)).append("</h3>\n")
+                    }
+                    is ContentToken.PixivImage -> {
+                        val key = imageKey(token)
+                        if (key != null && key in images) {
+                            append("<p class=\"image\"><img src=\"images/").append(key)
+                                .append(".jpg\" alt=\"pixiv ").append(token.illustId)
+                                .append("\"/></p>\n")
+                        } else {
+                            val url = ch.resolver(token).orEmpty()
+                            append("<p class=\"image\"><em>[图片 pixiv ")
+                                .append(token.illustId).append(": ")
+                                .append(escape(url)).append("]</em></p>\n")
+                        }
+                    }
+                    is ContentToken.UploadedImage -> {
+                        val key = imageKey(token)
+                        if (key != null && key in images) {
+                            append("<p class=\"image\"><img src=\"images/").append(key)
+                                .append(".jpg\" alt=\"uploaded ").append(token.imageId)
+                                .append("\"/></p>\n")
+                        } else {
+                            val url = ch.resolver(token).orEmpty()
+                            append("<p class=\"image\"><em>[图片 ")
+                                .append(token.imageId).append(": ")
+                                .append(escape(url)).append("]</em></p>\n")
+                        }
+                    }
+                    is ContentToken.Jump -> {
+                        append("<p class=\"jump\"><em>[跳转→第 ")
+                            .append(token.target).append(" 段]</em></p>\n")
+                    }
+                }
+            }
+        }
+    }
+
+    private const val HTML_END = "\n</body>\n</html>\n"
 
     private fun buildContentOpf(
         novelId: String,
@@ -696,19 +821,27 @@ $body
 """
     }
 
-    private fun buildTocNcx(novelId: String, title: String, chapters: List<TokenizedChapter>): String {
-        val navPoints = if (chapters.isEmpty()) {
+    private fun buildTocNcx(
+        novelId: String,
+        title: String,
+        chapters: List<TokenizedChapter>,
+        precedingPoints: String,
+        startIndex: Int,
+    ): String {
+        val navPoints = if (chapters.isEmpty() && precedingPoints.isEmpty()) {
             """<navPoint id="p1" playOrder="1">
               <navLabel><text>${escape(title)}</text></navLabel>
               <content src="content.xhtml"/>
             </navPoint>"""
         } else {
-            chapters.mapIndexed { index, ch ->
-                """<navPoint id="p${index + 1}" playOrder="${index + 1}">
+            val newPoints = chapters.mapIndexed { index, ch ->
+                val position = startIndex + index + 1
+                """<navPoint id="p$position" playOrder="$position">
               <navLabel><text>${escape(ch.title)}</text></navLabel>
-              <content src="content.xhtml#ch${index + 1}"/>
+              <content src="content.xhtml#ch$position"/>
             </navPoint>"""
-            }.joinToString("\n    ")
+            }
+            (listOf(precedingPoints).filter(String::isNotEmpty) + newPoints).joinToString("\n    ")
         }
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
@@ -729,6 +862,7 @@ $body
 
     private fun storeEntry(zip: ZipOutputStream, name: String, data: ByteArray) {
         val entry = ZipEntry(name).apply {
+            time = 0L
             method = ZipEntry.STORED
             size = data.size.toLong()
             compressedSize = data.size.toLong()
@@ -740,7 +874,10 @@ $body
     }
 
     private fun deflateEntry(zip: ZipOutputStream, name: String, data: ByteArray) {
-        val entry = ZipEntry(name).apply { method = ZipEntry.DEFLATED }
+        val entry = ZipEntry(name).apply {
+            time = 0L
+            method = ZipEntry.DEFLATED
+        }
         zip.putNextEntry(entry)
         zip.write(data)
         zip.closeEntry()

@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.bulk
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -7,12 +8,20 @@ import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.StringRes
+import androidx.core.content.FileProvider
+import androidx.core.net.toFile
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
-import ceui.lisa.activities.TemplateActivity
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
+import ceui.lisa.activities.TemplateActivity
+import ceui.pixiv.ui.navigation.TemplateRoute
 import ceui.pixiv.witstudio.dialog.WitDialog
+import com.hjq.toast.Toaster
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,11 +33,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.text.SimpleDateFormat
-import java.util.ArrayDeque
-import java.util.Date
-import java.util.Locale
-import ceui.pixiv.ui.navigation.TemplateRoute
 
 /**
  * Claude Code CLI 风格的进度 dialog —— 用户能 **一直** 看到 "当前在干嘛"，绝不让人干等。
@@ -182,7 +186,7 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
         }
     }
 
-    private fun handleEvent(e: FetchEvent) {
+    internal fun handleEvent(e: FetchEvent) {
         when (e) {
             is FetchEvent.Started -> {
                 if (viewAlive) {
@@ -277,21 +281,50 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
             }
             is FetchEvent.Done -> {
                 phase = Phase.DONE
+                val export = e.export
                 phaseDetail = "completed"
                 totalSoFar = e.total
                 // 用 fetcher 上报的精确 elapsed，避免和 dialog 本地的 startedAt 漂移
                 frozenElapsedMs = e.elapsedMs
                 if (viewAlive) {
+                    val supplementRange = export?.supplementRange
+                    val title = when {
+                        export?.noNewChapters == true && supplementRange != null ->
+                            getString(R.string.merge_novel_supplement_current, supplementRange)
+                        export?.noNewChapters == true -> getString(R.string.merge_novel_no_new_chapters)
+                        supplementRange != null -> getString(R.string.merge_novel_supplement_written, supplementRange)
+                        export?.reused == true -> getString(R.string.merge_novel_already_current)
+                        export?.partial == true -> getString(R.string.merge_novel_partial_written)
+                        else -> getString(config.doneTitleRes)
+                    }
+                    if (export != null) phaseDetail = title
                     appendLine("")
                     appendLine("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-                    appendLine(getString(config.doneTitleRes))
+                    appendLine(title)
+                    export?.let { appendLine(it.filename) }
                     appendLine("")
                     appendLine(getString(config.doneTotalRes, e.total))
                     appendLine(getString(config.donePagesRes, e.pageCount, formatDuration(e.elapsedMs)))
                     config.doneExtraRes.forEach { appendLine(getString(it)) }
                     appendLine("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
                     cancelBtn.visibility = View.GONE
-                    if (config.showOpenManager) openManagerBtn.visibility = View.VISIBLE
+                    if (export != null) {
+                        openManagerBtn.setText(R.string.merge_novel_open_file)
+                        openManagerBtn.setOnClickListener { openExport(export) }
+                        openManagerBtn.visibility = View.VISIBLE
+                        val exportAgain = config.onExportAgain
+                        if (export.reused && exportAgain != null) {
+                            cancelBtn.setText(R.string.merge_novel_export_again)
+                            cancelBtn.isEnabled = true
+                            cancelBtn.setOnClickListener {
+                                dismissAllowingStateLoss()
+                                exportAgain()
+                            }
+                            cancelBtn.visibility = View.VISIBLE
+                        }
+                    } else if (config.showOpenManager) {
+                        openManagerBtn.visibility = View.VISIBLE
+                    }
                     closeBtn.visibility = View.VISIBLE
                     isCancelable = true // 终态了，back / 点外部也能收起
                     flushLog()
@@ -349,6 +382,27 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
      *   行 1（statusLine）: "{spinner} {action}"  —— singleLine + ellipsize
      *   行 2（statusMetrics）: "step=N · total=M · elapsed=X · R/s"
      */
+    private fun openExport(file: FetchEvent.ExportedFile) {
+        val ctx = requireContext()
+        try {
+            val uri = if (file.uri.scheme == "file") {
+                FileProvider.getUriForFile(ctx, ctx.packageName + ".provider", file.uri.toFile())
+            } else {
+                file.uri
+            }
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, file.mimeType)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        } catch (e: ActivityNotFoundException) {
+            Toaster.showShort(getString(R.string.msg_no_app))
+        } catch (e: RuntimeException) {
+            Timber.w(e, "Cannot open merged export")
+            Toaster.showShort(getString(R.string.merge_novel_open_failed))
+        }
+    }
+
     private fun freezeTimer() {
         if (frozenElapsedMs == null) {
             frozenElapsedMs = if (startedAt == 0L) 0L else System.currentTimeMillis() - startedAt
@@ -377,7 +431,11 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
             Phase.MERGING_CHAPTER -> spin to "merging · $phaseDetail$stopHint"
             Phase.FETCHING_IMAGE -> spin to "fetching image · $phaseDetail$stopHint"
             Phase.WRITING_FILE -> spin to "writing file · $phaseDetail"
-            Phase.DONE -> "✓" to "completed · ${totalSoFar} ${config.itemNoun} ${config.completedVerb}"
+            Phase.DONE -> if (config.onExportAgain != null) {
+                "" to phaseDetail
+            } else {
+                "✓" to "completed · $totalSoFar ${config.itemNoun} ${config.completedVerb}"
+            }
             Phase.FAILED -> "✗" to "failed at ${config.stepNoun} $pageIndex"
             Phase.CANCELED -> "●" to "canceled · ${totalSoFar} ${config.itemNoun} ${config.canceledVerb}"
         }
@@ -475,6 +533,7 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
         val keepOpenUntilDone: Boolean = false,
         /** cancel 按钮按下时无论 cancelMode 都会触发的钩子 */
         val onCancelRequested: () -> Unit = {},
+        val onExportAgain: (() -> Unit)? = null,
     )
 
     companion object {

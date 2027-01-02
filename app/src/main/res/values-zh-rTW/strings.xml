@@ -953,7 +953,14 @@
     <string name="series_download_all_separate">批次下載</string>
     <string name="series_download_all_separate_desc">全部章節分別作為獨立檔案下載</string>
     <string name="series_download_merge_one">合併下載</string>
-    <string name="series_download_merge_one_desc">所有章節合併為一個檔案</string>
+    <string name="series_download_merge_one_desc">依新增章節更新合集</string>
+    <string name="series_download_rebuild_merge">校驗並重建合集</string>
+    <string name="series_download_rebuild_merge_desc">重新取得所有章節並重建合集</string>
+    <string name="merge_novel_rebuild_required">目前合集缺少可用的章節記錄，或原始檔案已無法讀取。請使用「校驗並重建合集」。</string>
+    <string name="merge_novel_supplement_filename">補章</string>
+    <string name="merge_novel_supplement_written">原合集未更新，已另存補章（第 %1$s 章）</string>
+    <string name="merge_novel_supplement_current">沒有新增章節。原合集未更新，已有補章（第 %1$s 章）</string>
+    <string name="merge_novel_no_new_chapters">沒有新增章節</string>
     <string name="merge_download_failed_empty">系列尚未載入完成，請稍候再試</string>
     <string name="cross_series_download_options_title">下載作者小說系列</string>
     <string name="cross_series_download_pick">選擇下載</string>
@@ -1787,7 +1794,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">取消</string>
     <string name="bulk_fetch_dialog_btn_open_manager">去下載管理 →</string>
     <string name="bulk_fetch_dialog_btn_close">關閉</string>
-    <string name="merge_novel_dialog_close_hint">下載全程在此視窗進行，完成前請勿關閉；檔案會寫到 \"下載/Novel\" 目錄。中途想停按「取消」(保留已抓章節)</string>
+    <string name="merge_novel_dialog_close_hint">下載完成後可開啟合集。中途停止會另存已取得的章節。</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — 已抓的章節會被丟棄，不寫檔案</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — 寫出截短版，稍等收尾…</string>
     <string name="merge_novel_dialog_done_title">✓ 合集已寫出</string>
@@ -3943,4 +3950,18 @@
     <string name="chat_forward_preview_hide">收合預覽</string>
     <string name="chat_forward_load_retry">無法載入聊天記錄，點一下重試</string>
     <string name="chat_forward_interrupted">轉傳已中斷，請重新選取訊息</string>
+    <string name="merge_novel_already_running">此系列正在合併下載</string>
+    <string name="merge_novel_account_changed">帳號已切換，合併下載已停止</string>
+    <string name="merge_novel_chapter_unavailable">無法取得第 %1$d 章，合集未更新</string>
+    <string name="merge_novel_no_output">未產生合集</string>
+    <string name="merge_novel_directory_incomplete">系列目錄未完整載入，合集未更新</string>
+    <string name="merge_novel_missing_images">有 %1$d 張插圖無法取得，合集未更新</string>
+    <string name="merge_novel_empty_output">合集檔案為空</string>
+    <string name="merge_novel_publish_failed">無法確認合集已寫入</string>
+    <string name="merge_novel_previous_retained">新版已另存，原始檔案仍保留</string>
+    <string name="merge_novel_already_current">✓ 已是最新版</string>
+    <string name="merge_novel_partial_written">✓ 已寫出部分合集</string>
+    <string name="merge_novel_open_file">開啟檔案</string>
+    <string name="merge_novel_export_again">重新匯出</string>
+    <string name="merge_novel_open_failed">無法開啟合集檔案</string>
 </resources>

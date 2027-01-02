@@ -104,13 +104,14 @@ import timber.log.Timber;
                 HistoryCloudMember.class,
                 HistoryCloudSyncState.class,
                 HistoryCloudVisitAck.class,
+                MergedSeriesExportRecord.class,
         },
         version = AppDatabase.VERSION,
         exportSchema = true
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 54;
+    public static final int VERSION = 55;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -1046,6 +1047,19 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_54_55 = new Migration(54, 55) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS merged_series_export (" +
+                    "scope TEXT NOT NULL, pending INTEGER NOT NULL, uri TEXT NOT NULL, " +
+                    "headerDigest TEXT NOT NULL, chapterDigests TEXT NOT NULL, " +
+                    "fileDigest TEXT NOT NULL, chapterIds TEXT, supplementFor TEXT, replacesUri TEXT, " +
+                    "PRIMARY KEY (scope, pending))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_merged_series_export_supplementFor " +
+                    "ON merged_series_export (supplementFor)");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -1078,6 +1092,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_51_52,
             MIGRATION_52_53,
             MIGRATION_53_54,
+            MIGRATION_54_55,
     };
 
     /**
@@ -1128,6 +1143,8 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract HistoryCloudDao cloudHistoryDao();
 
     public abstract DiscoveryDao discoveryDao();
+
+    public abstract MergedSeriesExportDao mergedSeriesExportDao();
 
     public abstract NovelBookmarkDao novelBookmarkDao();
 

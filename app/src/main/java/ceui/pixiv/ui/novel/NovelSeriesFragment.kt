@@ -92,6 +92,7 @@ class NovelSeriesDownloadRequestViewModel : ViewModel() {
 
     enum class PendingAction {
         MERGE,
+        REBUILD_MERGE,
         BATCH_SELECTED,
         DOWNLOAD_ALL,
     }
@@ -118,6 +119,10 @@ class NovelSeriesFragment :
     UserActionReceiver {
 
     @Inject lateinit var settingsProvider: SettingsProvider
+
+    @Inject lateinit var mergeNovelSeriesTask: MergeDownloadNovelSeriesTask
+
+    @Inject lateinit var pixivSeriesSource: PixivNovelSeriesContentSource
 
     private val currentSettings: Settings?
         get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
@@ -449,6 +454,7 @@ class NovelSeriesFragment :
                     }
                     SeriesDownloadOptionsSheet.Action.AllSeparate -> launchDownloadAll()
                     SeriesDownloadOptionsSheet.Action.MergeOne -> launchMergeDownload()
+                    SeriesDownloadOptionsSheet.Action.RebuildMerge -> launchMergeDownload(forceExport = true)
                 }
             }
         }.show(childFragmentManager, SeriesDownloadOptionsSheet.TAG)
@@ -463,17 +469,21 @@ class NovelSeriesFragment :
      * 合并下载：有默认格式直接走快路径；默认“每次询问”时弹 [ExportSheet]。
      * 默认 TXT 且开启「有插图时存 EPUB」时，抓完章节后由 [startMergeDownload] 弹 TXT/EPUB 质询。
      */
-    private fun launchMergeDownload() {
+    private fun launchMergeDownload(forceExport: Boolean = false) {
         if (heroDetail() == null) {
             // 点按的前置条件提示，不过「下载相关提示消息」闸门：被安静后这一下点击会毫无回音。
             Toaster.show(getString(R.string.merge_download_failed_empty))
             return
         }
         val format = NovelExportManager.resolveConfiguredFormat()
-        if (format != null) {
+        if (format != null && !forceExport) {
             startMergeDownload(format, allowAutoEpub = true)
         } else {
-            novelDownloadRequest.pendingAction = NovelSeriesDownloadRequestViewModel.PendingAction.MERGE
+            novelDownloadRequest.pendingAction = if (forceExport) {
+                NovelSeriesDownloadRequestViewModel.PendingAction.REBUILD_MERGE
+            } else {
+                NovelSeriesDownloadRequestViewModel.PendingAction.MERGE
+            }
             ExportSheet().show(childFragmentManager, ExportSheet.TAG)
         }
     }
@@ -495,21 +505,24 @@ class NovelSeriesFragment :
             NovelSeriesDownloadRequestViewModel.PendingAction.MERGE -> {
                 startMergeDownload(format)
             }
+            NovelSeriesDownloadRequestViewModel.PendingAction.REBUILD_MERGE -> {
+                startMergeDownload(format, forceExport = true)
+            }
             null -> Unit
         }
     }
 
-    private fun startMergeDownload(format: ExportFormat, allowAutoEpub: Boolean = false) {
+    private fun startMergeDownload(format: ExportFormat, allowAutoEpub: Boolean = false, forceExport: Boolean = false) {
         val detail = heroDetail()
         if (detail == null) {
             Toaster.show(getString(R.string.merge_download_failed_empty))
             return
         }
-        val dedup = loadedNovels().distinctBy { it.id }
         val stopSignal = AtomicBoolean(false)
-        val flow = MergeDownloadNovelSeriesTask(requireContext()).bulkMergeNovelSeries(
+        val flow = mergeNovelSeriesTask.bulkMergeNovelSeries(
             seriesDetail = detail,
-            knownNovels = dedup,
+            forceExport = forceExport,
+            source = pixivSeriesSource,
             format = format,
             stopSignal = stopSignal,
             allowAutoEpub = allowAutoEpub,
@@ -536,6 +549,7 @@ class NovelSeriesFragment :
             cancelMode = FetchProgressDialog.CancelMode.COOPERATIVE,
             keepOpenUntilDone = true,
             onCancelRequested = { stopSignal.set(true) },
+            onExportAgain = { launchMergeDownload(forceExport = true) },
         )
         FetchProgressDialog.show(requireActivity().supportFragmentManager, flow, config)
     }

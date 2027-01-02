@@ -10,4 +10,5 @@
     <external-cache-path name="gif cache" path="."/>
     <external-cache-path name="shared_images" path="images/"/>
     <external-files-path name="apk_downloads" path="Download/"/>
+    <external-path name="legacy_public_downloads" path="Download/"/>
 </paths>

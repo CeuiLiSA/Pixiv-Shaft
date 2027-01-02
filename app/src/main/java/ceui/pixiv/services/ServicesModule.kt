@@ -3,6 +3,7 @@ package ceui.pixiv.services
 import android.content.Context
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
+import ceui.lisa.database.MergedSeriesExportDao
 import ceui.lisa.database.ComicBookmarkDao
 import ceui.lisa.database.ComicReadingStatsDao
 import ceui.lisa.database.DailyReadingStatsDao
@@ -260,6 +261,9 @@ object ServicesModule {
 
     @Provides
     fun novelBookmarkDao(db: AppDatabase): NovelBookmarkDao = db.novelBookmarkDao()
+
+    @Provides
+    fun mergedSeriesExportDao(db: AppDatabase): MergedSeriesExportDao = db.mergedSeriesExportDao()
 
     @Provides
     fun novelAnnotationDao(db: AppDatabase): NovelAnnotationDao = db.novelAnnotationDao()
