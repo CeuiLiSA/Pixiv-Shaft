@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "5553bdfe036d32e943b7bf5bc3009e5a",
+    "identityHash": "93dd04435e5063083ff47baeebc2dea1",
     "entities": [
       {
         "tableName": "illust_table",
@@ -3210,7 +3210,7 @@
       },
       {
         "tableName": "merged_series_export",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `pending` INTEGER NOT NULL, `uri` TEXT NOT NULL, `headerDigest` TEXT NOT NULL, `chapterDigests` TEXT NOT NULL, `fileDigest` TEXT NOT NULL, PRIMARY KEY(`scope`, `pending`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `pending` INTEGER NOT NULL, `uri` TEXT NOT NULL, `headerDigest` TEXT NOT NULL, `chapterDigests` TEXT NOT NULL, `fileDigest` TEXT NOT NULL, `chapterIds` TEXT, `supplementFor` TEXT, `replacesUri` TEXT, PRIMARY KEY(`scope`, `pending`))",
         "fields": [
           {
             "fieldPath": "scope",
@@ -3247,6 +3247,21 @@
             "columnName": "fileDigest",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "chapterIds",
+            "columnName": "chapterIds",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "supplementFor",
+            "columnName": "supplementFor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "replacesUri",
+            "columnName": "replacesUri",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -3255,12 +3270,23 @@
             "scope",
             "pending"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_merged_series_export_supplementFor",
+            "unique": false,
+            "columnNames": [
+              "supplementFor"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_merged_series_export_supplementFor` ON `${TABLE_NAME}` (`supplementFor`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5553bdfe036d32e943b7bf5bc3009e5a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '93dd04435e5063083ff47baeebc2dea1')"
     ]
   }
 }

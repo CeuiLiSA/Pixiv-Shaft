@@ -149,7 +149,7 @@ class MergedSeriesExportTest {
     }
 
     @Test
-    fun `migration 54 to 55 allows pending and committed rows for the same export`() {
+    fun `migration 54 to 55 creates the complete export schema`() {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(RuntimeEnvironment.getApplication())
             .callback(object : SupportSQLiteOpenHelper.Callback(54) {
                 override fun onCreate(db: SupportSQLiteDatabase) = Unit
@@ -158,44 +158,36 @@ class MergedSeriesExportTest {
         FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
             val db = helper.writableDatabase
             AppDatabase.migrations().single { it.startVersion == 54 && it.endVersion == 55 }.migrate(db)
-            db.execSQL("INSERT INTO merged_series_export VALUES ('series',0,'old','h','c','oldDigest')")
-            db.execSQL("INSERT INTO merged_series_export VALUES ('series',1,'new','h','c,d','newDigest')")
-            db.query("SELECT uri FROM merged_series_export ORDER BY pending").use { result ->
-                assertTrue(result.moveToNext())
-                assertEquals("old", result.getString(0))
-                assertTrue(result.moveToNext())
-                assertEquals("new", result.getString(0))
-                assertFalse(result.moveToNext())
-            }
-        }
-    }
-
-    @Test
-    fun `migration 55 to 56 preserves legacy exports and indexes supplements`() {
-        val configuration = SupportSQLiteOpenHelper.Configuration.builder(RuntimeEnvironment.getApplication())
-            .callback(object : SupportSQLiteOpenHelper.Callback(54) {
-                override fun onCreate(db: SupportSQLiteDatabase) = Unit
-                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-            }).build()
-        FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
-            val db = helper.writableDatabase
-            val migrations = AppDatabase.migrations().associateBy { it.startVersion }
-            migrations.getValue(54).migrate(db)
-            db.execSQL("INSERT INTO merged_series_export VALUES ('series',0,'old','h','c','oldDigest')")
-            migrations.getValue(55).migrate(db)
-            db.query("SELECT uri, chapterIds, supplementFor FROM merged_series_export").use {
-                assertTrue(it.moveToFirst())
+            db.execSQL(
+                "INSERT INTO merged_series_export (scope, pending, uri, headerDigest, chapterDigests, fileDigest, chapterIds) " +
+                    "VALUES ('series',0,'old','h','c','oldDigest','100')"
+            )
+            db.execSQL(
+                "INSERT INTO merged_series_export " +
+                    "(scope, pending, uri, headerDigest, chapterDigests, fileDigest, chapterIds, replacesUri) " +
+                    "VALUES ('series',1,'new','h','c,d','newDigest','100,101','old')"
+            )
+            db.execSQL(
+                "INSERT INTO merged_series_export " +
+                    "(scope, pending, uri, headerDigest, chapterDigests, fileDigest, chapterIds, supplementFor) " +
+                    "VALUES ('supplement',0,'extra','h','e','extraDigest','102','series')"
+            )
+            db.query("SELECT uri, replacesUri FROM merged_series_export WHERE scope = 'series' ORDER BY pending").use {
+                assertTrue(it.moveToNext())
                 assertEquals("old", it.getString(0))
                 assertTrue(it.isNull(1))
-                assertTrue(it.isNull(2))
+                assertTrue(it.moveToNext())
+                assertEquals("new", it.getString(0))
+                assertEquals("old", it.getString(1))
+                assertFalse(it.moveToNext())
             }
-            db.execSQL(
-                "INSERT INTO merged_series_export (scope,pending,uri,headerDigest,chapterDigests,fileDigest,chapterIds,supplementFor) " +
-                    "VALUES ('supplement',0,'new','h','c','newDigest','102','series')"
-            )
             db.query("SELECT chapterIds FROM merged_series_export WHERE supplementFor = 'series'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("102", it.getString(0))
+            }
+            db.query("PRAGMA index_info('index_merged_series_export_supplementFor')").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("supplementFor", it.getString(2))
             }
         }
     }
