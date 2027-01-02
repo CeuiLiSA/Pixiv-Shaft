@@ -9,6 +9,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:focusableInTouchMode="true"
     android:background="?attr/shaftToolbarBackground">
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -155,6 +156,80 @@
                 app:tabMode="auto"
                 app:tabSelectedTextColor="?attr/shaftOnToolbar"
                 app:tabTextColor="?attr/shaftOnToolbarMuted" />
+
+            <LinearLayout
+                android:id="@+id/snapshot_search_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/v3_bg"
+                android:orientation="vertical"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="16dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_v3_surface"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/snapshot_search_input"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:drawablePadding="10dp"
+                        android:drawableStart="@drawable/ic_search_black_24dp"
+                        android:drawableTint="@color/v3_text_3"
+                        android:hint="@string/snapshot_search_hint"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="13dp"
+                        android:saveEnabled="false"
+                        android:singleLine="true"
+                        android:textColor="@color/v3_text_1"
+                        android:textColorHint="@color/v3_text_3"
+                        android:textSize="14sp" />
+
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/snapshot_search_clear"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/pinned_search_clear"
+                        android:visibility="gone"
+                        app:srcCompat="@drawable/ic_close_black_24dp"
+                        app:tint="@color/v3_text_2" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/snapshot_search_count"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="6dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:textColor="@color/v3_text_2"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <FrameLayout
+                    android:id="@+id/snapshot_search_id_scope"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="16dp"
+                    android:layout_marginTop="8dp"
+                    android:visibility="gone" />
+
+                <include
+                    android:id="@+id/snapshot_search_filters"
+                    layout="@layout/library_toolbar_filters" />
+            </LinearLayout>
         </com.google.android.material.appbar.AppBarLayout>
 
         <androidx.viewpager.widget.ViewPager

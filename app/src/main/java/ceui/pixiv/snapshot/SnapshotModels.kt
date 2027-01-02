@@ -3,6 +3,7 @@ package ceui.pixiv.snapshot
 import android.graphics.BitmapFactory
 import ceui.pixiv.api.model.Comment
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.db.mirror.BookmarkMirrorMapper
 import java.io.File
 
 const val SNAPSHOT_SCHEMA_VERSION = 1
@@ -138,6 +139,7 @@ sealed interface SnapshotCard {
     val title: String?
     val authorName: String?
     val authorId: Long?
+    val orientation: Int
     val xRestrict: Int?
     val pageCount: Int?
     val includeComments: Boolean
@@ -161,6 +163,10 @@ data class FormalSnapshotCard(
     override val title get() = summary.manifest.title
     override val authorName get() = summary.manifest.authorName
     override val authorId get() = summary.manifest.authorId
+    override val orientation get() = BookmarkMirrorMapper.orientationOf(
+        summary.manifest.coverWidth ?: 0,
+        summary.manifest.coverHeight ?: 0,
+    )
     override val xRestrict get() = summary.manifest.xRestrict
     override val pageCount get() = summary.manifest.pageCount
     override val includeComments get() = summary.manifest.includeComments
@@ -185,6 +191,10 @@ data class AutoSnapshotCard(
     override val title get() = summary.manifest.title
     override val authorName get() = summary.manifest.authorName
     override val authorId get() = summary.manifest.authorId
+    override val orientation get() = BookmarkMirrorMapper.orientationOf(
+        summary.manifest.coverWidth ?: 0,
+        summary.manifest.coverHeight ?: 0,
+    )
     override val xRestrict get() = summary.manifest.xRestrict
     override val pageCount get() = summary.manifest.pageCount
     override val includeComments get() = summary.manifest.includeComments

@@ -630,17 +630,17 @@ internal class BookmarkLibraryUi(
     }
 
     private fun setUpChips() {
-        val row = binding.chipRow
+        val row = binding.chipScroll.chipRow
         row.removeAllViews()
 
-        sortChip = addChip(row, "") { BookmarkFilterSheet.show(fragment) }
+        sortChip = row.addLibraryToolbarChip("") { BookmarkFilterSheet.show(fragment) }
         if (contentType == MirrorContentType.USER && onFolderFilterChipClick != null) {
-            folderChip = addChip(row, context.getString(R.string.folders_following_chip_label)) {
+            folderChip = row.addLibraryToolbarChip(context.getString(R.string.folders_following_chip_label)) {
                 onFolderFilterChipClick.invoke()
             }
         }
         // 倒序是本页存在的直接理由（#1323），必须是一键，不能埋进面板
-        reverseChip = addChip(row, context.getString(R.string.bookmark_chip_oldest_first)) {
+        reverseChip = row.addLibraryToolbarChip(context.getString(R.string.bookmark_chip_oldest_first)) {
             val next = if (viewModel.filter.value.sort == BookmarkSort.BOOKMARK_OLDEST) {
                 BookmarkSort.BOOKMARK_NEWEST
             } else {
@@ -648,7 +648,7 @@ internal class BookmarkLibraryUi(
             }
             if (viewModel.updateFilter { it.copy(sort = next) }) applyFilterChange()
         }
-        randomChip = addChip(row, context.getString(R.string.bookmark_chip_random)) {
+        randomChip = row.addLibraryToolbarChip(context.getString(R.string.bookmark_chip_random)) {
             // 已经在随机态时再点 = 重新洗牌，所以种子每次都换
             val alreadyRandom = viewModel.filter.value.sort.isRandom
             val changed = viewModel.updateFilter {
@@ -660,17 +660,17 @@ internal class BookmarkLibraryUi(
             }
             if (changed) applyFilterChange()
         }
-        filterChip = addChip(row, context.getString(R.string.bookmark_chip_filter)) {
+        filterChip = row.addLibraryToolbarChip(context.getString(R.string.bookmark_chip_filter)) {
             BookmarkFilterSheet.show(fragment)
         }
         if (contentType != MirrorContentType.USER && folderRepository != null) {
-            fileTagChip = addChip(row, context.getString(R.string.folders_add_to_folder)) {
+            fileTagChip = row.addLibraryToolbarChip(context.getString(R.string.folders_add_to_folder)) {
                 activeBookmarkTagForFiling()?.let { openFileActiveBookmarkTagSheet(it) }
             }.apply {
                 visibility = View.GONE
             }
         }
-        invalidChip = addChip(row, context.getString(profile.invalidChip)) {
+        invalidChip = row.addLibraryToolbarChip(context.getString(profile.invalidChip)) {
             val next = if (viewModel.filter.value.validity == ValidityFilter.INVALID_ONLY) {
                 ValidityFilter.ANY
             } else {
@@ -679,7 +679,7 @@ internal class BookmarkLibraryUi(
             if (viewModel.updateFilter { it.copy(validity = next) }) applyFilterChange()
         }
         if (contentType == MirrorContentType.ILLUST) {
-            downloadChip = addChip(row, "") {
+            downloadChip = row.addLibraryToolbarChip("") {
                 val next = when (viewModel.filter.value.download) {
                     DownloadFilter.ANY -> DownloadFilter.DOWNLOADED
                     DownloadFilter.DOWNLOADED -> DownloadFilter.PARTIAL
@@ -689,36 +689,17 @@ internal class BookmarkLibraryUi(
                 if (viewModel.updateFilter { it.copy(download = next) }) applyFilterChange()
             }
         }
-        clearChip = addChip(row, context.getString(R.string.bookmark_chip_clear)) {
+        clearChip = row.addLibraryToolbarChip(context.getString(R.string.bookmark_chip_clear)) {
             binding.searchInput.setText("")
             binding.searchSyntaxError.visibility = View.GONE
             if (viewModel.clearConditions()) applyFilterChange()
         }
-        syncingChip = addChip(row, context.getString(R.string.bookmark_chip_syncing)) {}.apply {
+        syncingChip = row.addLibraryToolbarChip(context.getString(R.string.bookmark_chip_syncing)) {}.apply {
             isClickable = false
             isFocusable = false
         }
         renderChips()
     }
-
-    private fun addChip(row: ViewGroup, text: String, onClick: () -> Unit): TextView =
-        TextView(context).apply {
-            this.text = text
-            textSize = 13f
-            setTextColor(context.resources.getColorStateList(R.color.bookmark_chip_text, null))
-            setBackgroundResource(R.drawable.bg_bookmark_chip)
-            updatePadding(
-                left = DensityUtil.dp2px(14f), right = DensityUtil.dp2px(14f),
-                top = DensityUtil.dp2px(7f), bottom = DensityUtil.dp2px(7f),
-            )
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-            layoutParams = ViewGroup.MarginLayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).also { it.rightMargin = DensityUtil.dp2px(8f) }
-            row.addView(this)
-        }
 
     private fun renderChips() {
         val complete = isShelfComplete()

@@ -324,7 +324,7 @@ class LibraryValidityFilterUiTest {
     }
 
     private fun findChip(binding: FragmentBookmarkLibraryBinding, label: String): TextView =
-        binding.chipRow.children.filterIsInstance<TextView>().single { it.text.toString() == label }
+        binding.chipScroll.chipRow.children.filterIsInstance<TextView>().single { it.text.toString() == label }
 
     private fun findTextView(root: ViewGroup, label: String): TextView =
         root.descendants.filterIsInstance<TextView>().single { it.text.toString() == label }

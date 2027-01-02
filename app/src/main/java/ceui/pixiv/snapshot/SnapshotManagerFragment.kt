@@ -10,11 +10,15 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.fragment.app.Fragment
+import androidx.core.os.BundleCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentPagerAdapter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,16 +30,25 @@ import ceui.lisa.databinding.FragmentSnapshotManagerBinding
 import ceui.lisa.utils.Common
 import ceui.pixiv.actions.PixivActionQueue
 import ceui.pixiv.db.mirror.BookmarkMirrorService
+import ceui.pixiv.db.mirror.BooleanQueryError
+import ceui.pixiv.db.mirror.BooleanQueryParser
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.ui.library.LibraryFilterViews
+import ceui.pixiv.ui.library.addLibraryToolbarChip
 import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.utils.hideKeyboard
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
 import ceui.pixiv.witstudio.widget.WitLiquidGlassMenu
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -98,6 +111,16 @@ class SnapshotManagerFragment : Fragment() {
         }
     }
 
+    private val search = MutableStateFlow(SnapshotSearch())
+    internal val snapshotSearch = search.asStateFlow()
+    private var searchSortChip: TextView? = null
+    private var searchReverseChip: TextView? = null
+    private var searchRandomChip: TextView? = null
+    private var searchFilterChip: TextView? = null
+    private var searchResetChip: TextView? = null
+    private var searchIdScopeGroup: LibraryFilterViews.ChoiceGroup? = null
+    private var searchFilterDialog: BottomSheetDialog? = null
+    private var deletingSnapshots = false
     private var inSelectionMode = false
     private var selectionPurpose: SelectionPurpose? = null
     private var activeSelectionTab: Fragment? = null
@@ -106,11 +129,22 @@ class SnapshotManagerFragment : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.let(followingFiles::restoreState)
+        if (savedInstanceState != null) {
+            search.value = SnapshotSearch(
+                text = savedInstanceState.getString(STATE_SEARCH_TEXT).orEmpty(),
+                idField = SnapshotIdField.entries.firstOrNull { it.name == savedInstanceState.getString(STATE_SEARCH_ID_FIELD) },
+                filters = BundleCompat.getParcelable(savedInstanceState, STATE_SEARCH_FILTERS, SnapshotFilters::class.java)
+                    ?: SnapshotFilters(),
+            )
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         followingFiles.saveState(outState)
+        outState.putString(STATE_SEARCH_TEXT, search.value.text)
+        outState.putString(STATE_SEARCH_ID_FIELD, search.value.idField?.name)
+        outState.putParcelable(STATE_SEARCH_FILTERS, search.value.filters)
     }
 
     override fun onCreateView(
@@ -189,11 +223,7 @@ class SnapshotManagerFragment : Fragment() {
                     true
                 }
                 R.id.action_select_all_toggle -> {
-                    when (val tab = activeSelectionTab) {
-                        is FollowingSnapshotFragment -> tab.toggleSelectAll()
-                        is SnapshotListFragment -> tab.toggleSelectAll()
-                    }
-                    refreshSelectionToolbar()
+                    toggleSelectAll()
                     true
                 }
                 R.id.action_export_selected -> {
@@ -220,12 +250,148 @@ class SnapshotManagerFragment : Fragment() {
         binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageSelected(position: Int) {
                 if (inSelectionMode) exitSelectionMode()
+                if (position == FOLLOWING_TAB) {
+                    binding.snapshotSearchInput.clearFocus()
+                    hideKeyboard()
+                }
                 quotaBanner?.onTabSelected(position)
                 updatePageActions()
             }
         })
 
+        setupSearch()
+        updatePageActions()
         observeBackfill()
+    }
+
+    private fun setupSearch() {
+        val parts = LibraryFilterViews(requireContext())
+        val row = binding.snapshotSearchFilters.chipRow
+        searchSortChip = row.addLibraryToolbarChip("", ::openSearchFilters)
+        searchReverseChip = row.addLibraryToolbarChip(getString(R.string.bookmark_chip_oldest_first)) {
+            val current = search.value
+            val next = if (current.filters.sort == SnapshotSort.OLDEST) SnapshotSort.NEWEST else SnapshotSort.OLDEST
+            applySearch(current.copy(filters = current.filters.withSort(next)))
+        }
+        searchRandomChip = row.addLibraryToolbarChip(getString(R.string.bookmark_chip_random)) {
+            val current = search.value
+            applySearch(current.copy(filters = current.filters.withSort(SnapshotSort.RANDOM)))
+        }
+        searchFilterChip = row.addLibraryToolbarChip(getString(R.string.bookmark_chip_filter), ::openSearchFilters)
+        searchResetChip = row.addLibraryToolbarChip(getString(R.string.bookmark_chip_clear)) {
+            applySearch(search.value.clearConditions())
+        }
+        val fields = listOf(R.string.snapshot_search_work_id, R.string.snapshot_search_author_id)
+        searchIdScopeGroup = parts.connectedGroup(fields.map { getString(it) }) { index ->
+            pickSearchIdField(SnapshotIdField.entries[index])
+        }.also { binding.snapshotSearchIdScope.addView(it.view) }
+
+        binding.snapshotSearchInput.setText(search.value.text)
+        binding.snapshotSearchInput.setOnFocusChangeListener { _, focused ->
+            if (focused) binding.appBar.setExpanded(true, false)
+        }
+        binding.snapshotSearchInput.doAfterTextChanged { editable ->
+            val text = editable?.toString()?.trim().orEmpty()
+            if (text != search.value.text) search.value = search.value.copy(text = text, idField = null)
+            updateSearchControls()
+        }
+        binding.snapshotSearchInput.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
+            hideKeyboard()
+            binding.snapshotSearchInput.clearFocus()
+            true
+        }
+        binding.snapshotSearchClear.setOnClickListener { binding.snapshotSearchInput.text?.clear() }
+    }
+
+    private fun openSearchFilters() {
+        if (searchFilterDialog != null || inSelectionMode || deletingSnapshots) return
+        val cards = (currentSnapshotTab() as? SnapshotListFragment)?.cachedCards() ?: return
+        hideKeyboard()
+        binding.snapshotSearchInput.clearFocus()
+        searchFilterDialog = SnapshotFilterSheet(requireContext(), search.value, cards).show(
+            toolbar = binding.toolbar,
+            onChange = ::applySearch,
+            onDismiss = { searchFilterDialog = null },
+        )
+    }
+
+    private fun applySearch(next: SnapshotSearch) {
+        val textChanged = next.text != search.value.text
+        search.value = next
+        if (textChanged) binding.snapshotSearchInput.setText(next.text)
+        updateSearchControls()
+    }
+
+    private fun pickSearchIdField(field: SnapshotIdField) {
+        search.value = search.value.copy(idField = field)
+        hideKeyboard()
+        binding.snapshotSearchInput.clearFocus()
+        updateSearchControls()
+    }
+
+    internal fun onSnapshotResultsChanged(tab: SnapshotListFragment) {
+        if (_binding == null || currentSnapshotTab() !== tab) return
+        if (activeSelectionTab === tab && selectionPurpose == SelectionPurpose.DELETE &&
+            tab.ambiguousSearchId && search.value.idField == null
+        ) {
+            exitSelectionMode()
+        } else {
+            updateSearchControls()
+        }
+    }
+
+    private fun updateSearchControls() {
+        val query = search.value
+        val tab = currentSnapshotTab() as? SnapshotListFragment
+        val result = tab?.takeIf { it.renderedSearch == query }
+        val ambiguous = result?.ambiguousSearchId == true
+        val needsIdField = ambiguous && query.idField == null
+        val canEdit = !inSelectionMode && !deletingSnapshots
+        val showSearch = binding.viewPager.currentItem != FOLLOWING_TAB
+        binding.snapshotSearchPanel.isVisible = showSearch && (!inSelectionMode || query.text.isNotEmpty())
+        binding.snapshotSearchInput.isEnabled = canEdit
+        binding.snapshotSearchClear.isVisible = canEdit && !binding.snapshotSearchInput.text.isNullOrEmpty()
+        binding.snapshotSearchFilters.root.isVisible = canEdit
+        val sort = query.filters.sort
+        val ready = tab?.cachedCards() != null
+        searchSortChip?.apply {
+            isEnabled = ready
+            text = sort.toolbarLabel(context)
+            isActivated = sort != SnapshotSort.NEWEST
+        }
+        searchReverseChip?.isActivated = sort == SnapshotSort.OLDEST
+        searchRandomChip?.isActivated = sort == SnapshotSort.RANDOM
+        val filters = query.activeConditionCount
+        searchFilterChip?.apply {
+            isEnabled = ready
+            text = if (filters > 0) getString(R.string.bookmark_chip_filter_count, filters) else getString(R.string.bookmark_chip_filter)
+            isActivated = filters > 0
+        }
+        searchResetChip?.isVisible = query.hasConditions
+
+        val error = query.queryError
+        binding.snapshotSearchCount.isVisible = !inSelectionMode && (error != null || (query.hasConditions && result != null))
+        binding.snapshotSearchCount.setTextColor(
+            ContextCompat.getColor(requireContext(), if (error == null) R.color.v3_text_2 else R.color.v3_danger),
+        )
+        binding.snapshotSearchCount.text = when {
+            error != null -> queryErrorText(error)
+            needsIdField -> getString(R.string.snapshot_search_pick_id)
+            result != null -> getString(R.string.snapshot_search_count, result.displayedCount())
+            else -> ""
+        }
+        binding.snapshotSearchIdScope.isVisible = canEdit && (ambiguous || query.idField != null)
+        searchIdScopeGroup?.select(query.idField?.ordinal ?: -1)
+        binding.toolbar.menu.findItem(R.id.action_batch_delete)?.isEnabled =
+            canEdit && (!showSearch || (!needsIdField && result?.hasItems(includeAuto = true) == true))
+    }
+
+    private fun queryErrorText(error: BooleanQueryError): String = when (error) {
+        BooleanQueryError.UNMATCHED_PAREN -> getString(R.string.library_query_error_paren)
+        BooleanQueryError.UNEXPECTED_OPERATOR -> getString(R.string.library_query_error_operator)
+        BooleanQueryError.EMPTY_GROUP -> getString(R.string.library_query_error_empty_group)
+        BooleanQueryError.TOO_MANY_TERMS -> getString(R.string.library_query_error_too_many_terms, BooleanQueryParser.MAX_TERMS)
     }
 
     /**
@@ -314,9 +480,18 @@ class SnapshotManagerFragment : Fragment() {
             if (artworkPage) MenuItem.SHOW_AS_ACTION_IF_ROOM else MenuItem.SHOW_AS_ACTION_ALWAYS,
         )
         binding.snapshotBackfillStrip.isVisible = artworkPage && hasBackfill
+        updateSearchControls()
     }
 
     override fun onDestroyView() {
+        searchFilterDialog?.dismiss()
+        searchFilterDialog = null
+        searchSortChip = null
+        searchReverseChip = null
+        searchRandomChip = null
+        searchFilterChip = null
+        searchResetChip = null
+        searchIdScopeGroup = null
         followingFiles.dismissDialogs()
         exitSelectionMode()
         quotaBanner = null
@@ -348,6 +523,8 @@ class SnapshotManagerFragment : Fragment() {
             }
             is SnapshotListFragment -> {
                 val includeAuto = purpose == SelectionPurpose.DELETE
+                if (tab.renderedSearch != search.value) return
+                if (includeAuto && (deletingSnapshots || (tab.ambiguousSearchId && search.value.idField == null))) return
                 if (!tab.hasItems(includeAuto)) {
                     Common.showToast(getString(R.string.snapshot_empty))
                     return
@@ -358,6 +535,8 @@ class SnapshotManagerFragment : Fragment() {
             else -> return
         }
         inSelectionMode = true
+        binding.snapshotSearchInput.clearFocus()
+        hideKeyboard()
         selectionPurpose = purpose
         activeSelectionTab = tab
         selectionBackCallback.isEnabled = true
@@ -395,6 +574,7 @@ class SnapshotManagerFragment : Fragment() {
             ContextCompat.getDrawable(requireContext(), R.drawable.ic_close_black_24dp)
                 ?.mutate()?.apply { setTint(onBar) }
         binding.toolbar.setNavigationOnClickListener { exitSelectionMode() }
+        updateSearchControls()
         refreshSelectionToolbar()
     }
 
@@ -409,8 +589,17 @@ class SnapshotManagerFragment : Fragment() {
         binding.toolbar.setNavigationOnClickListener { requireActivity().finish() }
     }
 
+    private fun toggleSelectAll() {
+        when (val tab = activeSelectionTab) {
+            is FollowingSnapshotFragment -> tab.toggleSelectAll()
+            is SnapshotListFragment -> tab.toggleSelectAll()
+        }
+        refreshSelectionToolbar()
+    }
+
     private fun refreshSelectionToolbar() {
-        val (count, allSelected) = when (val tab = activeSelectionTab) {
+        val tab = activeSelectionTab
+        val (count, allSelected) = when (tab) {
             is FollowingSnapshotFragment -> tab.selectedCount() to tab.isAllSelected()
             is SnapshotListFragment -> tab.selectedCount() to tab.isAllSelected()
             else -> return
@@ -420,8 +609,15 @@ class SnapshotManagerFragment : Fragment() {
         menu.findItem(R.id.action_export_selected)?.isEnabled = count > 0
         menu.findItem(R.id.action_delete_selected)?.isEnabled = count > 0
         menu.findItem(R.id.action_select_all_toggle)?.apply {
+            val selectable = (tab as? SnapshotListFragment)?.selectableCount()
+            isEnabled = selectable == null || selectable > 0
             setIcon(if (allSelected) R.drawable.ic_deselect_24 else R.drawable.ic_select_all_24)
-            setTitle(if (allSelected) R.string.bulk_select_clear_all else R.string.bulk_select_select_all)
+            icon?.mutate()?.setTint(ceui.pixiv.ui.common.ToolbarThemeColors.foreground(requireContext()))
+            title = when {
+                allSelected -> getString(R.string.bulk_select_clear_all)
+                selectable != null && search.value.hasConditions -> getString(R.string.snapshot_search_select_all, selectable)
+                else -> getString(R.string.bulk_select_select_all)
+            }
         }
     }
 
@@ -431,7 +627,8 @@ class SnapshotManagerFragment : Fragment() {
             followingFiles.confirmDelete(tab.selectedRecords())
             return
         }
-        val items = (tab as? SnapshotListFragment)?.selectedCards() ?: return
+        if (deletingSnapshots || tab !is SnapshotListFragment || tab.renderedSearch != search.value) return
+        val items = tab.selectedCards()
         if (items.isEmpty()) return
         WitDialog.MessageDialogBuilder(requireContext())
             .setTitle(R.string.snapshot_batch_delete)
@@ -439,26 +636,49 @@ class SnapshotManagerFragment : Fragment() {
             .addAction(R.string.cancel) { dialog, _ -> dialog.dismiss() }
             .addAction(0, R.string.snapshot_delete, WitDialogAction.ACTION_PROP_NEGATIVE) { dialog, _ ->
                 dialog.dismiss()
-                // 同 exportSelectedToFolder / importSnapshots：批量删除是秒级 IO，循环里
-                // 再 requireContext() 的话，中途转屏 detach 会抛 ISE —— 而这里是裸 launch，
-                // 逃逸出去就是崩进程、还删了一半。开工前取一次 application context。
-                val appContext = requireContext().applicationContext
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        items.forEach {
-                            if (it.isAuto) {
-                                AutoSnapshotRepository.deleteAuto(appContext, it.snapshotId)
-                            } else {
-                                SnapshotRepository.delete(appContext, it.snapshotId)
-                            }
-                        }
-                    }
-                    exitSelectionMode()
-                    reloadAllTabs(resetScroll = false, reflow = true)
-                    Common.showToast(getString(R.string.snapshot_delete_success))
-                }
+                deleteSnapshots(items)
             }
             .show()
+    }
+
+    private fun deleteSnapshots(items: List<SnapshotCard>) {
+        if (deletingSnapshots) return
+        val appContext = requireContext().applicationContext
+        val progress = showSnapshotLoadingDialog(getString(R.string.snapshot_batch_deleting))
+        deletingSnapshots = true
+        exitSelectionMode()
+        lifecycleScope.launch {
+            try {
+                val counts = withContext(Dispatchers.IO) {
+                    val counts = IntArray(SnapshotDeleteResult.entries.size)
+                    items.forEach { card ->
+                        val outcome = try {
+                            SnapshotRepository.deleteSelected(appContext, card)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.w(e, "[Snapshot] delete failed, id=%s", card.snapshotId)
+                            SnapshotDeleteResult.FAILED
+                        }
+                        counts[outcome.ordinal]++
+                    }
+                    counts
+                }
+                reloadAllTabs(resetScroll = false, reflow = true)
+                Common.showToast(
+                    appContext.getString(
+                        R.string.snapshot_batch_delete_result,
+                        counts[SnapshotDeleteResult.DELETED.ordinal],
+                        counts[SnapshotDeleteResult.SKIPPED.ordinal],
+                        counts[SnapshotDeleteResult.FAILED.ordinal],
+                    )
+                )
+            } finally {
+                if (progress.isShowing) progress.dismiss()
+                deletingSnapshots = false
+                if (_binding != null) updateSearchControls()
+            }
+        }
     }
 
     private fun tintMenuIconsWhite() {
@@ -551,6 +771,9 @@ class SnapshotManagerFragment : Fragment() {
 
     companion object {
         private const val FOLLOWING_TAB = 3
+        private const val STATE_SEARCH_TEXT = "snapshot_search_text"
+        private const val STATE_SEARCH_ID_FIELD = "snapshot_search_id_field"
+        private const val STATE_SEARCH_FILTERS = "snapshot_search_filters"
         const val ARG_SNAPSHOT_ID = "snapshotId"
         const val ARG_SNAPSHOT_IS_AUTO = "snapshotIsAuto"
     }

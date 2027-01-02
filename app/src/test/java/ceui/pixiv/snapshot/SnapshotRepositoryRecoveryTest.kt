@@ -93,6 +93,31 @@ class SnapshotRepositoryRecoveryTest {
         assertFalse(backup.exists())
     }
 
+    @Test fun `batch delete skips an automatic snapshot after it has been promoted`() = runBlocking {
+        val target = fixture(id, "promoted")
+        val selected = AutoSnapshotCard(
+            AutoSnapshotSummary(AutoSnapshotManifest(snapshotId = id, illustId = illustId, createdAt = 123L), 1, 10, null),
+        )
+
+        assertEquals(SnapshotDeleteResult.SKIPPED, SnapshotRepository.deleteSelected(context, selected))
+        assertTrue(target.isDirectory)
+    }
+
+    @Test fun `batch delete skips replacements and reports a deletion only once`() = runBlocking {
+        val target = fixture(id, "replacement")
+        val selected = FormalSnapshotCard(SnapshotSummary(manifest, 1, 10, null))
+        val replacement = manifest.copy(createdAt = manifest.createdAt + 1)
+        File(target, SNAPSHOT_MANIFEST).writeText(Shaft.sGson.toJson(replacement))
+
+        assertEquals(SnapshotDeleteResult.SKIPPED, SnapshotRepository.deleteSelected(context, selected))
+        assertTrue(target.isDirectory)
+
+        val current = FormalSnapshotCard(SnapshotSummary(replacement, 1, 10, null))
+        assertEquals(SnapshotDeleteResult.DELETED, SnapshotRepository.deleteSelected(context, current))
+        assertEquals(SnapshotDeleteResult.SKIPPED, SnapshotRepository.deleteSelected(context, current))
+        assertFalse(target.exists())
+    }
+
     private suspend fun failImportAfterRecovery() {
         val invalid = temp.newFile().also { it.writeText("not a snapshot zip") }
         assertTrue(runCatching { SnapshotRepository.import(context, Uri.fromFile(invalid)) }.exceptionOrNull() is SnapshotException)

@@ -12,7 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
@@ -69,6 +71,17 @@ class SnapshotListFragment : Fragment() {
     private var cancelPendingCardPrewarm: (() -> Unit)? = null
     private var reloadJob: Job? = null
     private var reloadGeneration = 0L
+    private var loadedGeneration = -1L
+    private var loadedCards: List<SnapshotCard>? = null
+    private var submittedSearch: SnapshotSearch? = null
+
+    internal var renderedSearch: SnapshotSearch? = null
+        private set
+
+    internal var ambiguousSearchId = false
+        private set
+
+    private val searchHost get() = parentFragment as? SnapshotManagerFragment
     private var pendingResetScroll = false
     private var pendingReflow = false
     private var suspendedItemAnimator: RecyclerView.ItemAnimator? = null
@@ -99,7 +112,7 @@ class SnapshotListFragment : Fragment() {
         onLongPress = { onLongPress(it) },
         coverColumnWidthPx = { coverColumnWidthPx() },
     ).also { adapter ->
-        adapter.onSelectionToggle = { onSelectionCountChanged?.invoke(adapter.selectedIds.size) }
+        adapter.onSelectionToggle = { onSelectionCountChanged?.invoke(adapter.selectedCount) }
     }
 
     /** 选中数量变化回调，由宿主 Tabs 页驱动 selection toolbar。 */
@@ -144,6 +157,13 @@ class SnapshotListFragment : Fragment() {
             val manager = list.layoutManager as? StaggeredGridLayoutManager
             val skeleton = skeletonHost.getChildAt(0) as? FeedStaggeredSkeletonView
             if (manager != null && skeleton != null) skeleton.spanCount = manager.spanCount
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                searchHost?.snapshotSearch?.collect { search ->
+                    if (search != submittedSearch) renderLoadedSnapshots(search)
+                }
+            }
         }
         reload(resetScroll = true)
     }
@@ -269,6 +289,9 @@ class SnapshotListFragment : Fragment() {
         reloadJob?.cancel()
         reloadJob = null
         reloadGeneration++
+        loadedCards = null
+        submittedSearch = null
+        renderedSearch = null
         pendingResetScroll = false
         pendingReflow = false
         restoreItemAnimator?.let(binding.snapshotList::removeCallbacks)
@@ -293,7 +316,7 @@ class SnapshotListFragment : Fragment() {
                 withContext(Dispatchers.IO) {
                     val root = SnapshotRepository.root(appContext)
                     val formal = SnapshotRepository.list(appContext).map { FormalSnapshotCard(it) }
-                    val auto = AutoSnapshotRepository.listAuto(appContext).map { AutoSnapshotCard(it) }
+                    val auto = AutoSnapshotRepository.listAuto(appContext, recoverAuthor = true).map { AutoSnapshotCard(it) }
                     (formal + auto)
                         .filter { filter == null || it.type == filter }
                         .sortedByDescending { it.createdAt }
@@ -312,40 +335,61 @@ class SnapshotListFragment : Fragment() {
                 return@launch
             }
             if (_binding == null || generation != reloadGeneration) return@launch
-            val snapshotList = binding.snapshotList
-            val effectiveResetScroll = pendingResetScroll
-            val effectiveReflow = pendingReflow
-            // 与收藏库一致：在下方浏览时暂缓插入新表头，避免新卡独占视口上方的一行。
-            // 旧卡的删除和转正仍然提交；回顶时重新读库。
-            val plan = planSnapshotListUpdate(
-                previous = adapter.currentList,
-                all = all,
-                atTop = !snapshotList.canScrollVertically(-1),
-                resetScroll = effectiveResetScroll,
-                idOf = SnapshotCard::snapshotId,
-            )
-            hasDeferredNewSnapshots = plan.deferNewHead
-            adapter.submitList(plan.visible) {
-                if (_binding?.snapshotList !== snapshotList) return@submitList
-                if (generation == reloadGeneration) {
-                    pendingResetScroll = false
-                    pendingReflow = false
-                }
-                if (plan.returnToTop) {
-                    resetListToTop(snapshotList)
-                } else if (effectiveReflow) {
-                    (snapshotList.layoutManager as? StaggeredGridLayoutManager)
-                        ?.invalidateSpanAssignments()
-                }
-                if (plan.visible.isNotEmpty()) {
-                    snapshotList.doOnPreDraw { scheduleCardPrewarm() }
-                }
-            }
-            binding.snapshotSkeleton.isVisible = false
-            binding.emptyHint.isVisible = plan.visible.isEmpty()
+            loadedGeneration = generation
+            loadedCards = all
+            renderLoadedSnapshots(searchHost?.snapshotSearch?.value ?: SnapshotSearch())
             if (filter == null) onAutoSnapshotQuotaChanged?.invoke()
         }
     }
+
+    private fun renderLoadedSnapshots(search: SnapshotSearch) {
+        val all = loadedCards ?: return
+        val snapshotList = binding.snapshotList
+        val searchChanged = renderedSearch != null && renderedSearch != search
+        submittedSearch = search
+
+        val generation = loadedGeneration
+        val effectiveResetScroll = searchChanged || (generation == reloadGeneration && pendingResetScroll)
+        val effectiveReflow = generation == reloadGeneration && pendingReflow
+        val result = search.filter(all)
+        // 在下方浏览时暂缓插入新表头；切换查询时完整提交结果并回顶。
+        val plan = planSnapshotListUpdate(
+            previous = adapter.currentList,
+            all = result.cards,
+            atTop = !snapshotList.canScrollVertically(-1),
+            resetScroll = effectiveResetScroll,
+            idOf = SnapshotCard::snapshotId,
+        )
+        hasDeferredNewSnapshots = plan.deferNewHead
+        adapter.submitList(plan.visible) {
+            if (_binding?.snapshotList !== snapshotList) return@submitList
+            if (generation == reloadGeneration) {
+                pendingResetScroll = false
+                pendingReflow = false
+            }
+            if (searchChanged || plan.returnToTop) {
+                resetListToTop(snapshotList)
+            } else if (effectiveReflow) {
+                (snapshotList.layoutManager as? StaggeredGridLayoutManager)?.invalidateSpanAssignments()
+            }
+            if (plan.visible.isNotEmpty()) snapshotList.doOnPreDraw { scheduleCardPrewarm() }
+
+            renderedSearch = search
+            ambiguousSearchId = result.ambiguousId
+            adapter.retainSelection()
+            binding.snapshotSkeleton.isVisible = false
+            binding.emptyHint.setText(if (search.hasConditions) R.string.snapshot_search_empty else R.string.snapshot_empty)
+            binding.emptyHint.isVisible = plan.visible.isEmpty() && search.queryError == null
+            searchHost?.onSnapshotResultsChanged(this)
+            onSelectionCountChanged?.invoke(adapter.selectedCount)
+        }
+    }
+
+    internal fun cachedCards(): List<SnapshotCard>? = loadedCards
+
+    internal fun displayedCount(): Int = adapter.currentList.size
+
+    internal fun selectableCount(): Int = adapter.selectableCount()
 
     private fun resetListToTop(listView: RecyclerView) {
         resetSnapshotListToTop(listView) { view ->
@@ -384,14 +428,14 @@ class SnapshotListFragment : Fragment() {
     fun selectedSnapshots(): List<SnapshotSummary> =
         adapter.currentList
             .filterIsInstance<FormalSnapshotCard>()
-            .filter { it.snapshotId in adapter.selectedIds }
+            .filter(adapter::isSelected)
             .map { it.summary }
 
     /** 批量删除可同时包含正式快照与自动快照。 */
     fun selectedCards(): List<SnapshotCard> =
-        adapter.currentList.filter { it.snapshotId in adapter.selectedIds }
+        adapter.currentList.filter(adapter::isSelected)
 
-    fun selectedCount(): Int = adapter.selectedIds.size
+    fun selectedCount(): Int = adapter.selectedCount
 
     /**
      * 批量导出只对正式快照有效；批量删除允许自动快照，因此 [includeAuto] 时自动快照也算可选项。
@@ -407,7 +451,7 @@ class SnapshotListFragment : Fragment() {
         } else {
             adapter.selectAll()
         }
-        onSelectionCountChanged?.invoke(adapter.selectedIds.size)
+        onSelectionCountChanged?.invoke(adapter.selectedCount)
     }
 
     private fun openSnapshot(card: SnapshotCard) {
@@ -623,6 +667,10 @@ internal fun snapshotCoverRequestSize(
     columnWidthPx.coerceAtLeast(1) to (columnWidthPx * displayRatio).toInt().coerceAtLeast(1)
 }
 
+private data class SnapshotSelectionKey(val id: String, val isAuto: Boolean, val createdAt: Long)
+
+private val SnapshotCard.selectionKey get() = SnapshotSelectionKey(snapshotId, isAuto, createdAt)
+
 private class SnapshotAdapter(
     private val onOpen: (SnapshotCard) -> Unit,
     private val onExport: (SnapshotCard) -> Unit,
@@ -643,21 +691,22 @@ private class SnapshotAdapter(
     var selectionIncludesAuto: Boolean = false
         private set
 
-    val selectedIds = linkedSetOf<String>()
+    private val selectedKeys = mutableSetOf<SnapshotSelectionKey>()
+    val selectedCount get() = selectedKeys.size
     var onSelectionToggle: ((SnapshotCard) -> Unit)? = null
 
     fun setSelectionMode(enabled: Boolean, includeAuto: Boolean = false) {
         if (selectionMode == enabled && selectionIncludesAuto == includeAuto) return
         selectionMode = enabled
         selectionIncludesAuto = if (enabled) includeAuto else false
-        if (!enabled) selectedIds.clear()
+        if (!enabled) selectedKeys.clear()
         notifySelectionChanged()
     }
 
     fun toggleSelection(card: SnapshotCard) {
         if (!selectionMode || !isSelectable(card)) return
-        if (!selectedIds.add(card.snapshotId)) {
-            selectedIds.remove(card.snapshotId)
+        if (!selectedKeys.add(card.selectionKey)) {
+            selectedKeys.remove(card.selectionKey)
         }
         onSelectionToggle?.invoke(card)
         notifySelectionChanged()
@@ -665,13 +714,13 @@ private class SnapshotAdapter(
 
     fun selectAll() {
         if (!selectionMode) return
-        selectedIds.clear()
-        selectedIds.addAll(currentList.filter(::isSelectable).map { it.snapshotId })
+        selectedKeys.clear()
+        currentList.filter(::isSelectable).mapTo(selectedKeys) { it.selectionKey }
         notifySelectionChanged()
     }
 
     fun clearSelection() {
-        selectedIds.clear()
+        selectedKeys.clear()
         notifySelectionChanged()
     }
 
@@ -693,10 +742,16 @@ private class SnapshotAdapter(
     private fun isSelectable(card: SnapshotCard): Boolean =
         !card.isAuto || selectionIncludesAuto
 
-    fun isAllSelected(): Boolean {
-        val selectable = currentList.count(::isSelectable)
-        return selectable > 0 && selectedIds.size == selectable
+    fun retainSelection() {
+        if (selectedKeys.isEmpty()) return
+        selectedKeys.retainAll(currentList.filter(::isSelectable).map { it.selectionKey }.toSet())
     }
+
+    fun isSelected(card: SnapshotCard): Boolean = card.selectionKey in selectedKeys
+
+    fun selectableCount(): Int = currentList.count(::isSelectable)
+
+    fun isAllSelected(): Boolean = selectedCount > 0 && selectedCount == selectableCount()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SnapshotViewHolder {
         val binding = ItemSnapshotBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -715,7 +770,7 @@ private class SnapshotAdapter(
             onLongPress = onLongPress,
             selectionMode = selectionMode,
             selectable = isSelectable(card),
-            selected = card.snapshotId in selectedIds,
+            selected = isSelected(card),
             onToggleSelection = { toggleSelection(card) },
         )
     }
