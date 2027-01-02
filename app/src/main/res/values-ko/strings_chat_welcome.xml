@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">프로필 보기</string>
+    <string name="chat_welcome_recent_works">최근 작품</string>
+    <string name="chat_welcome_stat_works">작품</string>
+    <string name="chat_welcome_stat_following">팔로잉</string>
+    <string name="chat_welcome_stat_bookmarks">공개 북마크</string>
+    <string name="chat_welcome_badge_developer">개발자</string>
+    <string name="chat_welcome_badge_official">공식</string>
+    <string name="chat_welcome_badge_volunteer">기여자</string>
+    <string name="chat_welcome_badge_request">리퀘스트 접수 중</string>
+    <string name="chat_welcome_dev_desc">버그나 기능 제안을 편하게 보내 주세요. 스크린샷과 재현 단계를 함께 보내 주시면 빠르게 확인할 수 있습니다.</string>
+    <string name="chat_welcome_global_tag">공개 채팅방</string>
+    <string name="chat_welcome_global_closed_tag">채팅 일시 중지</string>
+    <string name="chat_welcome_global_desc">이곳의 메시지는 온라인 사용자 모두에게 표시됩니다. 작품 이야기를 나누거나 가볍게 인사해 보세요.</string>
+    <string name="chat_welcome_global_closed_desc">현재 공개 채팅방 전송이 일시 중지되었습니다. 이전 기록을 보거나 1:1 대화를 이용할 수 있습니다.</string>
+    <string name="chat_welcome_dm_ice_title">인사를 건네고 대화를 시작해 보세요</string>
+    <string name="chat_welcome_dm_ice_sub">텍스트, 사진, 스티커를 실시간으로 주고받을 수 있습니다</string>
+    <string name="chat_welcome_dev_ice_title">빠르게 피드백 보내기</string>
+    <string name="chat_welcome_dev_ice_sub">아래 말머리를 선택하거나 스크린샷을 바로 첨부해 보세요</string>
+    <string name="chat_welcome_global_ice_title">대화에 참여해 보세요</string>
+    <string name="chat_welcome_global_ice_sub">인사말, 스티커 또는 이미지로 바로 시작할 수 있습니다</string>
+    <string name="chat_welcome_quick_sticker_hint">탭해서 스티커 바로 보내기</string>
+    <string name="chat_welcome_action_sticker">스티커 열기</string>
+    <string name="chat_welcome_action_photo">사진 보내기</string>
+    <string name="chat_welcome_action_screenshot">스크린샷 첨부</string>
+    <string name="chat_welcome_prompt_hi">안녕하세요 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">반가워요!</string>
+    <string name="chat_welcome_prompt_dm_how">요즘 어떻게 지내세요?</string>
+    <string name="chat_welcome_prompt_artist_love">작품 정말 잘 보고 있어요!</string>
+    <string name="chat_welcome_prompt_artist_next">다음 작품도 기대할게요!</string>
+    <string name="chat_welcome_prompt_dev_bug">[버그 제보] </string>
+    <string name="chat_welcome_prompt_dev_feature">[기능 제안] </string>
+    <string name="chat_welcome_prompt_dev_question">[이용 문의] </string>
+    <string name="chat_welcome_prompt_global_1">안녕하세요 여러분 👋</string>
+    <string name="chat_welcome_prompt_global_2">요즘 추천할 만한 작품 있나요?</string>
+    <string name="chat_welcome_prompt_global_3">최근 마음에 든 작품 공유해요</string>
+    <string name="chat_welcome_send_unavailable">지금은 전송할 수 없습니다. 잠시 후 다시 시도해 주세요.</string>
+</resources>

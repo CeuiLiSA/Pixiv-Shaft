@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">查看主頁</string>
+    <string name="chat_welcome_recent_works">近期作品</string>
+    <string name="chat_welcome_stat_works">作品</string>
+    <string name="chat_welcome_stat_following">關注</string>
+    <string name="chat_welcome_stat_bookmarks">公開收藏</string>
+    <string name="chat_welcome_badge_developer">開發者</string>
+    <string name="chat_welcome_badge_official">官方帳號</string>
+    <string name="chat_welcome_badge_volunteer">社群貢獻者</string>
+    <string name="chat_welcome_badge_request">接受約稿</string>
+    <string name="chat_welcome_dev_desc">歡迎回報使用中遇到的問題或功能建議，附上截圖與重現步驟能更快定位。</string>
+    <string name="chat_welcome_global_tag">公開聊天室</string>
+    <string name="chat_welcome_global_closed_tag">已暫停發言</string>
+    <string name="chat_welcome_global_desc">所有線上使用者都能看到這裡的訊息，歡迎交流畫師、分享作品或隨手聊聊。</string>
+    <string name="chat_welcome_global_closed_desc">公開聊天室目前已暫停發言，你仍可瀏覽紀錄或使用一對一私訊。</string>
+    <string name="chat_welcome_dm_ice_title">打個招呼，開始對話</string>
+    <string name="chat_welcome_dm_ice_sub">支援即時收發文字、圖片與貼圖</string>
+    <string name="chat_welcome_dev_ice_title">快速發起回饋</string>
+    <string name="chat_welcome_dev_ice_sub">點選下方前綴快速填寫，或直接附上問題截圖</string>
+    <string name="chat_welcome_global_ice_title">加入公屏討論</string>
+    <string name="chat_welcome_global_ice_sub">點選開場白、貼圖或圖片，立刻開始聊天</string>
+    <string name="chat_welcome_quick_sticker_hint">輕點貼圖直接傳送</string>
+    <string name="chat_welcome_action_sticker">開啟貼圖</string>
+    <string name="chat_welcome_action_photo">傳送圖片</string>
+    <string name="chat_welcome_action_screenshot">附上截圖</string>
+    <string name="chat_welcome_prompt_hi">你好 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">打個招呼，認識一下</string>
+    <string name="chat_welcome_prompt_dm_how">最近怎麼樣？</string>
+    <string name="chat_welcome_prompt_artist_love">很喜歡你的作品！</string>
+    <string name="chat_welcome_prompt_artist_next">期待你的新作！</string>
+    <string name="chat_welcome_prompt_dev_bug">【問題回報】</string>
+    <string name="chat_welcome_prompt_dev_feature">【功能建議】</string>
+    <string name="chat_welcome_prompt_dev_question">【使用諮詢】</string>
+    <string name="chat_welcome_prompt_global_1">大家好 👋</string>
+    <string name="chat_welcome_prompt_global_2">有人在聊新圖嗎？</string>
+    <string name="chat_welcome_prompt_global_3">分享一張最近收藏的作品</string>
+    <string name="chat_welcome_send_unavailable">目前暫時無法傳送，請稍後再試</string>
+</resources>

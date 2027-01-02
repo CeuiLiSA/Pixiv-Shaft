@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">Profili gör</string>
+    <string name="chat_welcome_recent_works">Son çalışmalar</string>
+    <string name="chat_welcome_stat_works">Çalışmalar</string>
+    <string name="chat_welcome_stat_following">Takip</string>
+    <string name="chat_welcome_stat_bookmarks">Yer imleri</string>
+    <string name="chat_welcome_badge_developer">Geliştirici</string>
+    <string name="chat_welcome_badge_official">Resmi</string>
+    <string name="chat_welcome_badge_volunteer">Katkıda bulunan</string>
+    <string name="chat_welcome_badge_request">İstek kabul ediyor</string>
+    <string name="chat_welcome_dev_desc">Hataları veya özellik önerilerini buradan paylaşabilirsin. Ekran görüntüsü ve adımlar sorunu daha hızlı çözmeye yardımcı olur.</string>
+    <string name="chat_welcome_global_tag">Genel sohbet</string>
+    <string name="chat_welcome_global_closed_tag">Gönderim duraklatıldı</string>
+    <string name="chat_welcome_global_desc">Buradaki mesajlar çevrimiçi herkes tarafından görülür. Çizimler paylaşabilir, sanatçılar hakkında sohbet edebilirsin.</string>
+    <string name="chat_welcome_global_closed_desc">Genel odada mesaj gönderimi şu anda duraklatıldı. Geçmişi görüntülemeye veya birebir mesajlaşmaya devam edebilirsin.</string>
+    <string name="chat_welcome_dm_ice_title">Sohbete başlamak için merhaba de</string>
+    <string name="chat_welcome_dm_ice_sub">Gerçek zamanlı metin, fotoğraf ve çıkartma gönder</string>
+    <string name="chat_welcome_dev_ice_title">Hızlı geri bildirim gönder</string>
+    <string name="chat_welcome_dev_ice_sub">Aşağıdan bir başlık seç veya ekran görüntüsü ekle</string>
+    <string name="chat_welcome_global_ice_title">Sohbete katıl</string>
+    <string name="chat_welcome_global_ice_sub">Hemen başlamak için bir ifade, çıkartma veya fotoğraf seç</string>
+    <string name="chat_welcome_quick_sticker_hint">Göndermek için çıkartmaya dokun</string>
+    <string name="chat_welcome_action_sticker">Çıkartmalar</string>
+    <string name="chat_welcome_action_photo">Fotoğraf gönder</string>
+    <string name="chat_welcome_action_screenshot">Ekran görüntüsü ekle</string>
+    <string name="chat_welcome_prompt_hi">Merhaba 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">Tanıştığımıza memnun oldum!</string>
+    <string name="chat_welcome_prompt_dm_how">Nasılsın?</string>
+    <string name="chat_welcome_prompt_artist_love">Çalışmalarını çok beğeniyorum!</string>
+    <string name="chat_welcome_prompt_artist_next">Yeni çalışmalarını merakla bekliyorum!</string>
+    <string name="chat_welcome_prompt_dev_bug">[Hata Bildirimi] </string>
+    <string name="chat_welcome_prompt_dev_feature">[Özellik Önerisi] </string>
+    <string name="chat_welcome_prompt_dev_question">[Soru] </string>
+    <string name="chat_welcome_prompt_global_1">Herkese merhaba 👋</string>
+    <string name="chat_welcome_prompt_global_2">Yeni çizim önerisi olan var mı?</string>
+    <string name="chat_welcome_prompt_global_3">Son favorimden bir paylaşım</string>
+    <string name="chat_welcome_send_unavailable">Şu anda gönderilemiyor. Lütfen daha sonra tekrar dene.</string>
+</resources>

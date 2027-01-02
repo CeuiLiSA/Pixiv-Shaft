@@ -10,6 +10,16 @@
 
     <include layout="@layout/chat_layout_toolbar" />
 
+    <!-- V3 轻氛围聊天画布底(柔主题底染 + 顶部环境光晕 + 极淡矢量暗纹)。 -->
+    <ceui.pixiv.chat.ui.ChatCanvasBackgroundView
+        android:id="@+id/chat_canvas_bg"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar_barrier"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/toolbar" />
+
     <ceui.pixiv.chat.base.widget.StateLayout
         android:id="@+id/state_layout"
         android:layout_width="0dp"

@@ -35,16 +35,24 @@ import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ceui.lisa.R
+import ceui.lisa.activities.TemplateActivity
 import ceui.lisa.activities.UActivity
 import ceui.lisa.databinding.ChatFragmentDemoListBinding
+import ceui.lisa.helper.IllustNovelFilter
 import ceui.lisa.utils.GlideUrlChild
 import ceui.lisa.utils.Params
+import ceui.lisa.utils.PixivOperate
+import ceui.loxia.User
+import ceui.pixiv.actions.PixivActions
 import ceui.pixiv.api.Client
+import ceui.pixiv.api.model.Illust
+import ceui.pixiv.cache.ObjectPool
 import ceui.pixiv.chat.api.ChatConversationsRepository
 import ceui.pixiv.chat.api.ChatFrame
 import ceui.pixiv.chat.api.ChatThreadId
 import ceui.pixiv.chat.api.HttpChatHistorySource
 import ceui.pixiv.chat.api.ShaftChatGateway
+import ceui.pixiv.chat.base.PageState
 import ceui.pixiv.chat.base.PagingFooterAdapter
 import ceui.pixiv.chat.base.launchSuspend
 import ceui.pixiv.chat.base.setupToolbar
@@ -65,9 +73,19 @@ import ceui.pixiv.chat.forward.ForwardTarget
 import ceui.pixiv.chat.vm.ChatListViewModel
 import ceui.pixiv.panel.BottomPanelCoordinator
 import ceui.pixiv.panel.PanelHost
+import ceui.pixiv.panel.PanelState
 import ceui.pixiv.panel.attachBottomPanel
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.sticker.Sticker
+import ceui.pixiv.sticker.StickerCatalog
+import ceui.pixiv.sticker.StickerRepository
+import ceui.pixiv.sticker.StickerSource
+import ceui.pixiv.sticker.StickerState
+import ceui.pixiv.ui.common.IllustMuteStore
+import ceui.pixiv.ui.common.MutedUserStore
 import ceui.pixiv.ui.common.ToolbarThemeColors
+import ceui.pixiv.ui.navigation.TemplateRoute
+import ceui.pixiv.utils.clearGlideOnRecycle
 import ceui.pixiv.websocket.WebSocketState
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
@@ -75,6 +93,7 @@ import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.v3Font
 import com.bumptech.glide.Glide
+import com.google.android.material.imageview.ShapeableImageView
 import com.hjq.toast.Toaster
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
@@ -118,10 +137,18 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
 
     @Inject lateinit var chatMessageDaoLazy: Lazy<ChatMessageDao>
 
+    @Inject lateinit var stickerRepository: StickerRepository
+
+    @Inject lateinit var objectPool: ObjectPool
+
     /** `null` → global room. Long > 0 → peer uid for 1v1. */
     private val peerUidArg: Long? by lazy {
         val v = arguments?.getLong(ARG_PEER_UID, 0L) ?: 0L
         if (v > 0L) v else null
+    }
+
+    private val roomKind: ChatWelcomeRoomKind by lazy {
+        ChatWelcomeModel.resolveRoomKind(peerUidArg)
     }
 
     private val viewModel: ChatListViewModel by viewModels {
@@ -230,6 +257,23 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
     private val toolbarEndAction: TextView?
         get() = view?.findViewById(R.id.toolbar_end_action)
 
+    private val toolbarPeerAvatarBtn: View?
+        get() = view?.findViewById(R.id.toolbar_peer_avatar_btn)
+
+    private val toolbarPeerAvatar: ShapeableImageView?
+        get() = view?.findViewById(R.id.toolbar_peer_avatar)
+
+    private val toolbarPeerMonogram: TextView?
+        get() = view?.findViewById(R.id.toolbar_peer_monogram)
+
+    private var welcomeView: ChatEmptyWelcomeView? = null
+    private var peerSnapshot: ChatWelcomePeerSnapshot? = null
+    private var latestQuickStickers: List<Sticker> = emptyList()
+    private var peerVisualWorkType: String? = null
+    private var recentWorksRequested: Boolean = false
+    private var followToggledLocally: Boolean = false
+    private var lastToolbarAvatarUrl: String? = null
+
     private var multiSelectBackCallback: OnBackPressedCallback? = null
     private var multiSelectBarVisible = false
     private var lastToolbarMultiSelectActive: Boolean? = null
@@ -264,13 +308,17 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        // Title: 1v1 starts with a placeholder uid label and is overwritten
-        // once getUserProfile() resolves the peer's display name. Global
-        // room shows the canonical drawer entry — there is no single peer.
-        val initialTitle = if (peerUidArg != null) "uid=$peerUidArg"
-                           else getString(R.string.chat_drawer_entry)
+        // Title: 1v1 seeds synchronously from ObjectPool when available (zero "uid=…" flash
+        // when navigating from UserActivityV3 / user lists), then refreshes via getUserProfile().
+        val cachedPeer = peerUidArg?.let { objectPool.current<User>(it) }
+        val initialTitle = when {
+            peerUidArg == null -> getString(R.string.chat_drawer_entry)
+            !cachedPeer?.name.isNullOrBlank() -> cachedPeer!!.name!!.trim()
+            else -> "UID $peerUidArg"
+        }
         baseTitle = initialTitle
         setupToolbar(title = initialTitle, showBack = true)
+        setupToolbarPeerChrome()
 
         // ── Bottom panel (emoji ↔ keyboard) ──────────────────────────
         val inline = ceui.pixiv.sticker.InlineStickerPicker(
@@ -407,19 +455,34 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         }
 
         // Self avatar — available synchronously from the cached profile.
-        // Peer avatar — fetched lazily (1v1 only); no-op in the global room.
+        // Peer profile — seeded from ObjectPool synchronously, then enriched lazily (1v1 only).
         bindSelfAvatar(chatAdapter)
-        peerUidArg?.let { peerUid ->
-            // Title tap → peer profile. The classic Shaft toolbar doesn't
-            // host a peer avatar (unlike the previous Material3 design);
-            // the per-bubble avatar tap (wired by the adapter) is still
-            // the primary affordance for opening the peer profile.
-            view.findViewById<View>(R.id.toolbar_title)?.setOnClickListener {
+        val peerUid = peerUidArg
+        if (peerUid != null) {
+            val openProfile: (View) -> Unit = {
                 if (!viewModel.multiSelect.value.active) {
                     openUserProfile(peerUid)
                 }
             }
+            view.findViewById<View>(R.id.toolbar_title)?.setOnClickListener(openProfile)
+            view.findViewById<View>(R.id.toolbar_subtitle)?.setOnClickListener(openProfile)
+            toolbarPeerAvatarBtn?.setOnClickListener { v ->
+                if (!viewModel.multiSelect.value.active) {
+                    WitHaptics.tick(v)
+                    openUserProfile(peerUid)
+                }
+            }
+
+            val seedSnapshot = ChatWelcomeModel.fromUser(
+                peerUid = peerUid,
+                user = cachedPeer,
+                fallbackName = baseTitle,
+                followedOverride = objectPool.currentUserFollowed(peerUid),
+            )
+            applyPeerSnapshot(seedSnapshot, chatAdapter)
             fetchPeerProfile(peerUid, chatAdapter)
+        } else {
+            refreshNormalToolbarSubtitle()
         }
 
         launchSuspend {
@@ -438,6 +501,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
             launch { observeMultiSelect(chatAdapter) }
             launch { observeForwardProgress() }
             launch { observeForwardResults(forwardManager, binding.root) }
+            launch { observeQuickStickers() }
+            launch { observePeerFollowState() }
         }
     }
 
@@ -508,33 +573,308 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         ctx.startActivity(intent)
     }
 
+    private fun resolvedPeerDisplayName(): String? {
+        if (isGlobalRoom) return null
+        val uid = peerUidArg
+        return baseTitle.takeIf {
+            it.isNotBlank() &&
+                !it.startsWith("uid=") &&
+                (uid == null || it != "UID $uid")
+        }
+    }
+
+    private fun openIllustDetail(illustId: Long) {
+        if (illustId <= 0L) return
+        val ctx = context ?: return
+        startActivity(
+            Intent(ctx, TemplateActivity::class.java).apply {
+                putExtra(TemplateActivity.EXTRA_FRAGMENT, TemplateRoute.PLAZA_OPEN_ILLUST.key)
+                putExtra(Params.ILLUST_ID, illustId)
+            },
+        )
+    }
+
+    private fun setupToolbarPeerChrome() {
+        val hostContext = activity ?: requireContext()
+        val onBar = ToolbarThemeColors.foreground(hostContext)
+        toolbarPeerAvatar?.strokeColor = ColorStateList.valueOf(V3Palette.withAlpha(onBar, 0.48f))
+        toolbarPeerMonogram?.apply {
+            typeface = requireContext().v3Font(700)
+            setTextColor(onBar)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(V3Palette.withAlpha(onBar, 0.22f))
+                setStroke(maxOf(1, (1.25f * resources.displayMetrics.density).toInt()), V3Palette.withAlpha(onBar, 0.48f))
+            }
+        }
+        toolbarPeerAvatarBtn?.isVisible = !isGlobalRoom
+    }
+
+    private fun ensureEmptyWelcomeView(): ChatEmptyWelcomeView {
+        welcomeView?.let { return it }
+        val emptyView = ChatEmptyWelcomeView(
+            context = requireContext(),
+            roomKind = roomKind,
+            callbacks = object : ChatEmptyWelcomeView.Callbacks {
+                override fun onOpenProfile() {
+                    peerUidArg?.let(::openUserProfile)
+                }
+
+                override fun onToggleFollow(anchor: View) {
+                    val peerUid = peerUidArg ?: return
+                    val currentlyFollowed = objectPool.currentUserFollowed(peerUid)
+                        ?: peerSnapshot?.isFollowed ?: return
+                    val target = !currentlyFollowed
+                    followToggledLocally = true
+                    WitHaptics.toggle(anchor, target)
+                    if (target) {
+                        PixivOperate.postFollowUser(peerUid, PixivActions.defaultFollowRestrict())
+                    } else {
+                        PixivOperate.postUnFollowUser(peerUid)
+                    }
+                    welcomeView?.updateFollowState(peerUid, target)
+                }
+
+                override fun onLongPressFollow(anchor: View) {
+                    val peerUid = peerUidArg ?: return
+                    val currentlyFollowed = objectPool.currentUserFollowed(peerUid)
+                        ?: peerSnapshot?.isFollowed ?: return
+                    followToggledLocally = true
+                    if (currentlyFollowed) {
+                        PixivActions.switchFollowVisibility(peerUid)
+                    } else {
+                        WitHaptics.toggle(anchor, true)
+                        PixivOperate.postFollowUser(peerUid, Params.TYPE_PRIVATE)
+                        welcomeView?.updateFollowState(peerUid, true)
+                    }
+                    WitHaptics.prepareLongClick(anchor)
+                }
+
+                override fun onOpenIllust(illustId: Long) {
+                    openIllustDetail(illustId)
+                }
+
+                override fun onSelectPrompt(text: String) {
+                    val editText = binding.composer.etInput
+                    val existing = editText.text?.toString().orEmpty()
+                    val next = if (existing.isBlank()) text else "$existing $text"
+                    editText.setText(next)
+                    editText.setSelection(editText.text?.length ?: 0)
+                    panelCoordinator?.switchToKeyboard() ?: editText.requestFocus()
+                }
+
+                override fun onSendSticker(stickerId: Long) {
+                    sendSticker(stickerId)
+                }
+
+                override fun onOpenStickerPanel() {
+                    if (isGlobalRoom && globalSendClosed) return
+                    if (panelCoordinator?.state != PanelState.PANEL) {
+                        panelCoordinator?.toggle()
+                    }
+                }
+
+                override fun onPickPhotos() {
+                    val uploadingImage = viewModel.photoState.value is ChatListViewModel.PhotoState.Uploading
+                    if (!wsConnected || rateLimitCoolDown || uploadingImage || (isGlobalRoom && globalSendClosed)) {
+                        Toaster.showShort(getString(R.string.chat_welcome_send_unavailable))
+                        return
+                    }
+                    choosePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+
+                override fun onBlankAreaTap() {
+                    panelCoordinator?.dismiss()
+                }
+            },
+        )
+        welcomeView = emptyView
+        binding.stateLayout.setCustomEmptyView(emptyView)
+        peerSnapshot?.let(emptyView::bindPeer)
+        if (latestQuickStickers.isNotEmpty()) {
+            emptyView.bindQuickStickers(latestQuickStickers)
+        }
+        syncWelcomeComposerAvailability(emptyView)
+        return emptyView
+    }
+
+    private fun releaseEmptyWelcomeView() {
+        val current = welcomeView ?: return
+        current.releaseImages()
+        binding.stateLayout.setCustomEmptyView(null)
+        welcomeView = null
+    }
+
+    private fun syncWelcomeComposerAvailability(target: ChatEmptyWelcomeView? = welcomeView) {
+        val view = target ?: return
+        val uploadingImage = viewModel.photoState.value is ChatListViewModel.PhotoState.Uploading
+        val baseReady = wsConnected && !rateLimitCoolDown
+        view.setComposerAvailability(
+            canSendSticker = baseReady,
+            canSendPhotos = baseReady && !uploadingImage,
+            globalClosed = globalSendClosed,
+        )
+    }
+
+    private fun applyPeerSnapshot(snapshot: ChatWelcomePeerSnapshot, adapter: ChatMessageAdapter) {
+        peerSnapshot = snapshot
+        if (snapshot.displayName.isNotBlank()) {
+            baseTitle = snapshot.displayName
+            if (!viewModel.peerTyping.value.isTyping && !viewModel.multiSelect.value.active) {
+                titleView?.text = snapshot.displayName
+            }
+        }
+        adapter.peerAvatarUrl = snapshot.avatarUrl
+        welcomeView?.bindPeer(snapshot)
+        updateToolbarPeerAvatar(snapshot)
+        refreshNormalToolbarSubtitle()
+    }
+
+    private fun updateToolbarPeerAvatar(snapshot: ChatWelcomePeerSnapshot) {
+        val avatar = toolbarPeerAvatar ?: return
+        val monogram = toolbarPeerMonogram ?: return
+        val url = snapshot.avatarUrl
+        if (url.isNullOrBlank()) {
+            if (lastToolbarAvatarUrl != null) {
+                Glide.with(avatar).clear(avatar)
+                lastToolbarAvatarUrl = null
+            }
+            avatar.isVisible = false
+            monogram.isVisible = true
+            monogram.text = ChatWelcomeModel.monogramOf(snapshot.displayName)
+        } else {
+            avatar.isVisible = true
+            monogram.isVisible = false
+            if (url != lastToolbarAvatarUrl) {
+                lastToolbarAvatarUrl = url
+                Glide.with(avatar)
+                    .load(GlideUrlChild(url))
+                    .placeholder(R.drawable.chat_avatar_placeholder)
+                    .error(R.drawable.chat_avatar_placeholder)
+                    .into(avatar)
+            }
+        }
+    }
+
+    private fun refreshNormalToolbarSubtitle() {
+        if (viewModel.multiSelect.value.active) return
+        val sub = subtitleView ?: return
+        val text = ChatWelcomeModel.formatToolbarSubtitle(
+            kind = roomKind,
+            handle = peerSnapshot?.handle,
+            uid = peerUidArg,
+            developerLabel = getString(R.string.chat_welcome_badge_developer),
+            globalLabel = getString(R.string.chat_welcome_global_tag),
+            globalClosedLabel = getString(R.string.chat_welcome_global_closed_tag),
+            globalSendClosed = globalSendClosed,
+        )
+        sub.isVisible = text.isNotBlank()
+        sub.text = text
+    }
+
     /**
-     * Resolve the peer's display name + avatar, then push both into the
-     * toolbar (title / `iv_peer_avatar`) and the bubble adapter
-     * ([ChatMessageAdapter.peerAvatarUrl]). All updates happen on the
-     * main thread inside the view-lifecycle scope, so a quick back-press
-     * before the call returns cancels cleanly.
+     * Resolve the peer's full profile (name, handle, avatar, cover banner, bio, Pixiv stats)
+     * and, for creators, a small SFW preview strip of recent works for the empty welcome card.
      *
-     * Errors are swallowed — the screen stays usable with the fallback
-     * "uid=…" title and placeholder avatar.
+     * Errors are swallowed — the screen stays usable with cached/fallback metadata.
      */
     private fun fetchPeerProfile(peerUid: Long, adapter: ChatMessageAdapter) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val user = runCatching { Client.appApi.getUserProfile(peerUid).user }
-                .getOrNull() ?: return@launch
-            user.name?.takeIf { it.isNotBlank() }?.let { name ->
-                baseTitle = name
-                // 只有当前不在 typing 且不在多选态时才直接覆盖 title
-                if (!viewModel.peerTyping.value.isTyping && !viewModel.multiSelect.value.active) {
-                    titleView?.text = name
+            val response = try {
+                Client.appApi.getUserProfile(peerUid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            } ?: return@launch
+            val sameSession = SessionManager.loggedInUid == viewModel.selfUid
+            val localFollowed = objectPool.currentUserFollowed(peerUid)
+            val resolvedFollowed = if (followToggledLocally && localFollowed != null) {
+                localFollowed
+            } else {
+                response.user?.is_followed ?: localFollowed
+            }
+            if (sameSession) {
+                response.user?.let { freshUser ->
+                    val mergedUser = if (followToggledLocally && localFollowed != null) {
+                        freshUser.copy(is_followed = localFollowed)
+                    } else {
+                        freshUser
+                    }
+                    objectPool.updateUser(mergedUser)
                 }
             }
-            val avatarUrl = user.profile_image_urls?.findMaxSizeUrl()
-            adapter.peerAvatarUrl = avatarUrl
-            // Toolbar no longer hosts a peer-avatar slot (classic Shaft
-            // toolbar = title + nav back only). Peer avatar still lives
-            // on each inbound bubble via the adapter — same Glide load
-            // path, just at the message level.
+            val existingWorks = peerSnapshot?.recentWorks.orEmpty()
+            val snapshot = ChatWelcomeModel.fromUserResponse(
+                peerUid = peerUid,
+                response = response,
+                fallbackName = baseTitle,
+                followedOverride = resolvedFollowed,
+                recentWorks = existingWorks,
+            )
+            applyPeerSnapshot(snapshot, adapter)
+
+            peerVisualWorkType = ChatWelcomeModel.preferredVisualWorkType(response.profile)
+            if (viewModel.pageState.value is PageState.Empty) {
+                maybeFetchPeerRecentWorks(peerUid)
+            }
+        }
+    }
+
+    private fun maybeFetchPeerRecentWorks(peerUid: Long) {
+        val workType = peerVisualWorkType ?: return
+        if (recentWorksRequested) return
+        recentWorksRequested = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            val illusts = try {
+                Client.appApi.getUserCreatedIllusts(peerUid, workType).illusts
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            val safeWorks = ChatWelcomeModel.pickSafePreviewWorks(
+                candidates = illusts,
+                isAllowed = ::isSafeWelcomeWork,
+            )
+            if (safeWorks.isNotEmpty()) {
+                val latest = peerSnapshot?.copy(recentWorks = safeWorks) ?: return@launch
+                peerSnapshot = latest
+                welcomeView?.bindPeer(latest)
+            }
+        }
+    }
+
+    private fun isSafeWelcomeWork(illust: Illust): Boolean {
+        if (runCatching { IllustMuteStore.isMuted(illust.id) }.getOrDefault(false)) return false
+        val authorId = illust.user?.id ?: 0L
+        if (authorId > 0L && runCatching { MutedUserStore.isMuted(authorId) }.getOrDefault(false)) return false
+        val aiBlocked = runCatching {
+            IllustNovelFilter.shouldHideAi(illust) || IllustNovelFilter.shouldBlurAi(illust)
+        }.getOrDefault(false)
+        return !aiBlocked
+    }
+
+    private suspend fun observeQuickStickers() {
+        stickerRepository.state(StickerSource.SHAFT_CHAN).collect { state ->
+            val stickers = (state as? StickerState.Ready)
+                ?.data
+                ?.catalog
+                ?.packs
+                ?.get(StickerCatalog.SHAFT_CHAN_TYPE)
+                ?.stickers()
+                .orEmpty()
+            latestQuickStickers = stickers
+            welcomeView?.bindQuickStickers(stickers)
+        }
+    }
+
+    private suspend fun observePeerFollowState() {
+        val peerUid = peerUidArg ?: return
+        objectPool.observeFollowState(peerUid).collect { followState ->
+            val followed = followState.isFollowed ?: return@collect
+            peerSnapshot = peerSnapshot?.copy(isFollowed = followed)
+            welcomeView?.updateFollowState(peerUid, followed)
         }
     }
 
@@ -764,7 +1104,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         val selfUid = viewModel.selfUid
         if (selfUid <= 0L || selfUid != SessionManager.loggedInUid) return
         val selfDisplayName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
-        val peerDisplayName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
+        val peerDisplayName = resolvedPeerDisplayName()
         val newestFirst = pending.messages.asReversed()
 
         if (viewModel.multiSelect.value.active) {
@@ -800,7 +1140,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
             newestFirstOrder = pending.messages.asReversed(),
             selfUid = viewModel.selfUid,
             selfDisplayName = SessionManager.loggedInUser?.name,
-            peerDisplayName = baseTitle.takeUnless { it.startsWith("uid=") },
+            peerDisplayName = resolvedPeerDisplayName(),
             isGlobalRoom = isGlobalRoom,
             imagePlaceholder = getString(R.string.chat_image_message),
             stickerPlaceholder = getString(R.string.sticker_message),
@@ -826,7 +1166,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
             selfUid = selfUid,
             selfDisplayName = selfName,
             peerUid = peerUidArg,
-            peerDisplayName = baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") },
+            peerDisplayName = resolvedPeerDisplayName(),
             globalTitle = getString(R.string.chat_forward_record_title_global),
             dmTitleBuilder = { s, p -> getString(R.string.chat_forward_record_title_dm, s, p) },
         )
@@ -839,7 +1179,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         val selfUid = SessionManager.loggedInUid
         val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
             ?: getString(R.string.chat_self_label)
-        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
+        val peerName = resolvedPeerDisplayName()
         return orderedMessages.take(maxLines).map { msg ->
             val raw = msg.displayName?.takeIf { it.isNotBlank() }
             val custom = raw?.takeUnless { ChatForwardRecordCodec.isDefaultAnonymousName(it, msg.uid) }
@@ -864,7 +1204,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         if (selected.isEmpty()) return
         val selfUid = SessionManager.loggedInUid
         val selfName = SessionManager.loggedInUser?.name?.takeIf { it.isNotBlank() }
-        val peerName = if (isGlobalRoom) null else baseTitle.takeIf { it.isNotBlank() && !it.startsWith("uid=") }
+        val peerName = resolvedPeerDisplayName()
         val text = ChatForwardRecordCodec.formatCopyTranscript(
             messages = selected,
             newestFirstOrder = viewModel.messages.value,
@@ -1091,6 +1431,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
                 text = getString(R.string.chat_multi_range_hint)
             }
             toolbarEndAction?.isVisible = state.count > 0
+            toolbarPeerAvatarBtn?.isVisible = false
             if (modeChanged) {
                 toolbar?.apply {
                     navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_close_black_24dp)
@@ -1123,7 +1464,8 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
             }
         } else {
             toolbarEndAction?.isVisible = false
-            subtitleView?.visibility = View.GONE
+            toolbarPeerAvatarBtn?.isVisible = !isGlobalRoom
+            refreshNormalToolbarSubtitle()
             if (modeChanged) {
                 toolbar?.apply {
                     navigationIcon = ContextCompat.getDrawable(hostContext, R.drawable.ic_toolbar_back_24)
@@ -1339,6 +1681,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         binding.composer.etInput.hint = getString(
             if (closed) R.string.chat_global_closed_hint else R.string.chat_input_hint
         )
+        syncWelcomeComposerAvailability()
     }
 
     /**
@@ -1351,6 +1694,7 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         gateway.globalSendEnabled.collect { enabled ->
             globalSendClosed = !enabled
             refreshSendEnabled()
+            if (isGlobalRoom) refreshNormalToolbarSubtitle()
         }
     }
 
@@ -1398,6 +1742,12 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
 
     private suspend fun observePageState() {
         viewModel.pageState.collect { state ->
+            if (state is PageState.Empty) {
+                ensureEmptyWelcomeView()
+                peerUidArg?.let(::maybeFetchPeerRecentWorks)
+            } else {
+                releaseEmptyWelcomeView()
+            }
             binding.stateLayout.setState(state)
         }
     }
@@ -1622,6 +1972,14 @@ class DemoChatListFragment : Fragment(R.layout.chat_fragment_demo_list), Forward
         multiSelectBackCallback = null
         multiSelectBarVisible = false
         lastToolbarMultiSelectActive = null
+        toolbarPeerAvatar?.clearGlideOnRecycle()
+        lastToolbarAvatarUrl = null
+        releaseEmptyWelcomeView()
+        peerSnapshot = null
+        peerVisualWorkType = null
+        latestQuickStickers = emptyList()
+        recentWorksRequested = false
+        followToggledLocally = false
         view?.findViewById<RecyclerView>(R.id.recycler_view)?.adapter = null
         chatAdapter = null
         inlineStickers?.setActive(false)

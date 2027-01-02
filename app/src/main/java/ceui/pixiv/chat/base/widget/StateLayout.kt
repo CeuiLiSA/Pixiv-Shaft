@@ -1,6 +1,7 @@
 package ceui.pixiv.chat.base.widget
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.LayoutInflater
@@ -9,11 +10,13 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.CircularProgressDrawable
 import com.google.android.material.button.MaterialButton
 import ceui.lisa.R
 import ceui.pixiv.chat.base.toUserMessage
 import ceui.pixiv.chat.base.PageState
+import ceui.pixiv.chat.ui.chatPalette
 
 /**
  * A container that manages four visual states: loading, content, error, and empty.
@@ -27,6 +30,7 @@ class StateLayout @JvmOverloads constructor(
     private var loadingView: View? = null
     private var errorView: View? = null
     private var emptyView: EmptyStateView? = null
+    private var customEmptyView: View? = null
 
     /** All children added via XML or addView (excluding internal state views). */
     private val contentViews = mutableListOf<View>()
@@ -55,7 +59,7 @@ class StateLayout @JvmOverloads constructor(
     }
 
     private fun isNotInternalView(view: View): Boolean {
-        return view != loadingView && view != errorView && view != emptyView
+        return view != loadingView && view != errorView && view != emptyView && view != customEmptyView
     }
 
     // ------------------------------------------------------------------
@@ -83,6 +87,25 @@ class StateLayout @JvmOverloads constructor(
         onEmptyActionClick = listener
     }
 
+    /**
+     * Mount a bespoke empty-state view (e.g. [ceui.pixiv.chat.ui.ChatEmptyWelcomeView])
+     * in place of the generic [EmptyStateView] placeholder.
+     */
+    fun setCustomEmptyView(view: View?) {
+        val wasVisible = customEmptyView?.visibility == View.VISIBLE ||
+            emptyView?.visibility == View.VISIBLE
+        customEmptyView?.let { removeView(it) }
+        customEmptyView = view
+        if (view != null) {
+            emptyView?.visibility = View.GONE
+            view.visibility = if (wasVisible) View.VISIBLE else View.GONE
+            addView(
+                view,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+            )
+        }
+    }
+
     // ------------------------------------------------------------------
     // Internal helpers
     // ------------------------------------------------------------------
@@ -102,6 +125,7 @@ class StateLayout @JvmOverloads constructor(
         loadingView?.visibility = View.GONE
         errorView?.visibility = View.GONE
         emptyView?.visibility = View.GONE
+        customEmptyView?.visibility = View.GONE
         setContentVisible(true)
     }
 
@@ -130,6 +154,12 @@ class StateLayout @JvmOverloads constructor(
 
     private fun showEmpty(message: String) {
         stopLoadingAnimation()
+        val custom = customEmptyView
+        if (custom != null) {
+            hideAll()
+            custom.visibility = View.VISIBLE
+            return
+        }
         val view = ensureEmptyView()
         hideAll()
         if (message.isNotEmpty()) {
@@ -148,6 +178,7 @@ class StateLayout @JvmOverloads constructor(
         loadingView?.visibility = View.GONE
         errorView?.visibility = View.GONE
         emptyView?.visibility = View.GONE
+        customEmptyView?.visibility = View.GONE
         setContentVisible(false)
     }
 
@@ -163,22 +194,18 @@ class StateLayout @JvmOverloads constructor(
     private fun ensureLoadingView(): View {
         if (loadingView == null) {
             loadingView = LayoutInflater.from(context).inflate(R.layout.chat_view_state_loading, this, false)
-            
+            val palette = chatPalette(context)
+
             val imageView = loadingView!!.findViewById<ImageView>(R.id.iv_loading_spinner)
             val progressDrawable = CircularProgressDrawable(context).apply {
-                // Material 1.14(M3 Expressive)不再在自己的 R.attr 里重声明 colorPrimary,
-                // 改从 AppCompat 取(与 V3Palette 一致;宿主主题 QMUI/AppCompat 提供该属性)。
-                val color = com.google.android.material.color.MaterialColors.getColor(
-                    this@StateLayout,
-                    androidx.appcompat.R.attr.colorPrimary
-                )
-                setColorSchemeColors(color)
+                setColorSchemeColors(palette.textAccent)
                 strokeCap = Paint.Cap.ROUND
-                strokeWidth = 5f * resources.displayMetrics.density
+                strokeWidth = 3.5f * resources.displayMetrics.density
                 centerRadius = (14 * resources.displayMetrics.density) // centered within 40dp container
             }
             imageView.setImageDrawable(progressDrawable)
-            
+            loadingView!!.findViewById<TextView>(R.id.tv_loading_message)?.setTextColor(palette.textAccent)
+
             addView(loadingView)
             loadingView?.visibility = View.GONE
         }
@@ -188,8 +215,17 @@ class StateLayout @JvmOverloads constructor(
     private fun ensureErrorView(): View {
         if (errorView == null) {
             errorView = LayoutInflater.from(context).inflate(R.layout.chat_view_state_error, this, false)
-            errorView?.findViewById<MaterialButton>(R.id.btn_retry)?.setOnClickListener {
-                onRetryClick?.invoke()
+            val palette = chatPalette(context)
+            errorView?.findViewById<TextView>(R.id.tv_error_message)?.setTextColor(
+                ContextCompat.getColor(context, R.color.v3_text_2),
+            )
+            errorView?.findViewById<ImageView>(R.id.iv_error_icon)?.imageTintList =
+                ColorStateList.valueOf(palette.textAccent)
+            errorView?.findViewById<MaterialButton>(R.id.btn_retry)?.apply {
+                setTextColor(palette.textAccent)
+                strokeColor = ColorStateList.valueOf(palette.alpha30)
+                rippleColor = ColorStateList.valueOf(palette.alpha20)
+                setOnClickListener { onRetryClick?.invoke() }
             }
             addView(errorView)
             errorView?.visibility = View.GONE

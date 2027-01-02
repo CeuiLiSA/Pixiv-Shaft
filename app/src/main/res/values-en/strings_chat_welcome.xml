@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">View profile</string>
+    <string name="chat_welcome_recent_works">Recent works</string>
+    <string name="chat_welcome_stat_works">Works</string>
+    <string name="chat_welcome_stat_following">Following</string>
+    <string name="chat_welcome_stat_bookmarks">Bookmarks</string>
+    <string name="chat_welcome_badge_developer">Developer</string>
+    <string name="chat_welcome_badge_official">Official</string>
+    <string name="chat_welcome_badge_volunteer">Contributor</string>
+    <string name="chat_welcome_badge_request">Accepts requests</string>
+    <string name="chat_welcome_dev_desc">Share bugs or feature ideas directly here. Screenshots and steps to reproduce help fix issues faster.</string>
+    <string name="chat_welcome_global_tag">Public room</string>
+    <string name="chat_welcome_global_closed_tag">Sending paused</string>
+    <string name="chat_welcome_global_desc">Messages here are visible to everyone online. Share artworks, talk about artists, or say hello.</string>
+    <string name="chat_welcome_global_closed_desc">Posting in the public room is currently paused. You can still browse history or send direct messages.</string>
+    <string name="chat_welcome_dm_ice_title">Say hello to start chatting</string>
+    <string name="chat_welcome_dm_ice_sub">Send text, photos, and stickers in real time</string>
+    <string name="chat_welcome_dev_ice_title">Send quick feedback</string>
+    <string name="chat_welcome_dev_ice_sub">Pick a topic prefix below or attach a screenshot</string>
+    <string name="chat_welcome_global_ice_title">Join the conversation</string>
+    <string name="chat_welcome_global_ice_sub">Tap a starter, sticker, or photo to break the ice</string>
+    <string name="chat_welcome_quick_sticker_hint">Tap a sticker to send</string>
+    <string name="chat_welcome_action_sticker">Stickers</string>
+    <string name="chat_welcome_action_photo">Send photo</string>
+    <string name="chat_welcome_action_screenshot">Attach screenshot</string>
+    <string name="chat_welcome_prompt_hi">Hi there 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">Nice to meet you!</string>
+    <string name="chat_welcome_prompt_dm_how">How have you been?</string>
+    <string name="chat_welcome_prompt_artist_love">Love your artwork!</string>
+    <string name="chat_welcome_prompt_artist_next">Looking forward to your next work!</string>
+    <string name="chat_welcome_prompt_dev_bug">[Bug Report] </string>
+    <string name="chat_welcome_prompt_dev_feature">[Feature Idea] </string>
+    <string name="chat_welcome_prompt_dev_question">[Question] </string>
+    <string name="chat_welcome_prompt_global_1">Hello everyone 👋</string>
+    <string name="chat_welcome_prompt_global_2">Anyone checking out new artworks?</string>
+    <string name="chat_welcome_prompt_global_3">Sharing a recent favorite</string>
+    <string name="chat_welcome_send_unavailable">Unable to send right now. Please try again later.</string>
+</resources>

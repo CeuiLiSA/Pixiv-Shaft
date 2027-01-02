@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">Lihat profil</string>
+    <string name="chat_welcome_recent_works">Karya terbaru</string>
+    <string name="chat_welcome_stat_works">Karya</string>
+    <string name="chat_welcome_stat_following">Mengikuti</string>
+    <string name="chat_welcome_stat_bookmarks">Markah publik</string>
+    <string name="chat_welcome_badge_developer">Pengembang</string>
+    <string name="chat_welcome_badge_official">Resmi</string>
+    <string name="chat_welcome_badge_volunteer">Kontributor</string>
+    <string name="chat_welcome_badge_request">Menerima komisi</string>
+    <string name="chat_welcome_dev_desc">Laporkan bug atau kirim saran fitur di sini. Tangkapan layar dan langkah reproduksi membantu perbaikan lebih cepat.</string>
+    <string name="chat_welcome_global_tag">Ruang publik</string>
+    <string name="chat_welcome_global_closed_tag">Pengiriman dijeda</string>
+    <string name="chat_welcome_global_desc">Pesan di sini terlihat oleh semua pengguna online. Bagikan karya, bahas kreator, atau sapa teman baru.</string>
+    <string name="chat_welcome_global_closed_desc">Pengiriman di ruang publik sedang dijeda. Kamu tetap bisa melihat riwayat atau mengirim pesan pribadi.</string>
+    <string name="chat_welcome_dm_ice_title">Sapa untuk mulai mengobrol</string>
+    <string name="chat_welcome_dm_ice_sub">Kirim teks, foto, dan stiker secara real-time</string>
+    <string name="chat_welcome_dev_ice_title">Kirim masukan cepat</string>
+    <string name="chat_welcome_dev_ice_sub">Pilih awalan topik di bawah atau lampirkan tangkapan layar</string>
+    <string name="chat_welcome_global_ice_title">Ikut mengobrol</string>
+    <string name="chat_welcome_global_ice_sub">Ketuk sapaan, stiker, atau foto untuk memulai percakapan</string>
+    <string name="chat_welcome_quick_sticker_hint">Ketuk stiker untuk mengirim</string>
+    <string name="chat_welcome_action_sticker">Buka stiker</string>
+    <string name="chat_welcome_action_photo">Kirim foto</string>
+    <string name="chat_welcome_action_screenshot">Lampirkan tangkapan layar</string>
+    <string name="chat_welcome_prompt_hi">Halo 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">Salam kenal!</string>
+    <string name="chat_welcome_prompt_dm_how">Apa kabar?</string>
+    <string name="chat_welcome_prompt_artist_love">Suka banget sama karyamu!</string>
+    <string name="chat_welcome_prompt_artist_next">Ditunggu karya berikutnya!</string>
+    <string name="chat_welcome_prompt_dev_bug">[Laporan Bug] </string>
+    <string name="chat_welcome_prompt_dev_feature">[Saran Fitur] </string>
+    <string name="chat_welcome_prompt_dev_question">[Pertanyaan] </string>
+    <string name="chat_welcome_prompt_global_1">Halo semuanya 👋</string>
+    <string name="chat_welcome_prompt_global_2">Ada rekomendasi ilustrasi baru?</string>
+    <string name="chat_welcome_prompt_global_3">Berbagi karya favorit terbaru</string>
+    <string name="chat_welcome_send_unavailable">Belum bisa mengirim saat ini. Coba lagi nanti.</string>
+</resources>

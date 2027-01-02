@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">Профиль</string>
+    <string name="chat_welcome_recent_works">Недавние работы</string>
+    <string name="chat_welcome_stat_works">Работы</string>
+    <string name="chat_welcome_stat_following">Подписки</string>
+    <string name="chat_welcome_stat_bookmarks">Закладки</string>
+    <string name="chat_welcome_badge_developer">Разработчик</string>
+    <string name="chat_welcome_badge_official">Официальный</string>
+    <string name="chat_welcome_badge_volunteer">Участник</string>
+    <string name="chat_welcome_badge_request">Принимает заказы</string>
+    <string name="chat_welcome_dev_desc">Сообщите об ошибке или предложите идею. Скриншоты и шаги воспроизведения помогут быстрее найти причину.</string>
+    <string name="chat_welcome_global_tag">Общий чат</string>
+    <string name="chat_welcome_global_closed_tag">Отправка приостановлена</string>
+    <string name="chat_welcome_global_desc">Сообщения здесь видны всем пользователям онлайн. Делитесь работами, обсуждайте авторов или просто поприветствуйте других.</string>
+    <string name="chat_welcome_global_closed_desc">Отправка сообщений в общий чат временно приостановлена. История и личные сообщения по-прежнему доступны.</string>
+    <string name="chat_welcome_dm_ice_title">Поздоровайтесь, чтобы начать диалог</string>
+    <string name="chat_welcome_dm_ice_sub">Отправляйте текст, изображения и стикеры в реальном времени</string>
+    <string name="chat_welcome_dev_ice_title">Быстрая обратная связь</string>
+    <string name="chat_welcome_dev_ice_sub">Выберите тему ниже или сразу прикрепите скриншот</string>
+    <string name="chat_welcome_global_ice_title">Присоединяйтесь к беседе</string>
+    <string name="chat_welcome_global_ice_sub">Выберите фразу, стикер или фото, чтобы начать общение</string>
+    <string name="chat_welcome_quick_sticker_hint">Нажмите на стикер для отправки</string>
+    <string name="chat_welcome_action_sticker">Стикеры</string>
+    <string name="chat_welcome_action_photo">Отправить фото</string>
+    <string name="chat_welcome_action_screenshot">Прикрепить скриншот</string>
+    <string name="chat_welcome_prompt_hi">Привет 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">Приятно познакомиться!</string>
+    <string name="chat_welcome_prompt_dm_how">Как дела?</string>
+    <string name="chat_welcome_prompt_artist_love">Очень нравятся ваши работы!</string>
+    <string name="chat_welcome_prompt_artist_next">Жду ваших новых работ!</string>
+    <string name="chat_welcome_prompt_dev_bug">[Ошибка] </string>
+    <string name="chat_welcome_prompt_dev_feature">[Идея] </string>
+    <string name="chat_welcome_prompt_dev_question">[Вопрос] </string>
+    <string name="chat_welcome_prompt_global_1">Всем привет 👋</string>
+    <string name="chat_welcome_prompt_global_2">Есть интересные новые арты?</string>
+    <string name="chat_welcome_prompt_global_3">Делюсь недавней находкой</string>
+    <string name="chat_welcome_send_unavailable">Сейчас отправка недоступна. Попробуйте позже.</string>
+</resources>

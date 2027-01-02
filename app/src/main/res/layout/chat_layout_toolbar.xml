@@ -56,6 +56,48 @@
 
     </LinearLayout>
 
+    <!-- 1v1 正常态右侧对方头像快捷入口(48dp 热区 / 32dp 圆形头像,点击打开个人主页;
+         默认 GONE,仅 1v1 聊天且非多选模式时展示)。 -->
+    <FrameLayout
+        android:id="@+id/toolbar_peer_avatar_btn"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true"
+        android:contentDescription="@string/chat_welcome_view_profile"
+        android:focusable="true"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/toolbar_peer_avatar"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="center"
+            android:padding="1dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/chat_avatar_placeholder"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+            app:strokeColor="#66FFFFFF"
+            app:strokeWidth="1.5dp" />
+
+        <TextView
+            android:id="@+id/toolbar_peer_monogram"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:textColor="@color/always_white"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="F" />
+
+    </FrameLayout>
+
     <!-- 多选模式右侧快捷清空胶囊(默认 GONE,仅多选模式且已选≥1条时出现)。 -->
     <TextView
         android:id="@+id/toolbar_end_action"

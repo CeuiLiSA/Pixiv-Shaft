@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_welcome_view_profile">プロフィール</string>
+    <string name="chat_welcome_recent_works">最近の作品</string>
+    <string name="chat_welcome_stat_works">作品</string>
+    <string name="chat_welcome_stat_following">フォロー中</string>
+    <string name="chat_welcome_stat_bookmarks">公開ブックマーク</string>
+    <string name="chat_welcome_badge_developer">開発者</string>
+    <string name="chat_welcome_badge_official">公式</string>
+    <string name="chat_welcome_badge_volunteer">コントリビューター</string>
+    <string name="chat_welcome_badge_request">リクエスト受付中</string>
+    <string name="chat_welcome_dev_desc">不具合報告や機能要望をお送りいただけます。スクリーンショットや再現手順があると調査が早くなります。</string>
+    <string name="chat_welcome_global_tag">公開ルーム</string>
+    <string name="chat_welcome_global_closed_tag">投稿停止中</string>
+    <string name="chat_welcome_global_desc">ここのメッセージは全員に表示されます。作品の感想や雑談など気軽にどうぞ。</string>
+    <string name="chat_welcome_global_closed_desc">現在、公開ルームでの投稿は一時停止中です。履歴の閲覧や個別チャットは引き続き利用できます。</string>
+    <string name="chat_welcome_dm_ice_title">あいさつして会話を始めよう</string>
+    <string name="chat_welcome_dm_ice_sub">テキスト・画像・スタンプをリアルタイムに送信できます</string>
+    <string name="chat_welcome_dev_ice_title">フィードバックを送る</string>
+    <string name="chat_welcome_dev_ice_sub">テンプレートを選ぶか、スクリーンショットを添付できます</string>
+    <string name="chat_welcome_global_ice_title">トークに参加する</string>
+    <string name="chat_welcome_global_ice_sub">定型文やスタンプ、画像からすぐに参加できます</string>
+    <string name="chat_welcome_quick_sticker_hint">タップでスタンプ送信</string>
+    <string name="chat_welcome_action_sticker">スタンプ</string>
+    <string name="chat_welcome_action_photo">画像を送る</string>
+    <string name="chat_welcome_action_screenshot">スクショを添付</string>
+    <string name="chat_welcome_prompt_hi">こんにちは 👋</string>
+    <string name="chat_welcome_prompt_dm_meet">はじめまして！</string>
+    <string name="chat_welcome_prompt_dm_how">最近どうですか？</string>
+    <string name="chat_welcome_prompt_artist_love">作品とても素敵です！</string>
+    <string name="chat_welcome_prompt_artist_next">次回作も楽しみにしています！</string>
+    <string name="chat_welcome_prompt_dev_bug">【不具合報告】</string>
+    <string name="chat_welcome_prompt_dev_feature">【機能要望】</string>
+    <string name="chat_welcome_prompt_dev_question">【質問】</string>
+    <string name="chat_welcome_prompt_global_1">みなさんこんにちは 👋</string>
+    <string name="chat_welcome_prompt_global_2">最近のおすすめ作品ありますか？</string>
+    <string name="chat_welcome_prompt_global_3">お気に入りの作品を共有します</string>
+    <string name="chat_welcome_send_unavailable">現在送信できません。しばらくしてからお試しください。</string>
+</resources>
