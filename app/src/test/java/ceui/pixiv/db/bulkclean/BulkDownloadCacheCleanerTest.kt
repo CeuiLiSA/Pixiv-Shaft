@@ -59,6 +59,10 @@ class BulkDownloadCacheCleanerTest {
 
     private fun assertWalEstimate(rowCount: Int, payload: String) {
         val expectedBytes = payload.toByteArray(Charsets.UTF_8).size.toLong() * rowCount
+        val mainFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
+        val walFile = mainFile.resolveSibling("${mainFile.name}-wal")
+        val checkpointedBytes = mainFile.length()
+        val initialWalBytes = walFile.length()
         db.downloadDao().insertIgnoreAll((1..rowCount).map { i ->
             DownloadEntity().apply {
                 fileName = "$i.png"
@@ -66,8 +70,8 @@ class BulkDownloadCacheCleanerTest {
                 illustId = i.toLong()
             }
         })
-        val mainFileBytes = context.getDatabasePath(AppDatabase.DATABASE_NAME).length()
-        assertTrue("Fixture must keep the payload in WAL", mainFileBytes < expectedBytes)
+        assertEquals("Inserts must leave the checkpointed file size unchanged", checkpointedBytes, mainFile.length())
+        assertTrue("Inserts must append committed pages to the WAL", walFile.length() > initialWalBytes)
 
         val stats = BulkDownloadCacheCleaner.estimateStorageStats(context, CancellationSignal())
         assertEquals(rowCount, stats.downloadRecordsCount)
