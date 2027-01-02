@@ -58,6 +58,8 @@ sealed class FetchEvent {
         val mimeType: String,
         val reused: Boolean,
         val partial: Boolean,
+        val supplementRange: String? = null,
+        val noNewChapters: Boolean = false,
     )
     data class Errored(val message: String, val pageIndex: Int) : FetchEvent()
 

@@ -171,6 +171,57 @@ class MergedSeriesExportTest {
     }
 
     @Test
+    fun `migration 55 to 56 preserves legacy exports and indexes supplements`() {
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(RuntimeEnvironment.getApplication())
+            .callback(object : SupportSQLiteOpenHelper.Callback(54) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
+            val db = helper.writableDatabase
+            val migrations = AppDatabase.migrations().associateBy { it.startVersion }
+            migrations.getValue(54).migrate(db)
+            db.execSQL("INSERT INTO merged_series_export VALUES ('series',0,'old','h','c','oldDigest')")
+            migrations.getValue(55).migrate(db)
+            db.query("SELECT uri, chapterIds, supplementFor FROM merged_series_export").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("old", it.getString(0))
+                assertTrue(it.isNull(1))
+                assertTrue(it.isNull(2))
+            }
+            db.execSQL(
+                "INSERT INTO merged_series_export (scope,pending,uri,headerDigest,chapterDigests,fileDigest,chapterIds,supplementFor) " +
+                    "VALUES ('supplement',0,'new','h','c','newDigest','102','series')"
+            )
+            db.query("SELECT chapterIds FROM merged_series_export WHERE supplementFor = 'series'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("102", it.getString(0))
+            }
+        }
+    }
+
+    @Test
+    fun `a per-run policy and a publication failure exercise the real export without changing settings`() = runBlocking<Unit> {
+        val fixture = Fixture(OverwritePolicy.Replace)
+        val original = fixture.export("one", "two").uri.toFile()
+        val initial = original.readText()
+        val failure = IOException("debug publication test")
+
+        try {
+            fixture.export("one", "two", "three", beforePublish = { throw failure })
+            error("An interrupted publication returned a completion result")
+        } catch (e: IOException) {
+            assertSame(failure, e)
+        }
+        assertEquals(listOf(original), fixture.directory.listFiles()!!.toList())
+        assertEquals(initial, original.readText())
+
+        val updated = fixture.export("one", "two", "three", overwrite = OverwritePolicy.Rename)
+        assertTrue(updated.uri.toFile().readText().contains("three"))
+        assertEquals(initial, original.readText())
+    }
+
+    @Test
     fun `skip and replace honor a filename template that changes after adding chapters`() = runBlocking<Unit> {
         for (policy in listOf(OverwritePolicy.Skip, OverwritePolicy.Replace)) {
             val fixture = Fixture(policy)
@@ -271,6 +322,8 @@ class MergedSeriesExportTest {
         private val records = mutableMapOf<Pair<String, Boolean>, MergedSeriesExportRecord>()
         private val dao = object : MergedSeriesExportDao {
             override suspend fun find(scope: String, pending: Boolean) = records[scope to pending]
+
+            override suspend fun supplements(scope: String) = records.values.filter { it.supplementFor == scope }
             override suspend fun put(record: MergedSeriesExportRecord) {
                 if (!record.pending) recordFailure?.let { throw it }
                 records[record.scope to record.pending] = record
@@ -289,6 +342,8 @@ class MergedSeriesExportTest {
         suspend fun export(
             vararg texts: String,
             filename: String = "series.${format.extension}",
+            overwrite: OverwritePolicy? = null,
+            beforePublish: (() -> Unit)? = null,
         ): MergedSeriesExportResult {
             val chapters = texts.mapIndexed { index, text ->
                 MergedChapter.numbered(index + 1, "Chapter ${index + 1}", text, null)
@@ -303,6 +358,8 @@ class MergedSeriesExportTest {
                 partial = false,
                 forceExport = false,
                 checkSession = {},
+                overwrite = overwrite,
+                beforePublish = beforePublish,
                 onImage = { _, _ -> },
             )
             assertEquals(1, records.size)

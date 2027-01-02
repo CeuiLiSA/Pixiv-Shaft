@@ -64,7 +64,15 @@ interface MergedNovelWriter {
     )
 }
 
-data class MergedNovelPrefix(val file: File, val chapterCount: Int)
+data class MergedNovelPrefix(
+    val file: File,
+    val chapterCount: Int,
+    val includesPrefix: Boolean = true,
+) {
+    internal val chaptersToSkip: Int get() = if (includesPrefix) chapterCount else 0
+}
+
+internal class MergedNovelAppendUnavailable(cause: Exception? = null) : Exception(cause)
 
 /**
  * 合并下载的内容包：封面元数据 + 章节列表。chapter 的 text 已经做了 br→\n、
@@ -195,7 +203,7 @@ private object MergedTxtWriter : MergedNovelWriter {
                 }
                 append('\n').append("----------------------\n\n\n")
             }
-            content.chapters.drop(prefix?.chapterCount ?: 0).forEach { ch ->
+            content.chapters.drop(prefix?.chaptersToSkip ?: 0).forEach { ch ->
                 // 章节头独占一行、不加装饰符号 —— 阅读 App 才能用「^第N章」正则
                 // 自动拆章(#903)。装饰版 <===== 标题 =====> 没有软件认。
                 // 头行可能是截短版(见 MergedChapter.txtHeaderLine);截短过的把
@@ -240,7 +248,7 @@ private object MergedMarkdownWriter : MergedNovelWriter {
                 }
                 append("\n---\n")
             }
-            content.chapters.drop(prefix?.chapterCount ?: 0).forEach { ch ->
+            content.chapters.drop(prefix?.chaptersToSkip ?: 0).forEach { ch ->
                 append("\n## ").append(ch.title).append("\n\n")
                 ch.text.split('\n').forEach { line ->
                     val trimmed = line.trim()
@@ -476,6 +484,8 @@ private object MergedEpubWriter : MergedNovelWriter {
 
     private data class BundledImage(val fileName: String, val bytes: ByteArray)
 
+    private data class ArchivedPrefix(val html: String, val navPoints: String, val imageKeys: Set<String>)
+
     private class TokenizedChapter(
         val title: String,
         val tokens: List<ContentToken>,
@@ -495,6 +505,8 @@ private object MergedEpubWriter : MergedNovelWriter {
         val novelId = content.documentId.ifEmpty { System.currentTimeMillis().toString() }
         val author = content.author.orEmpty()
 
+        val archived = prefix?.takeUnless { it.includesPrefix }?.let(::inspectArchivedPrefix)
+        val archivedImages = archived?.imageKeys.orEmpty()
         val tokenized = content.chapters.map { ch ->
             val resolver: (ContentToken) -> String? =
                 ch.webNovel?.let { ImageResolver.of(it) } ?: { null }
@@ -512,7 +524,7 @@ private object MergedEpubWriter : MergedNovelWriter {
         for (ch in tokenized) {
             for (token in ch.tokens) {
                 val key = imageKey(token) ?: continue
-                if (images.containsKey(key)) continue
+                if (key in archivedImages || images.containsKey(key)) continue
                 val url = ch.resolver(token)
                 if (url.isNullOrEmpty()) {
                     timber.log.Timber.w("MergedEpubWriter: url is null for $key in ${ch.title}")
@@ -574,31 +586,65 @@ private object MergedEpubWriter : MergedNovelWriter {
         }
 
         if (requireImages) {
-            val missing = tokenized.flatMap { it.tokens }.mapNotNull(::imageKey).toSet() - images.keys
+            val missing = tokenized.flatMap { it.tokens }.mapNotNull(::imageKey).toSet() - images.keys - archivedImages
             check(missing.isEmpty()) { context.getString(ceui.lisa.R.string.merge_novel_missing_images, missing.size) }
         }
 
-        val opf = buildContentOpf(novelId, title, author, images.keys)
-        val ncx = buildTocNcx(novelId, title, tokenized)
+        val imageKeys = archivedImages + images.keys
+        val opf = buildContentOpf(novelId, title, author, imageKeys)
+        val ncx = buildTocNcx(
+            novelId,
+            title,
+            tokenized,
+            precedingPoints = archived?.navPoints.orEmpty(),
+            startIndex = if (archived != null) checkNotNull(prefix).chapterCount else 0,
+        )
 
         output { out ->
             val previousEntries = prefix?.file?.let(::ZipFile)
             previousEntries.use { previous ->
-                val oldHtml = previous?.readMember("OEBPS/content.xhtml")?.toString(Charsets.UTF_8)
+                val oldHtml = archived?.html ?: previous?.readMember("OEBPS/content.xhtml")?.toString(Charsets.UTF_8)
                 val count = prefix?.chapterCount ?: 0
                 val chapterHtml = if (oldHtml != null && oldHtml.endsWith(HTML_END)) {
                     buildString {
                         append(oldHtml.removeSuffix(HTML_END))
-                        appendChapters(tokenized.drop(count), images, startIndex = count)
+                        appendChapters(tokenized.drop(prefix?.chaptersToSkip ?: 0), imageKeys, startIndex = count)
                         append(HTML_END)
                     }
                 } else {
-                    buildChapterXhtml(title, author, content.sourceUrl, content.caption, tokenized, images)
+                    buildChapterXhtml(title, author, content.sourceUrl, content.caption, tokenized, imageKeys)
                 }
-                writeArchive(out, previous, opf, ncx, chapterHtml, images.values)
+                writeArchive(out, previous, opf, ncx, chapterHtml, images.values, archivedImages)
             }
         }
     }
+
+    private fun inspectArchivedPrefix(prefix: MergedNovelPrefix): ArchivedPrefix {
+        try {
+            return ZipFile(prefix.file).use { zip ->
+                val html = zip.readMember("OEBPS/content.xhtml")?.toString(Charsets.UTF_8)
+                val ncx = zip.readMember("OEBPS/toc.ncx")?.toString(Charsets.UTF_8)
+                val navPoints = ncx?.substringAfter("<navMap>", "")?.substringBefore("</navMap>", "")?.trim()
+                val anchors = Regex("""<h2 id="ch(\d+)">""").findAll(html.orEmpty()).map { it.groupValues[1] }.toList()
+                val navAnchors = Regex("""src="content\.xhtml#ch(\d+)\b""").findAll(navPoints.orEmpty())
+                    .map { it.groupValues[1] }.toList()
+                val expected = (1..prefix.chapterCount).map(Int::toString)
+                if (html == null || !html.endsWith(HTML_END) || navPoints == null ||
+                    anchors != expected || navAnchors != expected
+                ) {
+                    throw MergedNovelAppendUnavailable()
+                }
+                val imageKeys = zip.entries().asSequence().mapNotNull {
+                    ARCHIVE_IMAGE.matchEntire(it.name)?.groupValues?.get(1)
+                }.toSet()
+                ArchivedPrefix(html, navPoints, imageKeys)
+            }
+        } catch (e: java.io.IOException) {
+            throw MergedNovelAppendUnavailable(e)
+        }
+    }
+
+    private val ARCHIVE_IMAGE = Regex("""OEBPS/images/((?:uploaded_\d+|pixiv_\d+_\d+))\.jpg""")
 
     private fun writeArchive(
         out: OutputStream,
@@ -607,6 +653,7 @@ private object MergedEpubWriter : MergedNovelWriter {
         ncx: String,
         chapterHtml: String,
         images: Collection<BundledImage>,
+        archivedImages: Set<String>,
     ) {
         ZipOutputStream(out).use { zip ->
             storeEntry(zip, "mimetype", "application/epub+zip".toByteArray(Charsets.US_ASCII))
@@ -614,6 +661,13 @@ private object MergedEpubWriter : MergedNovelWriter {
             deflateEntry(zip, "OEBPS/content.opf", opf.toByteArray(Charsets.UTF_8))
             deflateEntry(zip, "OEBPS/toc.ncx", ncx.toByteArray(Charsets.UTF_8))
             deflateEntry(zip, "OEBPS/content.xhtml", chapterHtml.toByteArray(Charsets.UTF_8))
+            for (key in archivedImages) {
+                val path = "OEBPS/images/$key.jpg"
+                val original = checkNotNull(previous)
+                zip.putNextEntry(ZipEntry(path).apply { time = 0L })
+                original.getInputStream(original.getEntry(path)).use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
             for (image in images) {
                 val path = "OEBPS/images/${image.fileName}"
                 val existing = previous?.readMember(path)?.takeIf { it.contentEquals(image.bytes) }
@@ -637,7 +691,7 @@ private object MergedEpubWriter : MergedNovelWriter {
         sourceUrl: String?,
         caption: String?,
         chapters: List<TokenizedChapter>,
-        images: Map<String, BundledImage>,
+        images: Set<String>,
     ): String {
         val body = buildString {
             append("<h1>").append(escape(title)).append("</h1>\n")
@@ -681,7 +735,7 @@ $body$HTML_END"""
 
     private fun StringBuilder.appendChapters(
         chapters: List<TokenizedChapter>,
-        images: Map<String, BundledImage>,
+        images: Set<String>,
         startIndex: Int,
     ) {
         chapters.forEachIndexed { index, ch ->
@@ -701,7 +755,7 @@ $body$HTML_END"""
                     }
                     is ContentToken.PixivImage -> {
                         val key = imageKey(token)
-                        if (key != null && images.containsKey(key)) {
+                        if (key != null && key in images) {
                             append("<p class=\"image\"><img src=\"images/").append(key)
                                 .append(".jpg\" alt=\"pixiv ").append(token.illustId)
                                 .append("\"/></p>\n")
@@ -714,7 +768,7 @@ $body$HTML_END"""
                     }
                     is ContentToken.UploadedImage -> {
                         val key = imageKey(token)
-                        if (key != null && images.containsKey(key)) {
+                        if (key != null && key in images) {
                             append("<p class=\"image\"><img src=\"images/").append(key)
                                 .append(".jpg\" alt=\"uploaded ").append(token.imageId)
                                 .append("\"/></p>\n")
@@ -766,19 +820,27 @@ $body$HTML_END"""
 """
     }
 
-    private fun buildTocNcx(novelId: String, title: String, chapters: List<TokenizedChapter>): String {
-        val navPoints = if (chapters.isEmpty()) {
+    private fun buildTocNcx(
+        novelId: String,
+        title: String,
+        chapters: List<TokenizedChapter>,
+        precedingPoints: String,
+        startIndex: Int,
+    ): String {
+        val navPoints = if (chapters.isEmpty() && precedingPoints.isEmpty()) {
             """<navPoint id="p1" playOrder="1">
               <navLabel><text>${escape(title)}</text></navLabel>
               <content src="content.xhtml"/>
             </navPoint>"""
         } else {
-            chapters.mapIndexed { index, ch ->
-                """<navPoint id="p${index + 1}" playOrder="${index + 1}">
+            val newPoints = chapters.mapIndexed { index, ch ->
+                val position = startIndex + index + 1
+                """<navPoint id="p$position" playOrder="$position">
               <navLabel><text>${escape(ch.title)}</text></navLabel>
-              <content src="content.xhtml#ch${index + 1}"/>
+              <content src="content.xhtml#ch$position"/>
             </navPoint>"""
-            }.joinToString("\n    ")
+            }
+            (listOf(precedingPoints).filter(String::isNotEmpty) + newPoints).joinToString("\n    ")
         }
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">

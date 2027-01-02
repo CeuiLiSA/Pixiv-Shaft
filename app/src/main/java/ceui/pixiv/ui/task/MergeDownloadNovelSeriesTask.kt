@@ -2,22 +2,19 @@ package ceui.pixiv.ui.task
 
 import android.content.Context
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
-import ceui.lisa.fragments.WebNovelParser
-import ceui.lisa.http.fromJson
 import ceui.loxia.Novel
-import ceui.pixiv.api.API
 import ceui.pixiv.api.model.NovelSeriesDetail
-import ceui.pixiv.api.model.NovelSeriesResp
 import ceui.pixiv.api.model.WebNovel
 import ceui.pixiv.download.config.DownloadItems
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.ui.bulk.FetchEvent
+import ceui.pixiv.ui.novel.NovelSeriesContentSource
 import ceui.pixiv.ui.novel.reader.export.ExportFormat
 import ceui.pixiv.ui.novel.reader.export.MergedChapter
 import ceui.pixiv.ui.novel.reader.export.MergedNovelContent
 import ceui.pixiv.ui.novel.reader.export.MergedSeriesExport
+import ceui.pixiv.ui.novel.reader.export.MergedSeriesExportTarget
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,13 +26,11 @@ import kotlinx.coroutines.flow.flowOn
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
-import javax.inject.Provider
 import javax.inject.Singleton
 
 @Singleton
 class MergeDownloadNovelSeriesTask @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val api: Provider<API>,
     private val sessionManager: SessionManager,
     private val settingsProvider: SettingsProvider,
     private val exports: MergedSeriesExport,
@@ -46,8 +41,10 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
         seriesDetail: NovelSeriesDetail,
         format: ExportFormat,
         stopSignal: AtomicBoolean,
+        source: NovelSeriesContentSource,
         allowAutoEpub: Boolean = false,
         forceExport: Boolean = false,
+        exportTarget: ((ExportFormat) -> MergedSeriesExportTarget)? = null,
         confirmFormat: (suspend (ExportFormat) -> ExportFormat?)? = null,
     ): Flow<FetchEvent> {
         val account = sessionManager.loggedInUid
@@ -59,7 +56,17 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
                 return@flow
             }
             try {
-                merge(account, seriesDetail, format, stopSignal, allowAutoEpub, forceExport, confirmFormat) {
+                merge(
+                    account,
+                    seriesDetail,
+                    format,
+                    stopSignal,
+                    allowAutoEpub,
+                    forceExport,
+                    source,
+                    exportTarget,
+                    confirmFormat,
+                ) {
                     check(sessionManager.loggedInUid == account) {
                         context.getString(R.string.merge_novel_account_changed)
                     }
@@ -77,6 +84,8 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
         stopSignal: AtomicBoolean,
         allowAutoEpub: Boolean,
         forceExport: Boolean,
+        source: NovelSeriesContentSource,
+        exportTarget: ((ExportFormat) -> MergedSeriesExportTarget)?,
         confirmFormat: (suspend (ExportFormat) -> ExportFormat?)?,
         checkSession: () -> Unit,
     ) {
@@ -88,18 +97,69 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
             subtitle = "/novel/series/$seriesId",
         ))
 
-        val (freshDetail, novels) = fetchCatalogue(seriesDetail, stopSignal, checkSession)
-        val chapters = mutableListOf<MergedChapter>()
-        val chapterIds = mutableListOf<Long>()
-        for ((index, novel) in novels.withIndex()) {
+        val (freshDetail, novels) = fetchCatalogue(seriesDetail, source, stopSignal, checkSession)
+        val catalogue = novels.map { it.id }
+        if (catalogue.isEmpty() || stopSignal.get()) {
+            emit(FetchEvent.Errored(context.getString(R.string.merge_download_failed_empty), 0))
+            return
+        }
+        fun targetFor(selected: ExportFormat, count: Int = catalogue.size): MergedSeriesExportTarget =
+            exportTarget?.invoke(selected) ?: MergedSeriesExportTarget(
+                DownloadItems.novelSeriesMergeDestination(
+                    seriesDetail = freshDetail,
+                    chapterCount = count,
+                    ext = selected.extension,
+                    r18 = novels.any { (it.x_restrict ?: 0) > 0 },
+                ),
+                useDirectoryTemplate = true,
+            )
+
+        var effectiveFormat = format
+        var target = targetFor(format)
+        var sync = if (forceExport) null else exports.planSync(account, seriesId, format, target, catalogue)
+        val autoEpub = allowAutoEpub && format == ExportFormat.Txt &&
+            settingsProvider.current()?.isDefaultNovelExportEpubOnImages == true
+        if (autoEpub && sync?.original == null && sync?.unchanged == null && !forceExport) {
+            val epubTarget = targetFor(ExportFormat.Epub)
+            val epub = exports.planSync(account, seriesId, ExportFormat.Epub, epubTarget, catalogue)
+            if (epub.original != null) {
+                sync = epub
+                target = epubTarget
+                effectiveFormat = ExportFormat.Epub
+            }
+        }
+        checkSession()
+        sync?.unchanged?.let {
+            emit(
+                FetchEvent.Done(
+                    total = 0,
+                    elapsedMs = System.currentTimeMillis() - startedAt,
+                    pageCount = 0,
+                    export = FetchEvent.ExportedFile(
+                        it.uri,
+                        it.filename,
+                        effectiveFormat.mimeType,
+                        reused = true,
+                        partial = false,
+                        supplementRange = it.supplementRange,
+                        noNewChapters = true,
+                    ),
+                )
+            )
+            return
+        }
+
+        val positions = sync?.missing ?: catalogue.indices.toList()
+        val fetched = linkedMapOf<Int, MergedChapter>()
+        for ((offset, index) in positions.withIndex()) {
             if (stopSignal.get()) break
-            checkSession()
+            val novel = novels[index]
             val position = index + 1
+            checkSession()
             emit(FetchEvent.Networking(position, "/v1/novel/text?id=${novel.id}"))
             val started = System.currentTimeMillis()
             val webNovel = try {
-                WebNovelParser.parsePixivObject(api.get().getNovelText(novel.id))?.novel
-                    ?.takeIf { it.text != null }
+                source.chapter(novel.id)?.takeIf { it.text != null }
                     ?: error(context.getString(R.string.merge_novel_chapter_unavailable, position))
             } catch (e: CancellationException) {
                 throw e
@@ -107,55 +167,67 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
                 throw IllegalStateException(context.getString(R.string.merge_novel_chapter_unavailable, position), e)
             }
             checkSession()
-            chapters += MergedChapter.numbered(
+            fetched[index] = MergedChapter.numbered(
                 position = position,
                 rawTitle = novel.title.orEmpty(),
                 text = DownloadNovelTask.replaceBrWithNewLine(webNovel.text),
                 webNovel = webNovel,
             )
-            chapterIds += novel.id
             emit(FetchEvent.ChapterMerged(position, novels.size, novel.title.orEmpty(), System.currentTimeMillis() - started))
-            if (position < novels.size && !stopSignal.get()) {
+            if (offset < positions.lastIndex && !stopSignal.get()) {
                 emit(FetchEvent.RateLimit(CHAPTER_DELAY_MS))
                 delay(CHAPTER_DELAY_MS)
             }
         }
 
-        if (chapters.isEmpty()) {
+        if (fetched.isEmpty()) {
             emit(FetchEvent.Errored(context.getString(R.string.merge_download_failed_empty), 0))
             return
         }
 
-        var effectiveFormat = format
-        if (allowAutoEpub && format == ExportFormat.Txt &&
-            settingsProvider.current()?.isDefaultNovelExportEpubOnImages == true &&
-            chapters.any { it.webNovel?.let(::hasIllustrations) == true }
+        if (autoEpub && effectiveFormat == ExportFormat.Txt && sync?.original == null &&
+            positions.size == catalogue.size && fetched.values.any { it.webNovel?.let(::hasIllustrations) == true }
         ) {
             effectiveFormat = confirmFormat?.invoke(format) ?: run {
-                emit(FetchEvent.Errored(context.getString(R.string.merge_novel_no_output), chapters.size))
+                emit(FetchEvent.Errored(context.getString(R.string.merge_novel_no_output), fetched.size))
                 return
+            }
+            if (effectiveFormat != format) {
+                target = targetFor(effectiveFormat)
+                sync = null
             }
         }
 
-        val partial = chapters.size < novels.size
-        val destination = DownloadItems.novelSeriesMergeDestination(
-            seriesDetail = freshDetail,
-            chapterCount = chapters.size,
-            ext = effectiveFormat.extension,
-            r18 = novels.any { (it.x_restrict ?: 0) > 0 },
-        )
+        val partial = fetched.size < positions.size
+        if (partial && (sync == null || sync.missing.size == catalogue.size)) {
+            target = targetFor(effectiveFormat, fetched.size)
+        }
+        val chapters = fetched.values.toList()
+        val chapterIds = fetched.keys.map { catalogue[it] }
         val content = MergedNovelContent(
             displayTitle = freshDetail.title.orEmpty(),
             author = freshDetail.user?.name,
-            sourceUrl = "https://www.pixiv.net/novel/series/$seriesId",
+            sourceUrl = source.seriesUrl(seriesId),
             caption = freshDetail.caption,
             chapters = chapters,
             documentId = "novel_series_$seriesId",
         )
-        emit(FetchEvent.WritingFile(destination.filename))
+        emit(FetchEvent.WritingFile(target.path.filename))
         val output = exports.export(
-            account, seriesId, effectiveFormat, destination, content, chapterIds,
-            partial, forceExport, checkSession,
+            accountId = account,
+            seriesId = seriesId,
+            format = effectiveFormat,
+            destination = target.path,
+            content = content,
+            chapterIds = chapterIds,
+            partial = partial,
+            forceExport = forceExport,
+            checkSession = checkSession,
+            overwrite = target.overwrite,
+            beforePublish = target.beforePublish,
+            sync = sync,
+            catalogue = catalogue,
+            useDirectoryTemplate = target.useDirectoryTemplate,
         ) { key, bytes ->
             emit(FetchEvent.ImageFetched(key, bytes))
         }
@@ -172,12 +244,14 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
                 effectiveFormat.mimeType,
                 output.reused,
                 partial,
+                supplementRange = output.supplementRange,
             ),
         ))
     }
 
     private suspend fun FlowCollector<FetchEvent>.fetchCatalogue(
         detail: NovelSeriesDetail,
+        source: NovelSeriesContentSource,
         stopSignal: AtomicBoolean,
         checkSession: () -> Unit,
     ): Pair<NovelSeriesDetail, List<Novel>> {
@@ -194,12 +268,7 @@ class MergeDownloadNovelSeriesTask @Inject constructor(
             emit(FetchEvent.Networking(index, "/v1/novel/series?series_id=${detail.id}"))
             val started = System.currentTimeMillis()
             val url = next
-            val response = if (url == null) {
-                api.get().getNovelSeries(detail.id)
-            } else {
-                api.get().generalGet(url).fromJson(Shaft.sGson, NovelSeriesResp::class.java)
-                    ?: error(context.getString(R.string.merge_novel_directory_incomplete))
-            }
+            val response = source.page(detail.id, url)
             checkSession()
             if (url == null) {
                 response.novel_series_detail?.let {

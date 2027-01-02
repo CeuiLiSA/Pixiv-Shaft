@@ -939,7 +939,14 @@
     <string name="series_download_all_separate">Download all (separate)</string>
     <string name="series_download_all_separate_desc">Download every chapter as its own file</string>
     <string name="series_download_merge_one">Merge into one</string>
-    <string name="series_download_merge_one_desc">Merge all chapters into a single file</string>
+    <string name="series_download_merge_one_desc">Update the collection with new chapters</string>
+    <string name="series_download_rebuild_merge">Verify and rebuild collection</string>
+    <string name="series_download_rebuild_merge_desc">Fetch all chapters again and rebuild the collection</string>
+    <string name="merge_novel_rebuild_required">The original collection cannot be read or has no usable chapter record. Use Verify and rebuild collection.</string>
+    <string name="merge_novel_supplement_filename">Supplement</string>
+    <string name="merge_novel_supplement_written">Original collection unchanged. Saved chapters %1$s as a supplement.</string>
+    <string name="merge_novel_supplement_current">No new chapters. The original is unchanged. Chapters %1$s are already in a supplement.</string>
+    <string name="merge_novel_no_new_chapters">No new chapters</string>
     <string name="merge_download_failed_empty">Series is still loading, please try again later</string>
     <string name="cross_series_download_options_title">Download author\'s novel series</string>
     <string name="cross_series_download_pick">Pick series</string>

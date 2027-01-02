@@ -978,7 +978,14 @@
     <string name="series_download_all_separate">批量下载</string>
     <string name="series_download_all_separate_desc">全部章节分别作为独立文件下载</string>
     <string name="series_download_merge_one">合并下载</string>
-    <string name="series_download_merge_one_desc">所有章节合并为一个文件</string>
+    <string name="series_download_merge_one_desc">按新增章节更新合集</string>
+    <string name="series_download_rebuild_merge">校验并重建合集</string>
+    <string name="series_download_rebuild_merge_desc">重新获取所有章节并重建合集</string>
+    <string name="merge_novel_rebuild_required">当前合集缺少可用的章节记录，或原文件已无法读取。请使用「校验并重建合集」。</string>
+    <string name="merge_novel_supplement_filename">补章</string>
+    <string name="merge_novel_supplement_written">原合集未更新，已另存补章（第 %1$s 章）</string>
+    <string name="merge_novel_supplement_current">未发现新增章节。原合集未更新，已有补章（第 %1$s 章）</string>
+    <string name="merge_novel_no_new_chapters">未发现新增章节</string>
     <string name="merge_download_failed_empty">系列尚未加载完成，请稍候再试</string>
     <!-- Cross-series download (FragmentNovelSeries 页顶 Toolbar 下载按钮) -->
     <string name="cross_series_download_options_title">下载作者小说系列</string>

@@ -282,19 +282,24 @@ class FetchProgressDialog : DialogFragment(R.layout.dialog_fetch_progress) {
             is FetchEvent.Done -> {
                 phase = Phase.DONE
                 val export = e.export
+                val supplementRange = export?.supplementRange
                 val title = when {
-                    export?.reused == true -> R.string.merge_novel_already_current
-                    export?.partial == true -> R.string.merge_novel_partial_written
-                    else -> config.doneTitleRes
+                    export?.noNewChapters == true && supplementRange != null ->
+                        getString(R.string.merge_novel_supplement_current, supplementRange)
+                    export?.noNewChapters == true -> getString(R.string.merge_novel_no_new_chapters)
+                    supplementRange != null -> getString(R.string.merge_novel_supplement_written, supplementRange)
+                    export?.reused == true -> getString(R.string.merge_novel_already_current)
+                    export?.partial == true -> getString(R.string.merge_novel_partial_written)
+                    else -> getString(config.doneTitleRes)
                 }
-                phaseDetail = if (export != null) getString(title) else "completed"
+                phaseDetail = if (export != null) title else "completed"
                 totalSoFar = e.total
                 // 用 fetcher 上报的精确 elapsed，避免和 dialog 本地的 startedAt 漂移
                 frozenElapsedMs = e.elapsedMs
                 if (viewAlive) {
                     appendLine("")
                     appendLine("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-                    appendLine(getString(title))
+                    appendLine(title)
                     export?.let { appendLine(it.filename) }
                     appendLine("")
                     appendLine(getString(config.doneTotalRes, e.total))

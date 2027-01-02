@@ -939,7 +939,14 @@
     <string name="series_download_all_separate">Toplu indir</string>
     <string name="series_download_all_separate_desc">Tüm bölümler ayrı birer dosya olarak indirilir</string>
     <string name="series_download_merge_one">Birleştirerek indir</string>
-    <string name="series_download_merge_one_desc">Tüm bölümler tek bir dosyada birleştirilir</string>
+    <string name="series_download_merge_one_desc">Koleksiyonu yeni bölümlerle güncelle</string>
+    <string name="series_download_rebuild_merge">Koleksiyonu doğrula ve yeniden oluştur</string>
+    <string name="series_download_rebuild_merge_desc">Tüm bölümleri yeniden getir ve koleksiyonu oluştur</string>
+    <string name="merge_novel_rebuild_required">Özgün koleksiyon okunamıyor veya bölüm kaydı yok. Koleksiyonu doğrula ve yeniden oluştur seçeneğini kullanın.</string>
+    <string name="merge_novel_supplement_filename">Ek bölümler</string>
+    <string name="merge_novel_supplement_written">Özgün koleksiyon güncellenmedi. %1$s. bölümler ayrı dosyada kaydedildi.</string>
+    <string name="merge_novel_supplement_current">Yeni bölüm yok. Özgün koleksiyon değişmedi. %1$s. bölümler ek dosyada var.</string>
+    <string name="merge_novel_no_new_chapters">Yeni bölüm yok</string>
     <string name="merge_download_failed_empty">Seri henüz yüklenmedi, lütfen daha sonra tekrar deneyin</string>
     <string name="cross_series_download_options_title">Yazarın roman serilerini indir</string>
     <string name="cross_series_download_pick">Seri seç</string>

@@ -31,11 +31,30 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
+data class MergedSeriesExportTarget(
+    val path: RelativePath,
+    val overwrite: OverwritePolicy? = null,
+    val beforePublish: (() -> Unit)? = null,
+    val useDirectoryTemplate: Boolean = false,
+)
+
 internal data class MergedSeriesExportResult(
     val uri: Uri,
     val filename: String,
     val reused: Boolean,
     val retainedPrevious: Boolean,
+    val supplementRange: String? = null,
+    val noNewChapters: Boolean = false,
+)
+
+internal data class MergedSeriesSync(
+    val scope: String,
+    val storage: StorageChoice,
+    val overwrite: OverwritePolicy,
+    val original: MergedSeriesExportRecord?,
+    val originalIds: List<Long>,
+    val missing: List<Int>,
+    val unchanged: MergedSeriesExportResult? = null,
 )
 
 internal data class MergedSeriesUpdate(
@@ -82,6 +101,74 @@ class MergedSeriesExport internal constructor(
     private val resolver get() = context.contentResolver
     private val publicationLock = Mutex()
 
+    internal suspend fun planSync(
+        accountId: Long,
+        seriesId: Long,
+        format: ExportFormat,
+        target: MergedSeriesExportTarget,
+        catalogue: List<Long>,
+    ): MergedSeriesSync {
+        val location = resolveLocation()
+        val destination = FsSanitizer.clean(target.path)
+        val legacyScope = exportScope(accountId, seriesId, format, location.storage, destination.directory.joinToString("/"))
+        val scope = if (target.useDirectoryTemplate) {
+            exportScope(accountId, seriesId, format, location.storage, directoryTemplate(location))
+        } else {
+            legacyScope
+        }
+        val original = previousExport(scope, destination, location.storage)
+            ?: legacyScope.takeIf { it != scope }?.let { previousExport(it, destination, location.storage) }
+        val originalIds = original?.orderedIds()
+        check(original == null || originalIds != null) {
+            context.getString(R.string.merge_novel_rebuild_required)
+        }
+        val knownIds = originalIds.orEmpty()
+        val knownSet = knownIds.toSet()
+        val outsideOriginal = catalogue.toSet() - knownSet
+        val verifiedSupplements = dao.supplements(scope)
+            .filter { it.orderedIds().orEmpty().any { id -> id in outsideOriginal } }
+            .groupBy { it.scope }.values
+            .mapNotNull { records ->
+                val pending = records.firstOrNull { it.pending }
+                if (pending != null) {
+                    if (matches(Uri.parse(pending.uri), pending.fileDigest)) {
+                        dao.publish(pending)
+                        return@mapNotNull pending.copy(pending = false)
+                    }
+                    dao.clearPending(pending.scope)
+                }
+                records.firstOrNull { !it.pending && matches(Uri.parse(it.uri), it.fileDigest) }
+            }
+        val covered = knownSet.toMutableSet()
+        verifiedSupplements.forEach { covered.addAll(it.orderedIds().orEmpty()) }
+        val missing = catalogue.indices.filter { catalogue[it] !in covered }
+        val unchanged = if (catalogue.isNotEmpty() && missing.isEmpty()) {
+            val supplement = verifiedSupplements.maxByOrNull { record ->
+                catalogue.indexOfLast { it in record.orderedIds().orEmpty() }
+            }
+            val current = supplement ?: original?.takeIf { matches(Uri.parse(it.uri), it.fileDigest) }
+            checkNotNull(current) { context.getString(R.string.merge_novel_rebuild_required) }
+            val ranges = supplement?.orderedIds()?.toSet()?.let { ids ->
+                chapterRange(catalogue.indices.filter { catalogue[it] in ids })
+            }
+            result(Uri.parse(current.uri), destination.filename, reused = true).copy(
+                supplementRange = ranges?.takeIf { it.isNotEmpty() },
+                noNewChapters = true,
+            )
+        } else {
+            null
+        }
+        return MergedSeriesSync(
+            scope,
+            location.storage,
+            target.overwrite ?: location.overwrite,
+            original,
+            knownIds,
+            missing,
+            unchanged,
+        )
+    }
+
     internal suspend fun export(
         accountId: Long,
         seriesId: Long,
@@ -92,29 +179,99 @@ class MergedSeriesExport internal constructor(
         partial: Boolean,
         forceExport: Boolean,
         checkSession: () -> Unit,
+        overwrite: OverwritePolicy? = null,
+        beforePublish: (() -> Unit)? = null,
+        sync: MergedSeriesSync? = null,
+        catalogue: List<Long> = chapterIds,
+        useDirectoryTemplate: Boolean = false,
         onImage: suspend (String, Int) -> Unit,
     ): MergedSeriesExportResult {
         val location = resolveLocation()
-        val storage = location.storage
+        val storage = sync?.storage ?: location.storage
+        val policy = sync?.overwrite ?: overwrite ?: location.overwrite
         val cleanDestination = FsSanitizer.clean(destination)
-        val scope = digestParts(
-            accountId.toString(),
-            seriesId.toString(),
-            format.extension,
-            storage.toString(),
-            cleanDestination.directory.joinToString("/"),
-        )
+        val legacyScope = exportScope(accountId, seriesId, format, storage, cleanDestination.directory.joinToString("/"))
+        val scope = sync?.scope ?: if (useDirectoryTemplate) {
+            exportScope(accountId, seriesId, format, storage, directoryTemplate(location))
+        } else {
+            legacyScope
+        }
         // Reusing file fragments requires matching the renderer's structural version.
         val header = digestParts("1", content.displayTitle, content.author, content.sourceUrl, content.caption)
+        check(chapterIds.size == content.chapters.size)
         val chapters = chapterIds.zip(content.chapters) { id, chapter ->
             digestParts(id.toString(), chapter.title, chapter.text)
         }
-        val previous = if (partial) null else previousExport(scope, cleanDestination, storage)
-        val source = previous?.let { snapshot(it) }
+        if (sync != null && (sync.original != null || sync.missing.size != catalogue.size)) {
+            val original = sync.original
+            if (!partial && original != null && format != ExportFormat.Pdf &&
+                original.headerDigest == header && catalogue == sync.originalIds + chapterIds
+            ) {
+                val source = snapshot(original)
+                if (source != null) {
+                    try {
+                        val record = newRecord(
+                            scope,
+                            header,
+                            original.chapterDigests.split(",") + chapters,
+                            catalogue,
+                        )
+                        val updated = withStage {
+                            try {
+                                render(
+                                    it,
+                                    format,
+                                    content,
+                                    MergedNovelPrefix(source, sync.originalIds.size, includesPrefix = false),
+                                    partial,
+                                    onImage,
+                                )
+                            } catch (e: MergedNovelAppendUnavailable) {
+                                Timber.w(e, "Cannot append to the previous merged novel export")
+                                return@withStage null
+                            }
+                            publishStage(
+                                it, destination, storage, format, record,
+                                original.takeIf { policy != OverwritePolicy.Rename },
+                                checkSession, beforePublish, requireReplacement = true,
+                            )
+                        }
+                        if (updated != null) return updated
+                    } finally {
+                        source.delete()
+                    }
+                }
+            }
 
+            val range = chapterRange(sync.missing.take(chapterIds.size))
+            val extension = ".${format.extension}"
+            val stem = destination.filename.removeSuffix(extension)
+            val label = context.getString(R.string.merge_novel_supplement_filename)
+            val supplement = RelativePath(destination.directory + "$label $range - $stem$extension")
+            val record = newRecord(
+                digestParts(scope, "supplement", chapterIds.joinToString(",")),
+                header,
+                chapters,
+                chapterIds,
+                supplementFor = scope,
+            )
+            return withStage {
+                render(it, format, content, null, partial, onImage)
+                checkNotNull(publishStage(it, supplement, storage, format, record, null, checkSession, beforePublish))
+                    .copy(supplementRange = range)
+            }
+        }
+
+        val previous = if (partial) {
+            null
+        } else {
+            previousExport(scope, cleanDestination, storage)
+                ?: legacyScope.takeIf { it != scope }?.let { previousExport(it, cleanDestination, storage) }
+        }
+        val source = previous?.let(::snapshot)
         try {
             val plan = planMergedSeriesUpdate(
-                location.overwrite,
+                policy,
                 previous?.takeIf { source != null }?.chapterDigests?.split(","),
                 chapters,
                 previous?.headerDigest == header,
@@ -124,83 +281,143 @@ class MergedSeriesExport internal constructor(
                 return result(Uri.parse(previous.uri), destination.filename, reused = true)
             }
 
-            val stage = File.createTempFile("series-export-", ".part", context.cacheDir)
-            try {
-                val prefix = source?.takeIf { plan.prefixCount > 0 && format != ExportFormat.Pdf }
+            return withStage { stage ->
+                val prefix = source?.takeIf { !forceExport && plan.prefixCount > 0 && format != ExportFormat.Pdf }
                     ?.let { MergedNovelPrefix(it, plan.prefixCount) }
-                if (source != null && plan.prefixCount == chapters.size && format != ExportFormat.Epub) {
+                if (!forceExport && source != null && plan.prefixCount == chapters.size && format != ExportFormat.Epub) {
                     source.copyTo(stage, overwrite = true)
                 } else {
-                    MergedNovelWriters.forFormat(format).render(
-                        context,
-                        content,
-                        prefix,
-                        requireImages = !partial,
-                        retryPolicy = EpubImageRetryPolicy.Batch(),
-                        onImageBundled = onImage,
-                    ) { write -> stage.outputStream().buffered().use(write) }
+                    render(stage, format, content, prefix, partial, onImage)
                 }
-                check(stage.length() > 0L) { context.getString(R.string.merge_novel_empty_output) }
-                val fileDigest = stage.inputStream().use { it.sha256() }
-                if (!forceExport && plan.reuseWholeFile && previous != null && previous.fileDigest == fileDigest) {
+                if (!forceExport && plan.reuseWholeFile && previous != null &&
+                    stage.inputStream().use { it.sha256() } == previous.fileDigest
+                ) {
                     checkSession()
-                    return result(Uri.parse(previous.uri), destination.filename, reused = true)
+                    return@withStage result(Uri.parse(previous.uri), destination.filename, reused = true)
                 }
 
-                return publicationLock.withLock {
-                    checkSession()
-                    val newUri = publish(stage, destination, storage, format, checkSession) { uri ->
-                        if (!partial) {
-                            dao.put(
-                                MergedSeriesExportRecord(
-                                    scope,
-                                    true,
-                                    uri.toString(),
-                                    header,
-                                    chapters.joinToString(","),
-                                    fileDigest,
-                                )
-                            )
-                        }
-                    }
-                    check(matches(newUri, fileDigest)) { context.getString(R.string.merge_novel_publish_failed) }
-                    val record = if (partial) {
-                        null
-                    } else {
-                        MergedSeriesExportRecord(
-                            scope,
-                            false,
-                            newUri.toString(),
-                            header,
-                            chapters.joinToString(","),
-                            fileDigest,
-                        )
-                    }
-                    val replaced = previous?.takeIf { plan.retirePrevious && it.uri != newUri.toString() }
-                    val oldUri = replaced?.let { Uri.parse(it.uri) }
-                    val restoreName = oldUri != null &&
-                        displayName(oldUri) == cleanDestination.filename &&
-                        displayName(newUri) != cleanDestination.filename
-
-                    // The pending row lets a retry resolve the verified file by its final name
-                    // if its provider changes the URI as part of the rename.
-                    if (!restoreName && record != null) dao.publish(record)
-                    val retained = oldUri != null &&
-                        (!matches(oldUri, replaced.fileDigest) || !retire(oldUri))
-                    val finalUri = if (restoreName && !retained) {
-                        restorePublishedName(newUri, cleanDestination, storage) ?: newUri
-                    } else {
-                        newUri
-                    }
-                    if (restoreName && record != null) dao.publish(record.copy(uri = finalUri.toString()))
-                    result(finalUri, destination.filename, retainedPrevious = retained)
-                }
-            } finally {
-                stage.delete()
+                checkNotNull(
+                    publishStage(
+                        stage,
+                        destination,
+                        storage,
+                        format,
+                        newRecord(scope, header, chapters, chapterIds).takeUnless { partial },
+                        previous?.takeIf { plan.retirePrevious },
+                        checkSession,
+                        beforePublish,
+                    )
+                )
             }
         } finally {
             source?.delete()
         }
+    }
+
+    private fun exportScope(
+        accountId: Long,
+        seriesId: Long,
+        format: ExportFormat,
+        storage: StorageChoice,
+        directory: String,
+    ): String = digestParts(accountId.toString(), seriesId.toString(), format.extension, storage.toString(), directory)
+
+    // Date and chapter count placeholders can change the rendered folder between runs.
+    private fun directoryTemplate(location: ResolvedBucket): String =
+        location.template.replace('\\', '/').substringBeforeLast('/', "")
+
+    private fun newRecord(
+        scope: String,
+        header: String,
+        digests: List<String>,
+        ids: List<Long>,
+        supplementFor: String? = null,
+    ) = MergedSeriesExportRecord(
+        scope = scope,
+        pending = false,
+        uri = "",
+        headerDigest = header,
+        chapterDigests = digests.joinToString(","),
+        fileDigest = "",
+        chapterIds = ids.joinToString(","),
+        supplementFor = supplementFor,
+    )
+
+    private suspend fun render(
+        stage: File,
+        format: ExportFormat,
+        content: MergedNovelContent,
+        prefix: MergedNovelPrefix?,
+        partial: Boolean,
+        onImage: suspend (String, Int) -> Unit,
+    ) {
+        MergedNovelWriters.forFormat(format).render(
+            context,
+            content,
+            prefix,
+            requireImages = !partial,
+            retryPolicy = EpubImageRetryPolicy.Batch(),
+            onImageBundled = onImage,
+        ) { write -> stage.outputStream().buffered().use(write) }
+    }
+
+    private inline fun <T> withStage(block: (File) -> T): T {
+        val stage = File.createTempFile("series-export-", ".part", context.cacheDir)
+        try {
+            return block(stage)
+        } finally {
+            stage.delete()
+        }
+    }
+
+    private suspend fun publishStage(
+        stage: File,
+        destination: RelativePath,
+        storage: StorageChoice,
+        format: ExportFormat,
+        record: MergedSeriesExportRecord?,
+        previous: MergedSeriesExportRecord?,
+        checkSession: () -> Unit,
+        beforePublish: (() -> Unit)?,
+        requireReplacement: Boolean = false,
+    ): MergedSeriesExportResult? = publicationLock.withLock {
+        check(stage.length() > 0L) { context.getString(R.string.merge_novel_empty_output) }
+        val fileDigest = stage.inputStream().use { it.sha256() }
+        checkSession()
+        val newUri = publish(stage, destination, storage, format, checkSession, beforePublish) { uri ->
+            record?.let {
+                dao.put(
+                    it.copy(
+                        uri = uri.toString(),
+                        fileDigest = fileDigest,
+                        pending = true,
+                        replacesUri = previous?.uri?.takeIf { requireReplacement },
+                    )
+                )
+            }
+        }
+        check(matches(newUri, fileDigest)) { context.getString(R.string.merge_novel_publish_failed) }
+
+        val cleanDestination = FsSanitizer.clean(destination)
+        val oldUri = previous?.let { Uri.parse(it.uri) }?.takeUnless { it == newUri }
+        val restoreName = oldUri != null && displayName(oldUri) == cleanDestination.filename &&
+            displayName(newUri) != cleanDestination.filename
+        val retained = previous != null && oldUri != null &&
+            (!matches(oldUri, previous.fileDigest) || !retire(oldUri))
+        if (requireReplacement && retained) {
+            record?.let { dao.clearPending(it.scope) }
+            retire(newUri)
+            return@withLock null
+        }
+
+        // A retry can recover the sibling by checksum even if its provider changes its URI on rename.
+        val finalUri = if (restoreName && !retained) {
+            restorePublishedName(newUri, cleanDestination, storage) ?: newUri
+        } else {
+            newUri
+        }
+        record?.let { dao.publish(it.copy(uri = finalUri.toString(), fileDigest = fileDigest)) }
+        result(finalUri, destination.filename, retainedPrevious = retained)
     }
 
     private suspend fun previousExport(
@@ -208,6 +425,7 @@ class MergedSeriesExport internal constructor(
         destination: RelativePath,
         storage: StorageChoice,
     ): MergedSeriesExportRecord? {
+        val committed = dao.find(scope, pending = false)
         val pending = dao.find(scope, pending = true)
         if (pending != null) {
             val stagedUri = Uri.parse(pending.uri)
@@ -219,14 +437,56 @@ class MergedSeriesExport internal constructor(
                     ?.takeIf { matches(it, pending.fileDigest) }
             }
             if (publishedUri != null) {
-                val recovered = pending.copy(uri = publishedUri.toString(), pending = false)
-                dao.publish(recovered)
-                return recovered
+                val recoveredUri = if (pending.replacesUri != null) {
+                    recoverReplacement(pending, committed, publishedUri, destination, storage)
+                } else {
+                    publishedUri
+                }
+                if (recoveredUri != null) {
+                    val recovered = pending.copy(uri = recoveredUri.toString(), pending = false, replacesUri = null)
+                    dao.publish(recovered)
+                    return recovered
+                }
             }
             dao.clearPending(scope)
         }
-        return dao.find(scope, pending = false)
+        return committed
     }
+
+    private fun recoverReplacement(
+        pending: MergedSeriesExportRecord,
+        committed: MergedSeriesExportRecord?,
+        published: Uri,
+        destination: RelativePath,
+        storage: StorageChoice,
+    ): Uri? {
+        val oldUri = Uri.parse(checkNotNull(pending.replacesUri))
+        if (oldUri == published || matches(oldUri, pending.fileDigest)) return oldUri
+        val originalIntact = committed != null && committed.uri == pending.replacesUri &&
+            matches(oldUri, committed.fileDigest)
+        val originalName = displayName(oldUri)
+        if (originalIntact) {
+            if (!retire(oldUri)) {
+                retire(published)
+                return null
+            }
+        } else if (!isGone(oldUri)) {
+            return null
+        }
+        if (originalName == null || originalName == destination.filename) {
+            return restorePublishedName(published, destination, storage) ?: published
+        }
+        return published
+    }
+
+    private fun isGone(uri: Uri): Boolean = probe {
+        if (uri.scheme == "file") {
+            !uri.toFile().exists()
+        } else {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { !it.moveToFirst() }
+        }
+    } == true
 
     private fun snapshot(record: MergedSeriesExportRecord): File? {
         val snapshot = File.createTempFile("series-original-", ".part", context.cacheDir)
@@ -246,6 +506,7 @@ class MergedSeriesExport internal constructor(
         storage: StorageChoice,
         format: ExportFormat,
         checkSession: () -> Unit,
+        beforePublish: (() -> Unit)?,
         remember: suspend (Uri) -> Unit,
     ): Uri {
         val handle = checkNotNull(
@@ -257,10 +518,19 @@ class MergedSeriesExport internal constructor(
                 storage,
             )
         )
-        commitMergedSeriesFile(source, handle.stream, {
-            remember(handle.uri)
-            checkSession()
-        }, handle.onFinish, handle.onAbort)
+        commitMergedSeriesFile(
+            source,
+            handle.stream,
+            beforeCopy = {
+                remember(handle.uri)
+                checkSession()
+            },
+            finish = {
+                beforePublish?.invoke()
+                handle.onFinish()
+            },
+            abort = handle.onAbort,
+        )
         return handle.uri
     }
 
@@ -350,6 +620,29 @@ internal suspend fun commitMergedSeriesFile(
             failure.addSuppressed(cleanup)
         }
         throw failure
+    }
+}
+
+private fun MergedSeriesExportRecord.orderedIds(): List<Long>? {
+    val ids = chapterIds?.split(",")?.map { value ->
+        value.toLongOrNull()?.takeIf { it > 0L } ?: return null
+    } ?: return null
+    return ids.takeIf { it.size == chapterDigests.split(",").size && it.toSet().size == it.size }
+}
+
+private fun chapterRange(indices: List<Int>): String {
+    val ranges = mutableListOf<IntRange>()
+    for (index in indices) {
+        val position = index + 1
+        val last = ranges.lastOrNull()
+        if (last != null && position == last.last + 1) {
+            ranges[ranges.lastIndex] = last.first..position
+        } else {
+            ranges.add(position..position)
+        }
+    }
+    return ranges.joinToString(", ") {
+        if (it.first == it.last) it.first.toString() else "${it.first}–${it.last}"
     }
 }
 

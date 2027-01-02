@@ -936,7 +936,14 @@
     <string name="series_download_all_separate">일괄 다운로드</string>
     <string name="series_download_all_separate_desc">모든 챕터를 각각 개별 파일로 다운로드</string>
     <string name="series_download_merge_one">병합 다운로드</string>
-    <string name="series_download_merge_one_desc">모든 챕터를 하나의 파일로 병합</string>
+    <string name="series_download_merge_one_desc">새 회차를 합본에 추가</string>
+    <string name="series_download_rebuild_merge">검증 후 합본 다시 만들기</string>
+    <string name="series_download_rebuild_merge_desc">모든 회차를 다시 받아 합본을 만듭니다</string>
+    <string name="merge_novel_rebuild_required">원본 합본을 읽을 수 없거나 회차 기록이 없습니다. ‘검증 후 합본 다시 만들기’를 사용하세요.</string>
+    <string name="merge_novel_supplement_filename">추가 회차</string>
+    <string name="merge_novel_supplement_written">원본 합본을 갱신하지 않았습니다. %1$s화를 별도 파일로 저장했습니다.</string>
+    <string name="merge_novel_supplement_current">새 회차가 없습니다. 원본 합본은 그대로이며 %1$s화는 별도 파일에 저장되어 있습니다.</string>
+    <string name="merge_novel_no_new_chapters">새 회차가 없습니다</string>
     <string name="merge_download_failed_empty">시리즈가 아직 로드되지 않았습니다. 잠시 후 다시 시도해주세요</string>
     <string name="cross_series_download_options_title">작가 소설 시리즈 다운로드</string>
     <string name="cross_series_download_pick">시리즈 선택</string>

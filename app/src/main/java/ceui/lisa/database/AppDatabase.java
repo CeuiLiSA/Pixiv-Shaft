@@ -111,7 +111,7 @@ import timber.log.Timber;
 )
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 55;
+    public static final int VERSION = 56;
     public static final String DATABASE_NAME = "roomDemo-database";
 
     /** 迁移/开库相关日志的 tag。升级出问题时 `adb logcat -s AppDatabase` 一把抓。 */
@@ -1057,6 +1057,16 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_55_56 = new Migration(55, 56) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE merged_series_export ADD COLUMN chapterIds TEXT");
+            db.execSQL("ALTER TABLE merged_series_export ADD COLUMN supplementFor TEXT");
+            db.execSQL("ALTER TABLE merged_series_export ADD COLUMN replacesUri TEXT");
+            db.execSQL("CREATE INDEX index_merged_series_export_supplementFor ON merged_series_export (supplementFor)");
+        }
+    };
+
     private static final Migration[] ALL_MIGRATIONS = {
             MIGRATION_23_24,
             MIGRATION_24_25,
@@ -1090,6 +1100,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_52_53,
             MIGRATION_53_54,
             MIGRATION_54_55,
+            MIGRATION_55_56,
     };
 
     /**

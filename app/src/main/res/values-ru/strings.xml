@@ -945,7 +945,14 @@
     <string name="series_download_all_separate">Скачать все отдельно</string>
     <string name="series_download_all_separate_desc">Каждая глава сохранится отдельным файлом</string>
     <string name="series_download_merge_one">Объединить в один файл</string>
-    <string name="series_download_merge_one_desc">Все главы будут объединены в один файл</string>
+    <string name="series_download_merge_one_desc">Добавить новые главы в сборник</string>
+    <string name="series_download_rebuild_merge">Проверить и пересобрать сборник</string>
+    <string name="series_download_rebuild_merge_desc">Загрузить все главы заново и пересобрать сборник</string>
+    <string name="merge_novel_rebuild_required">Не удалось прочитать исходный сборник или найти список его глав. Выберите «Проверить и пересобрать сборник».</string>
+    <string name="merge_novel_supplement_filename">Дополнение</string>
+    <string name="merge_novel_supplement_written">Исходный сборник не обновлён. Главы %1$s сохранены отдельно.</string>
+    <string name="merge_novel_supplement_current">Новых глав нет. Исходный сборник не изменён. Главы %1$s уже сохранены отдельно.</string>
+    <string name="merge_novel_no_new_chapters">Новых глав нет</string>
     <string name="merge_download_failed_empty">Серия ещё загружается, попробуйте позже</string>
     <string name="cross_series_download_options_title">Скачать серии новелл автора</string>
     <string name="cross_series_download_pick">Выбрать серии</string>

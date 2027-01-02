@@ -934,7 +934,14 @@
     <string name="series_download_all_separate">Unduh massal</string>
     <string name="series_download_all_separate_desc">Semua bab diunduh sebagai file terpisah</string>
     <string name="series_download_merge_one">Unduh gabungan</string>
-    <string name="series_download_merge_one_desc">Semua bab digabung menjadi satu file</string>
+    <string name="series_download_merge_one_desc">Perbarui koleksi dengan bab baru</string>
+    <string name="series_download_rebuild_merge">Verifikasi dan buat ulang koleksi</string>
+    <string name="series_download_rebuild_merge_desc">Ambil ulang semua bab dan buat ulang koleksi</string>
+    <string name="merge_novel_rebuild_required">Koleksi asli tidak dapat dibaca atau tidak memiliki catatan bab. Gunakan Verifikasi dan buat ulang koleksi.</string>
+    <string name="merge_novel_supplement_filename">Tambahan</string>
+    <string name="merge_novel_supplement_written">Koleksi asli tidak diperbarui. Bab %1$s disimpan sebagai tambahan.</string>
+    <string name="merge_novel_supplement_current">Tidak ada bab baru. Koleksi asli tidak berubah. Bab %1$s sudah tersimpan dalam tambahan.</string>
+    <string name="merge_novel_no_new_chapters">Tidak ada bab baru</string>
     <string name="merge_download_failed_empty">Seri belum selesai dimuat, coba lagi nanti</string>
     <string name="cross_series_download_options_title">Unduh seri novel pembuat</string>
     <string name="cross_series_download_pick">Pilih untuk diunduh</string>

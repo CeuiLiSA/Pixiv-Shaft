@@ -31,7 +31,7 @@ class SeriesDownloadOptionsSheet : BottomSheetDialogFragment() {
     // edgeToEdge:让 window 画到导航栏底下,内容背景才能延伸进底部 safe area。
     override fun getTheme(): Int = R.style.ThemeOverlay_App_BottomSheetDialog_EdgeToEdge
 
-    enum class Action { Picker, AllSeparate, MergeOne }
+    enum class Action { Picker, AllSeparate, MergeOne, RebuildMerge }
 
     private var onChoose: ((Action) -> Unit)? = null
 
@@ -116,6 +116,12 @@ class SeriesDownloadOptionsSheet : BottomSheetDialogFragment() {
                 getString(R.string.series_download_merge_one),
                 getString(R.string.series_download_merge_one_desc),
                 "📚", // books
+            ),
+            Row(
+                Action.RebuildMerge,
+                getString(R.string.series_download_rebuild_merge),
+                getString(R.string.series_download_rebuild_merge_desc),
+                "🔄",
             ),
         )
         for (row in rows) {

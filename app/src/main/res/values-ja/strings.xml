@@ -936,7 +936,14 @@
     <string name="series_download_all_separate">一括ダウンロード</string>
     <string name="series_download_all_separate_desc">すべての章をそれぞれ個別のファイルとして保存</string>
     <string name="series_download_merge_one">まとめてダウンロード</string>
-    <string name="series_download_merge_one_desc">すべての章を1つのファイルに結合</string>
+    <string name="series_download_merge_one_desc">新しい話で合集を更新</string>
+    <string name="series_download_rebuild_merge">検証して合集を再作成</string>
+    <string name="series_download_rebuild_merge_desc">全話を再取得して合集を作り直す</string>
+    <string name="merge_novel_rebuild_required">元の合集を読み取れないか、話の記録がありません。「検証して合集を再作成」を使ってください。</string>
+    <string name="merge_novel_supplement_filename">追加分</string>
+    <string name="merge_novel_supplement_written">元の合集は未更新です。第 %1$s 話を別ファイルに保存しました。</string>
+    <string name="merge_novel_supplement_current">新しい話はありません。元の合集は未更新で、第 %1$s 話は別ファイルに保存済みです。</string>
+    <string name="merge_novel_no_new_chapters">新しい話はありません</string>
     <string name="merge_download_failed_empty">シリーズの読み込みが完了していません。しばらく待ってから再試行してください</string>
     <string name="cross_series_download_options_title">作者の小説シリーズをダウンロード</string>
     <string name="cross_series_download_pick">シリーズを選択</string>

@@ -936,7 +936,14 @@
     <string name="series_download_all_separate">批次下載</string>
     <string name="series_download_all_separate_desc">全部章節分別作為獨立檔案下載</string>
     <string name="series_download_merge_one">合併下載</string>
-    <string name="series_download_merge_one_desc">所有章節合併為一個檔案</string>
+    <string name="series_download_merge_one_desc">依新增章節更新合集</string>
+    <string name="series_download_rebuild_merge">校驗並重建合集</string>
+    <string name="series_download_rebuild_merge_desc">重新取得所有章節並重建合集</string>
+    <string name="merge_novel_rebuild_required">目前合集缺少可用的章節記錄，或原始檔案已無法讀取。請使用「校驗並重建合集」。</string>
+    <string name="merge_novel_supplement_filename">補章</string>
+    <string name="merge_novel_supplement_written">原合集未更新，已另存補章（第 %1$s 章）</string>
+    <string name="merge_novel_supplement_current">沒有新增章節。原合集未更新，已有補章（第 %1$s 章）</string>
+    <string name="merge_novel_no_new_chapters">沒有新增章節</string>
     <string name="merge_download_failed_empty">系列尚未載入完成，請稍候再試</string>
     <string name="cross_series_download_options_title">下載作者小說系列</string>
     <string name="cross_series_download_pick">選擇下載</string>
