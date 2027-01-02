@@ -13,6 +13,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
+internal enum class SnapshotDeleteResult { DELETED, SKIPPED, FAILED }
+
 data class SnapshotSummary(
     val manifest: SnapshotManifest,
     val fileCount: Int,
@@ -133,6 +135,27 @@ object SnapshotRepository {
             SnapshotIndex.onSnapshotDeleted(snapshotId)
         }
         return ok
+    }
+
+    internal suspend fun deleteSelected(context: Context, card: SnapshotCard): SnapshotDeleteResult {
+        val lock = if (card.isAuto) AutoSnapshotRepository.mutationLock else importMutex
+        return lock.withLock {
+            val manifest = if (card.isAuto) {
+                if (File(dir(context, card.snapshotId), SNAPSHOT_MANIFEST).isFile) {
+                    return@withLock SnapshotDeleteResult.SKIPPED
+                }
+                AutoSnapshotRepository.readAutoManifest(context, card.snapshotId)?.toSnapshotManifest()
+            } else {
+                readManifest(context, card.snapshotId)
+            }
+            if (manifest == null || manifest.snapshotId != card.snapshotId ||
+                manifest.illustId != card.illustId || manifest.createdAt != card.createdAt
+            ) {
+                return@withLock SnapshotDeleteResult.SKIPPED
+            }
+
+            if (delete(context, card.snapshotId)) SnapshotDeleteResult.DELETED else SnapshotDeleteResult.FAILED
+        }
     }
 
     fun loadViewerData(context: Context, snapshotId: String): SnapshotViewerData {
@@ -268,11 +291,20 @@ object SnapshotRepository {
      * 只影响列表展示、不落盘，避免在只读 list() 里产生写副作用。
      */
     private fun SnapshotManifest.backfillDisplayFields(snapshotDir: File): SnapshotManifest {
-        if (xRestrict != null && pageCount != null && pageCount > 0) return this
+        if (xRestrict != null && pageCount != null && pageCount > 0 &&
+            !authorName.isNullOrBlank() && authorId != null && authorId > 0
+        ) {
+            return this
+        }
         val illust = SnapshotValidator.readJson<Illust>(File(snapshotDir, SNAPSHOT_ILLUST_JSON)) ?: return this
         return copy(
             xRestrict = xRestrict ?: illust.x_restrict,
-            pageCount = if (pageCount != null && pageCount > 0) pageCount else illust.page_count.coerceAtLeast(1)
+            pageCount = if (pageCount != null && pageCount > 0) pageCount else illust.page_count.coerceAtLeast(1),
+            title = title?.takeUnless(String::isBlank) ?: illust.title,
+            authorName = authorName?.takeUnless(String::isBlank) ?: illust.user?.name,
+            authorId = authorId?.takeIf { it > 0 } ?: illust.user?.id,
+            coverWidth = coverWidth?.takeIf { it > 0 } ?: illust.width,
+            coverHeight = coverHeight?.takeIf { it > 0 } ?: illust.height,
         )
     }
 

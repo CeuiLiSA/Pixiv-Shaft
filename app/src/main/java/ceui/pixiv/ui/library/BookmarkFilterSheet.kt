@@ -338,36 +338,14 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
      */
     private fun buildSortRows(section: LinearLayout, profile: LibraryProfile) {
         val parts = views ?: return
-        val keys = profile.sortKeys
-        val keyGroup = parts.choiceChips(keys.map { getString(it.label) }) { index ->
-            val key = keys[index]
-            applyChange { filter ->
-                val target = if (filter.sort in key.sorts) filter.sort else key.sorts.first()
-                if (target == filter.sort && !target.isRandom) filter
-                else filter.copy(sort = target, randomSeed = freshSeedIfRandom(filter, target))
-            }
+        refreshers += parts.sortRows(
+            section,
+            profile.sortKeys.map { getString(it.label) to it.sorts },
+            current = { viewModel.filter.value.sort },
+            directionLabel = { getString(profile.sortDirectionLabel(it)) },
+        ) { sort ->
+            applyChange { filter -> filter.copy(sort = sort, randomSeed = freshSeedIfRandom(filter, sort)) }
             refreshAll()
-        }
-        parts.row(section, title = null, control = keyGroup.view)
-
-        val directionGroup = parts.connectedGroup(listOf("", "")) { index ->
-            val key = keys.firstOrNull { viewModel.filter.value.sort in it.sorts } ?: return@connectedGroup
-            key.sorts.getOrNull(index)?.let { sort -> applyChange { it.copy(sort = sort) } }
-            refreshAll()
-        }
-        val directionRow = parts.row(section, title = null, control = directionGroup.view)
-        refreshers += {
-            val sort = viewModel.filter.value.sort
-            val keyIndex = keys.indexOfFirst { sort in it.sorts }
-            keyGroup.select(keyIndex)
-            val key = keys.getOrNull(keyIndex)
-            if (key != null && key.sorts.size > 1) {
-                directionRow.visibility = View.VISIBLE
-                directionGroup.setLabels(key.sorts.map { getString(profile.sortDirectionLabel(it)) })
-                directionGroup.select(key.sorts.indexOf(sort))
-            } else {
-                directionRow.visibility = View.GONE
-            }
         }
     }
 

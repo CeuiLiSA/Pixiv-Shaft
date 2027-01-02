@@ -2,6 +2,7 @@ package ceui.pixiv.snapshot
 
 import android.content.Context
 import ceui.lisa.activities.Shaft
+import ceui.pixiv.api.model.Illust
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,7 +19,7 @@ object AutoSnapshotRepository {
     // 转正与自动删除共用临界区，身份检查和目录修改之间不能再被另一方插入。
     internal val mutationLock = Mutex()
 
-    fun listAuto(context: Context): List<AutoSnapshotSummary> {
+    fun listAuto(context: Context, recoverAuthor: Boolean = false): List<AutoSnapshotSummary> {
         return SnapshotRepository.root(context).listFiles()
             ?.filter { it.isDirectory }
             ?.mapNotNull { snapshotDir ->
@@ -45,7 +46,21 @@ object AutoSnapshotRepository {
                 val coverFile = manifest.coverPath?.let { rel ->
                     runCatching { safeResolve(snapshotDir, rel) }.getOrNull()?.takeIf { f -> f.isFile }
                 }
-                AutoSnapshotSummary(manifest, fileCount, totalSize, coverFile)
+                val displayManifest = if (recoverAuthor &&
+                    (manifest.authorName.isNullOrBlank() || manifest.authorId == null || manifest.authorId <= 0)
+                ) {
+                    val illust = SnapshotValidator.readJson<Illust>(File(snapshotDir, SNAPSHOT_ILLUST_JSON))
+                    manifest.copy(
+                        title = manifest.title?.takeUnless(String::isBlank) ?: illust?.title,
+                        authorName = manifest.authorName?.takeUnless(String::isBlank) ?: illust?.user?.name,
+                        authorId = manifest.authorId?.takeIf { it > 0 } ?: illust?.user?.id,
+                        coverWidth = manifest.coverWidth?.takeIf { it > 0 } ?: illust?.width,
+                        coverHeight = manifest.coverHeight?.takeIf { it > 0 } ?: illust?.height,
+                    )
+                } else {
+                    manifest
+                }
+                AutoSnapshotSummary(displayManifest, fileCount, totalSize, coverFile)
             }
             ?.sortedByDescending { it.manifest.createdAt }
             ?: emptyList()

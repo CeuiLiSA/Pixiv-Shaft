@@ -271,7 +271,7 @@ object BookmarkMirrorMapper {
     private fun aspectRatioOf(width: Int, height: Int): Float =
         if (width > 0 && height > 0) width.toFloat() / height.toFloat() else 0f
 
-    private fun orientationOf(width: Int, height: Int): Int {
+    internal fun orientationOf(width: Int, height: Int): Int {
         if (width <= 0 || height <= 0) return ORIENTATION_UNKNOWN
         val ratio = width.toFloat() / height.toFloat()
         return when {

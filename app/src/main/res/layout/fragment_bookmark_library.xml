@@ -215,21 +215,9 @@
               靠露出半个 chip 自己就说清楚了。clipToPadding=false 让首尾 chip 能滑到边缘外。
               常驻，不随顶栏收起。
             -->
-            <HorizontalScrollView
+            <include
                 android:id="@+id/chip_scroll"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:clipToPadding="false"
-                android:paddingHorizontal="16dp"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/chip_row"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
+                layout="@layout/library_toolbar_filters" />
 
             <!--
               失效条目批量清理条。默认隐藏，仅在「补齐完成 + 选中已失效筛选 + 有命中条目」

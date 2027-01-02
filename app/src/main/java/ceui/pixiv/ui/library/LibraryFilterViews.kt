@@ -16,6 +16,7 @@ import android.text.style.RelativeSizeSpan
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -26,7 +27,9 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isNotEmpty
+import androidx.core.view.updatePadding
 import ceui.lisa.R
+import ceui.lisa.utils.DensityUtil
 import ceui.pixiv.witstudio.haptic.WitHaptics
 import ceui.pixiv.witstudio.theme.V3Palette
 import ceui.pixiv.witstudio.theme.color
@@ -41,6 +44,25 @@ import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.materialswitch.MaterialSwitch
+
+internal fun ViewGroup.addLibraryToolbarChip(text: String, onClick: () -> Unit): TextView =
+    TextView(context).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(context.resources.getColorStateList(R.color.bookmark_chip_text, null))
+        setBackgroundResource(R.drawable.bg_bookmark_chip)
+        updatePadding(
+            left = DensityUtil.dp2px(14f),
+            right = DensityUtil.dp2px(14f),
+            top = DensityUtil.dp2px(7f),
+            bottom = DensityUtil.dp2px(7f),
+        )
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+        layoutParams = ViewGroup.MarginLayoutParams(-2, -2).also { it.rightMargin = DensityUtil.dp2px(8f) }
+        this@addLibraryToolbarChip.addView(this)
+    }
 
 /**
  * 本地库筛选面板的 V3 + MD3-E 零件：分组、连通按钮组、选择胶囊、开关行、搜索框。
@@ -201,6 +223,39 @@ internal class LibraryFilterViews(private val context: Context) {
             }
         }
         return ChoiceGroup(container, options, withCheck = false)
+    }
+
+    /** 排序依据用单选胶囊，方向另用连通按钮组。 */
+    fun <T> sortRows(
+        section: LinearLayout,
+        keys: List<Pair<CharSequence, List<T>>>,
+        current: () -> T,
+        directionLabel: (T) -> CharSequence,
+        onSelect: (T) -> Unit,
+    ): () -> Unit {
+        val keyGroup = choiceChips(keys.map { it.first }) { index ->
+            val sorts = keys[index].second
+            val sort = current()
+            onSelect(if (sort in sorts) sort else sorts.first())
+        }
+        row(section, title = null, control = keyGroup.view)
+
+        val directionGroup = connectedGroup(listOf("", "")) { index ->
+            val sorts = keys.firstOrNull { current() in it.second }?.second.orEmpty()
+            sorts.getOrNull(index)?.let(onSelect)
+        }
+        val directionRow = row(section, title = null, control = directionGroup.view)
+        return {
+            val sort = current()
+            val index = keys.indexOfFirst { sort in it.second }
+            keyGroup.select(index)
+            val sorts = keys.getOrNull(index)?.second.orEmpty()
+            directionRow.visibility = if (sorts.size > 1) View.VISIBLE else View.GONE
+            if (sorts.size > 1) {
+                directionGroup.setLabels(sorts.map(directionLabel))
+                directionGroup.select(sorts.indexOf(sort))
+            }
+        }
     }
 
     /**
