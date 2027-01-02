@@ -321,6 +321,8 @@ tasks.withType(Test).configureEach {
 }
 
 dependencies {
+    implementation 'com.github.luben:zstd-jni:1.5.7-8@aar'
+    testImplementation 'com.github.luben:zstd-jni:1.5.7-8'
     testImplementation libs.junit4
     // websocket 测试(来自上游 Peanut)需要的 mock server 与协程测试调度器;
     // 版本分别对齐主依赖的 okhttp 4.12.0 / 传递解析出的 coroutines 1.10.2

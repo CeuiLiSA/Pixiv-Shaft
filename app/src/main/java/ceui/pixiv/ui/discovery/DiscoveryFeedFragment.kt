@@ -10,10 +10,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import ceui.lisa.R
-import ceui.lisa.activities.Shaft
 import ceui.lisa.databinding.FragmentToolbarFeedBinding
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.discovery.DiscoveryPool
+import ceui.pixiv.db.discovery.DiscoveryWork
 import ceui.pixiv.db.discovery.ProfileManager
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -88,7 +88,7 @@ class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed)
     /** 本地池子没有 nextUrl，详情页 pager 不能续读——喂页号进去只会当 URL 请求失败。 */
     override val detailContinuationCursor: String? get() = null
 
-    // 候选池的 illustJson 是**采集那一刻**冻结的快照，可能已存了几天。喂池会拿旧的
+    // 候选池的旧行仍可能带上采集时的会话态。喂池会拿旧的
     // is_bookmarked=false / user.is_followed 盖掉当前会话里更新的收藏/关注态
     // （mergeKeepingExisting 不把 false 当空值）。同 WatchLaterFeedFragment 先例。
     override fun poolableBeansOf(item: FeedItem): List<Illust> = emptyList()
@@ -198,22 +198,20 @@ class DiscoveryFeedFragment : IllustFeedFragment(R.layout.fragment_toolbar_feed)
          * 逐条日志沿用 legacy 的字段（id/score/source/标题/作者）：调分数权重、查 #937 这类
          * 候选池问题就靠它。多打一个 filtered 标记——legacy 不过滤，没有这个状态。
          */
-        private fun convertAndMark(pool: DiscoveryPool, entities: List<ceui.pixiv.db.DiscoveryEntity>): List<IllustFeedItem> {
+        private fun convertAndMark(pool: DiscoveryPool, works: List<DiscoveryWork>): List<IllustFeedItem> {
             val result = mutableListOf<IllustFeedItem>()
-            entities.forEach { entity ->
-                val bean = runCatching {
-                    Shaft.sGson.fromJson(entity.illustJson, Illust::class.java)
-                }.onFailure {
-                    Timber.w(it, "%s   parse FAILED id=%d", TAG, entity.illustId)
-                }.getOrNull()
-                if (bean == null || bean.id <= 0) return@forEach
+            works.forEach { (entity, bean) ->
                 pool.markShown(entity.illustId)
                 val item = IllustFeedItem.of(bean)
                 item?.let(result::add)
                 Timber.d(
                     "%s   %s id=%d score=%.2f source='%s' '%s' by '%s'",
-                    TAG, if (item == null) "filtered" else "display",
-                    entity.illustId, entity.score, entity.source, bean.title,
+                    TAG,
+                    if (item == null) "filtered" else "display",
+                    entity.illustId,
+                    entity.score,
+                    entity.source,
+                    bean.title,
                     bean.user?.name ?: "?",
                 )
             }

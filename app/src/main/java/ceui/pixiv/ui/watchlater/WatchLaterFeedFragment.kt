@@ -5,10 +5,10 @@ import android.view.View
 import androidx.lifecycle.lifecycleScope
 import ceui.lisa.R
 import ceui.lisa.activities.Shaft
-import ceui.lisa.database.AppDatabase
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.WatchLaterRepository
 import ceui.pixiv.events.appEventBusOrNull
 import ceui.pixiv.feeds.FeedItem
 import ceui.pixiv.feeds.FeedPage
@@ -16,6 +16,8 @@ import ceui.pixiv.feeds.FeedSource
 import ceui.pixiv.feeds.feedViewModels
 import ceui.pixiv.ui.common.IllustFeedFragment
 import ceui.pixiv.ui.common.IllustFeedItem
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,11 +36,12 @@ import kotlinx.coroutines.withContext
  * 现状：入口改为 tab 结构（[WatchLaterTabsFragment]，对齐浏览记录页）后，本页不再自带 toolbar，
  * 返回 / 标题 / 「更多」菜单（播放全部、清空）统一由宿主出，本页只负责列表本体。
  */
+@AndroidEntryPoint
 class WatchLaterFeedFragment : IllustFeedFragment() {
+    @Inject lateinit var watchLater: WatchLaterRepository
 
     override val feedViewModel by feedViewModels {
-        // 零捕获：source 不吃任何参数，DB 走 application context。
-        WatchLaterFeedSource()
+        WatchLaterFeedSource(watchLater)
     }
 
     // 本页原来是 fragment_toolbar_feed，底部 systemBars inset 由 setUpToolbar 顺手吃掉；
@@ -92,25 +95,20 @@ class WatchLaterFeedFragment : IllustFeedFragment() {
 }
 
 /**
- * 「稍后再看」数据源：general_table(WATCH_LATER) 全量单页，没有翻页（nextCursor 恒为 null，
- * 对齐 legacy 的 setEnableLoadMore(false)）。存的是 Illust JSON（字段名与 Illust
- * 完全一致）。
+ * 本地清单按加入时间读取，分批还原作品后交给列表和「播放全部」。
  *
  * 用 [IllustFeedItem.raw] 而不是 of：**这里的条目是用户手动存进来的，不该再被
  * 全局内容过滤（R18 / 屏蔽标签 / 屏蔽画师 / 屏蔽 AI）二次筛掉**——存的时候能存，回来就得看得见，
  * 否则改一下设置列表就凭空少几张，还找不回来。legacy IAdapter 路径同样不过滤，此处即对齐。
  *
- * 零 Fragment 捕获：无参构造，DB 走 [Shaft.getContext] 的 application context。
- *
  * 小说的稍后再看是独立的 RecordType.WATCH_LATER_NOVEL（隔壁 NovelWatchLaterFeedSource），
  * 本表只有插画，小说 JSON 绝不会被解析成一张坏插画卡。
  */
-class WatchLaterFeedSource : FeedSource<String> {
+class WatchLaterFeedSource(private val watchLater: WatchLaterRepository) : FeedSource<String> {
 
     override suspend fun load(cursor: String?): FeedPage<String> {
         val items: List<FeedItem> = withContext(Dispatchers.IO) {
-            AppDatabase.getAppDatabase(Shaft.getContext()).generalDao()
-                .getByRecordType(RecordType.WATCH_LATER, 0, Int.MAX_VALUE)
+            watchLater.list(RecordType.WATCH_LATER)
                 .mapNotNull { entity ->
                     val bean = runCatching {
                         Shaft.sGson.fromJson(entity.json, Illust::class.java)

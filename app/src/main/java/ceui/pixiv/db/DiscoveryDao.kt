@@ -30,8 +30,8 @@ interface DiscoveryDao {
     @Query("SELECT COUNT(*) FROM discovery_table WHERE shown = 0")
     fun countUnshown(): Int
 
-    @Query("DELETE FROM discovery_table WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)")
-    fun trimToSize(keep: Int = 2000)
+    @Query("DELETE FROM discovery_table WHERE illustId IN (:ids)")
+    fun deleteByIds(ids: List<Long>)
 
     @Query("SELECT COUNT(*) > 0 FROM discovery_table WHERE illustId = :illustId")
     fun exists(illustId: Long): Boolean
@@ -42,6 +42,40 @@ interface DiscoveryDao {
     @Query("UPDATE discovery_table SET score = :score WHERE illustId = :illustId")
     fun updateScore(illustId: Long, score: Float)
 
-    @Query("SELECT * FROM discovery_table WHERE shown = 0")
-    fun getAllUnshown(): List<DiscoveryEntity>
+    @Query("SELECT illustId, score, authorId FROM discovery_table WHERE shown = 0 ORDER BY score DESC LIMIT :limit")
+    fun unshownRanks(limit: Int): List<DiscoveryRank>
+
+    @Query("SELECT * FROM discovery_table WHERE illustId IN (:ids)")
+    fun rows(ids: List<Long>): List<DiscoveryEntity>
+
+    @Query("SELECT * FROM discovery_table WHERE illustId > :after AND shown = 0 ORDER BY illustId LIMIT :limit")
+    fun unshownAfter(after: Long, limit: Int): List<DiscoveryEntity>
+
+    @Query("SELECT * FROM discovery_table WHERE illustId > :after AND metadataRevision IS NULL ORDER BY illustId LIMIT :limit")
+    fun inlineAfter(after: Long, limit: Int): List<DiscoveryEntity>
+
+    @Query(
+        """
+        UPDATE discovery_table SET illustJson = :summary, metadataRevision = :revision
+        WHERE illustId = :id AND collectedTime = :collectedTime AND illustJson = :original AND metadataRevision IS NULL
+    """
+    )
+    fun detach(id: Long, collectedTime: Long, original: String, summary: String, revision: String): Int
+
+    @Query("SELECT illustId, metadataRevision FROM discovery_table WHERE illustId IN (:ids) AND metadataRevision IS NOT NULL")
+    fun metadataRefs(ids: List<Long>): List<DiscoveryMetadataRef>
+
+    @Query(
+        """
+        SELECT illustId, metadataRevision FROM discovery_table
+        WHERE illustId NOT IN (SELECT illustId FROM discovery_table ORDER BY score DESC LIMIT :keep)
+    """
+    )
+    fun rowsToEvict(keep: Int): List<DiscoveryEvictionRow>
 }
+
+data class DiscoveryRank(val illustId: Long, val score: Float, val authorId: Long)
+
+data class DiscoveryMetadataRef(val illustId: Long, val metadataRevision: String)
+
+data class DiscoveryEvictionRow(val illustId: Long, val metadataRevision: String?)

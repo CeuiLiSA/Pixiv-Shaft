@@ -776,7 +776,7 @@ class UserFolderRepository @Inject constructor(
             for (row in localRows) {
                 val tag = row.displayName.trim()
                 if (tag.isEmpty()) continue
-                val previewUrl = extractPreviewUrlFromPayload(row.samplePayloadJson, contentType)
+                val previewUrl = row.previewUrl ?: extractPreviewUrlFromPayload(row.legacyPayloadJson, contentType)
                 val snapshot = FolderItemSnapshot.fromBookmarkTag(
                     tagName = tag,
                     workType = pair.first,
@@ -819,14 +819,15 @@ class UserFolderRepository @Inject constructor(
     ): String = withContext(Dispatchers.IO) {
         if (ownerUid <= 0L || tagName.isBlank()) return@withContext ""
         val shelfKey = bookmarkShelfKey(ownerUid, workType, restrict)
-        val payload = mirrorDao.findLatestPayloadForTag(shelfKey, tagName.trim().lowercase(Locale.ROOT))
+        val sample = mirrorDao.findLatestPreviewForTag(shelfKey, tagName.trim().lowercase(Locale.ROOT))
             ?: return@withContext ""
+        sample.previewUrl?.let { return@withContext it }
         val contentType = if (workType.equals("novel", ignoreCase = true)) {
             MirrorContentType.NOVEL
         } else {
             MirrorContentType.ILLUST
         }
-        extractPreviewUrlFromPayload(payload, contentType)
+        extractPreviewUrlFromPayload(sample.legacyPayloadJson, contentType)
     }
 
     // ─────────────────────────── 内部工具 ───────────────────────────

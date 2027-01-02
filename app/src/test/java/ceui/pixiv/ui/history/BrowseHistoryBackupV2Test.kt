@@ -11,7 +11,9 @@ import ceui.lisa.utils.Settings
 import ceui.loxia.User
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.db.HistoryRecord
+import ceui.pixiv.db.MERGED_HISTORY_KEY_TIMES
 import ceui.pixiv.session.SessionManager
+import ceui.pixiv.testing.HistoryBackupTestApplication
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.File
@@ -20,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,7 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = HistoryBackupTestApplication::class)
 class BrowseHistoryBackupV2Test {
 
     private lateinit var db: AppDatabase
@@ -152,6 +155,34 @@ class BrowseHistoryBackupV2Test {
             val row10 = page.first { it.targetId == 10L }
             assertEquals(5000L, row10.viewedAt)
             assertEquals("new", row10.title)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `merged mode only requires the winning snapshot in both backup formats`() {
+        val old = workRecord(100L, 10L, 1000L).copy(payload = "", metadataRevision = "missing")
+        val latest = workRecord(200L, 10L, 2000L, "new")
+        db.localHistoryDao().record(old, null)
+        db.localHistoryDao().record(latest, null)
+
+        val file = File.createTempFile("backup-merged", ".json")
+        try {
+            BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_MERGED, file)
+            val root = JsonParser.parseString(file.readText()).asJsonObject
+            val records = root.getAsJsonObject("browseHistoryV2").getAsJsonArray("records")
+            assertEquals(latest.payload, records.single().asJsonObject["payload"].asString)
+            val compat = root.getAsJsonArray("illustHistoryEntityList")
+            assertEquals(latest.payload, compat.single().asJsonObject["illustJson"].asString)
+
+            assertThrows(IllegalStateException::class.java) {
+                BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_ISOLATED, file)
+            }
+            db.localHistoryDao().record(old.copy(viewedAt = 3000L), null)
+            assertThrows(IllegalStateException::class.java) {
+                BackupUtils.writeBackupToFile(app, BackupHistoryMode.ALL_ACCOUNTS_MERGED, file)
+            }
         } finally {
             file.delete()
         }
@@ -324,8 +355,7 @@ class BrowseHistoryBackupV2Test {
     fun `mergedKeyTimes query uses covering index without reading payload blobs`() {
         val details = mutableListOf<String>()
         db.openHelper.readableDatabase.query(
-            "EXPLAIN QUERY PLAN SELECT target_type, target_id, MAX(viewed_at) AS viewed_at " +
-                "FROM browse_history GROUP BY target_type, target_id",
+            "EXPLAIN QUERY PLAN " + MERGED_HISTORY_KEY_TIMES,
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 details += cursor.getString(cursor.getColumnIndexOrThrow("detail"))

@@ -3,7 +3,7 @@ package ceui.pixiv.download.importer
 import android.content.Context
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
-import ceui.lisa.database.AppDatabase
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.ui.bulk.FetchEvent
 import ceui.pixiv.utils.fetchFullIllustDetail
 import kotlinx.coroutines.CancellationException
@@ -17,7 +17,7 @@ import timber.log.Timber
 /**
  * 给 [DownloadImporter] 导进来的记录补上真实的标题 / 作者 / 封面。
  *
- * 导入本身是**完全离线**的，写进去的 illustGson 只有一个 id。这一步是可选的第二程：
+ * 导入本身是**完全离线**的，只保存文件位置和作品 ID。这一步是可选的第二程：
  * 逐个作品回 `v1/illust/detail` 拉完整数据覆盖回去，已完成列表的卡片就和正常下载的
  * 记录长得一样了。不跑也不影响"已下载"判定 —— 那个只查 illustId 索引。
  *
@@ -47,7 +47,7 @@ object ImportMetadataEnricher {
      * 已完成的部分不回滚，剩余部分留在队列里。
      */
     fun enrich(context: Context): Flow<FetchEvent> = flow {
-        val dao = AppDatabase.getAppDatabase(context.applicationContext).downloadDao()
+        val metadata = DownloadMetadata.from(context)
         val pending = ArrayDeque(ImportEnrichQueue.peek())
         val total = pending.size
         emit(FetchEvent.Started("import-enrich", "$total 个作品"))
@@ -79,11 +79,19 @@ object ImportMetadataEnricher {
                     emit(FetchEvent.Warning("illust=$illustId 拉取失败，跳过"))
                 } else {
                     val json = ceui.pixiv.download.model.DownloadRecordSlim.createIllustJson(illust)
-                    runCatching { dao.updateIllustGsonByIllustId(illustId, json) }
-                        .onSuccess { ManagerReactive.pokeDoneTable() }
-                        .onFailure { Timber.tag(TAG).w(it, "写回 illustGson 失败 id=%d", illustId) }
-                    done++
-                    emit(FetchEvent.PageReceived(index, 1, latency, done))
+
+                    val result = runCatching { metadata.enrichImported(illustId, json, illust.metadataFetchedAt) }
+                    if (result.isSuccess) {
+                        ManagerReactive.pokeDoneTable()
+                        done++
+                        emit(FetchEvent.PageReceived(index, 1, latency, done))
+                    } else {
+                        val error = result.exceptionOrNull()
+                        if (error is CancellationException) throw error
+                        Timber.tag(TAG).w(error, "写回导入作品元数据失败 id=%d", illustId)
+                        failed++
+                        emit(FetchEvent.Warning("illust=$illustId 元数据保存失败"))
+                    }
                 }
 
                 if (++sinceFlush >= FLUSH_EVERY) {

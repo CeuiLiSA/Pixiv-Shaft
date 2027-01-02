@@ -17,9 +17,11 @@ import ceui.lisa.activities.Shaft
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadDao
+import ceui.lisa.database.DownloadEntity
 import ceui.lisa.utils.Params
 import ceui.loxia.Novel
 import ceui.pixiv.api.model.Illust
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.download.DownloadsRegistry
 import ceui.pixiv.download.RecordedPageProbe
 import ceui.pixiv.download.StorageSpaceGuard
@@ -147,7 +149,9 @@ object RenameSweeper {
         return plan(
             context = appContext,
             dao = dao,
+
             config = config,
+            readMetadata = DownloadMetadata.from(appContext)::read,
             onProgress = onProgress,
         )
     }
@@ -160,7 +164,9 @@ object RenameSweeper {
         storageWritableCheck: (Context, StorageChoice, Int) -> Boolean = ::isStorageWritable,
         externalStorageRoot: String = Environment.getExternalStorageDirectory().absolutePath,
         documentsDir: String = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath,
+
         sdkInt: Int = Build.VERSION.SDK_INT,
+        readMetadata: (DownloadEntity) -> String? = { it.illustGson },
         onProgress: (scanned: Int, toProcess: Int) -> Unit = { _, _ -> },
     ): RenamePlan = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
@@ -205,7 +211,7 @@ object RenameSweeper {
             offset += batch.size
             for ((batchIdx, row) in batch.withIndex()) {
                 if (batchIdx and 31 == 0) coroutineContext.ensureActive()
-                val gson = row.illustGson
+                val gson = readMetadata(row)
                 if (gson.isNullOrEmpty()) {
                     broken++
                     continue

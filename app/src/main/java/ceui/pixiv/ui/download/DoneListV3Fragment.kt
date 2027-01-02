@@ -34,13 +34,15 @@ import ceui.lisa.activities.VActivity
 import ceui.lisa.core.Container
 import ceui.lisa.core.ManagerReactive
 import ceui.lisa.core.PageData
+import ceui.lisa.database.DoneDownloadCard
 import ceui.lisa.database.DownloadDao
 import ceui.lisa.database.DownloadEntity
+import ceui.pixiv.download.DownloadCardMetadata
+import ceui.pixiv.download.DownloadMetadata
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.GlideUtil
 import ceui.lisa.utils.Local
 import ceui.lisa.utils.Params
-import ceui.loxia.Novel
 import ceui.pixiv.db.queue.DownloadQueueDao
 import ceui.pixiv.db.queue.QueueStatus
 import com.bumptech.glide.Glide
@@ -49,9 +51,11 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.hjq.toast.Toaster
 import ceui.pixiv.witstudio.dialog.WitDialog
 import ceui.pixiv.witstudio.dialog.WitDialogAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -59,6 +63,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Serializable
@@ -69,6 +74,7 @@ import ceui.pixiv.ui.bulk.QueueDownloadManager
 import ceui.pixiv.ui.navigation.TemplateRoute
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import timber.log.Timber
 
 /**
  * V3 风格 "已完成" — 双列卡片网格。
@@ -98,6 +104,8 @@ class DoneListV3Fragment : Fragment() {
     @Inject
     lateinit var queueDaoLazy: dagger.Lazy<DownloadQueueDao>
 
+    @Inject lateinit var downloadMetadata: DownloadMetadata
+
     private val dao: DownloadDao get() = daoLazy.get()
     private val queueDao: DownloadQueueDao get() = queueDaoLazy.get()
     private val sharedVm: DownloadManagerSharedViewModel by activityViewModels()
@@ -109,6 +117,7 @@ class DoneListV3Fragment : Fragment() {
     private var isRefreshingPage = false
     private var needsOffscreenCountSync = false
     private var pageGeneration = 0
+    private var appliedChange: Long? = null
     private var loadNextPageJob: Job? = null
     private var openDetailJob: Job? = null
     private var doneScrollListener: RecyclerView.OnScrollListener? = null
@@ -127,7 +136,9 @@ class DoneListV3Fragment : Fragment() {
     }
 
     override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
     ): View = inflater.inflate(R.layout.fragment_download_list_v3, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -178,7 +189,7 @@ class DoneListV3Fragment : Fragment() {
                 // 用户因恐慌而不敢清理记录。
                 showDeleteConfirmDialog(R.string.dlmgr_clear_done_title) {
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { dao.deleteAllDownload() }
+                        runCatching { downloadMetadata.clearAll() }
                         ManagerReactive.pokeDoneTable()
                         // 顺手清掉 download_queue 里的 SUCCESS 行 —— 数字已经不依赖
                         // 这张表了(改为 illust_download_table 分组数),但 SUCCESS 行
@@ -236,25 +247,32 @@ class DoneListV3Fragment : Fragment() {
     private data class DonePage(
         val groups: List<DownloadGroup>,
         val rowsRead: Int,
-        val total: Int,
+        val hasMore: Boolean,
+        val changeSequence: Long? = null,
     )
 
-    /** 数据库先按作品聚合，再分页；单作品即使超过 600 页也只占一个完整卡片。 */
-    private fun readDonePage(query: String?, limit: Int, offset: Int): DonePage {
-        val cards = dao.getDoneCards(Params.NOVEL_KEY, query, limit, offset)
-        val entities = cards.map { it.fileName }.chunked(900)
-            .flatMap { dao.getDownloadsByFileNames(it) }
-            .associateBy { it.fileName }
-        val groups = cards.mapNotNull { card ->
-            val latest = entities[card.fileName] ?: return@mapNotNull null
-            DownloadGroup(
-                key = card.cardKey,
-                latest = latest,
-                pageCount = card.pageCount,
-                isNovel = card.cardKey.startsWith("novel:"),
-            )
+    /** Page by work. One lookahead row tells us whether to append without recounting on each scroll. */
+    private suspend fun readDonePage(
+        query: String?,
+        limit: Int,
+        offset: Int,
+        previous: List<DownloadGroup> = emptyList(),
+        changedWork: Long? = null,
+    ): DonePage? = withContext(Dispatchers.IO) {
+        val task = coroutineContext
+        try {
+            val window = dao.getDoneCards(Params.NOVEL_KEY, query, limit + 1, offset)
+            task.ensureActive()
+            val cards = window.take(limit)
+            val groups = readDoneGroups(cards, dao, downloadMetadata, previous, changedWork) { task.ensureActive() }
+            task.ensureActive()
+            DonePage(groups, cards.size, window.size > limit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.w(error, "Could not load completed download cards")
+            null
         }
-        return DonePage(groups, cards.size, dao.countDoneCards(Params.NOVEL_KEY, query))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -292,40 +310,58 @@ class DoneListV3Fragment : Fragment() {
                         }
                         if (query == "") {
                             isRefreshingPage = false
-                            flowOf(DonePage(emptyList(), 0, 0))
+                            sharedVm.publishDoneCardCount(0)
+                            flowOf(DonePage(emptyList(), 0, false))
                         } else {
-                            ManagerReactive.doneTableInvalidations.map {
+                            var first = true
+                            ManagerReactive.doneChanges.transform { change ->
                                 pageGeneration++
                                 loadNextPageJob?.cancel()
                                 loadNextPageJob = null
                                 isRefreshingPage = true
                                 needsOffscreenCountSync = true
-                                val limit = maxOf(PAGE_SIZE, nextPageOffset)
-                                withContext(Dispatchers.IO) {
-                                    runCatching { readDonePage(query, limit, 0) }
-                                        .getOrDefault(DonePage(emptyList(), 0, 0))
-                                }
+                                val mode = DoneLayoutMode.fromInt(Shaft.sSettings.doneListLayoutMode)
+                                val firstPage = maxOf(MIN_FIRST_PAGE_SIZE, estimateFirstScreenHolders(list.context, mode))
+                                val changed = if (first || query != null) null else change.changedWorkAfter(appliedChange)
+                                first = false
+                                val previous = if (changed == null) emptyList() else loadedGroups.toList()
+                                val page = readDonePage(query, maxOf(firstPage, nextPageOffset), 0, previous, changed)
+                                emit(page?.copy(changeSequence = change.sequence) ?: DonePage(emptyList(), 0, false))
+                                updateVisibleCount(query)
                             }
                         }
                     }
                 }
             }.collect { page ->
+                appliedChange = page.changeSequence
                 isRefreshingPage = false
-                if (sharedVm.doneSearchQuery.value == null) {
-                    needsOffscreenCountSync = false
-                }
                 loadedGroups.clear()
                 loadedGroups.addAll(page.groups)
                 nextPageOffset = page.rowsRead
-                hasMorePages = page.rowsRead >= PAGE_SIZE && page.rowsRead < page.total
+                hasMorePages = page.hasMore
                 empty.visibility = if (page.groups.isEmpty()) View.VISIBLE else View.GONE
-                sharedVm.publishDoneCardCount(page.total)
                 submitDoneGroups(list)
             }
         } finally {
             isRefreshingPage = false
             loadNextPageJob?.cancel()
             loadNextPageJob = null
+        }
+    }
+
+    private suspend fun updateVisibleCount(query: String?) {
+        val count = withContext(Dispatchers.IO) {
+            try {
+                dao.countDoneCards(Params.NOVEL_KEY, query)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Timber.w(error, "Could not count completed download cards")
+                null
+            }
+        } ?: return
+        if (sharedVm.selectedTab.value == 2 && sharedVm.doneSearchQuery.value == query) {
+            sharedVm.publishDoneCardCount(count)
+            if (query == null) needsOffscreenCountSync = false
         }
     }
 
@@ -349,15 +385,12 @@ class DoneListV3Fragment : Fragment() {
         val offset = nextPageOffset
         loadNextPageJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) {
-                    runCatching { readDonePage(query, PAGE_SIZE, offset) }.getOrNull()
-                }
+                val page = readDonePage(query, PAGE_SIZE, offset)
                 if (page != null && generation == pageGeneration && query == sharedVm.doneSearchQuery.value) {
                     val existingKeys = loadedGroups.mapTo(HashSet(loadedGroups.size)) { it.key }
                     loadedGroups.addAll(page.groups.filter { it.key !in existingKeys })
                     nextPageOffset = offset + page.rowsRead
-                    hasMorePages = nextPageOffset < page.total && page.rowsRead > 0
-                    sharedVm.publishDoneCardCount(page.total)
+                    hasMorePages = page.hasMore
                     submitDoneGroups(list)
                 }
             } finally {
@@ -380,9 +413,13 @@ class DoneListV3Fragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val urls = withContext(Dispatchers.IO) {
                 val rows = runCatching { dao.getAll(EXPORT_HARD_CAP, 0) }.getOrDefault(emptyList())
-                groupByIllust(rows).flatMap { g ->
-                    if (g.isNovel) return@flatMap emptyList()
-                    g.parsedIllust?.let { originalUrlsOf(it) } ?: emptyList()
+                val task = coroutineContext
+                groupByIllust(rows).filterNot { it.isNovel }.chunked(PAGE_SIZE).flatMap { groups ->
+                    val values = downloadMetadata.readPage(groups.map { it.latest }, null) { task.ensureActive() }
+                    groups.flatMap { group ->
+                        values[group.latest.fileName]?.let(::parseDownloadIllust)
+                            ?.let(::originalUrlsOf).orEmpty()
+                    }
                 }
             }
             DownloadExportLinks.present(this@DoneListV3Fragment, urls)
@@ -394,16 +431,20 @@ class DoneListV3Fragment : Fragment() {
             openNovel(group)
             return
         }
-        val ugoira = group.parsedIllust?.takeIf { it.isGif() }
-        if (ugoira != null) {
-            openArtwork(ugoira)
-            return
-        }
         val lifecycleOwner = view?.let { viewLifecycleOwner } ?: return
         if (context == null) return
         openDetailJob?.cancel()
         openDetailJob = lifecycleOwner.lifecycleScope.launch {
             try {
+                if (group.metadata?.isUgoira == true) {
+                    val ugoira = withContext(Dispatchers.IO) {
+                        parseDownloadIllust(downloadMetadata.read(group.latest))?.takeIf { it.isGif() }
+                    }
+                    if (ugoira != null) {
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) openArtwork(ugoira)
+                        return@launch
+                    }
+                }
                 val illustId = group.key.removePrefix("illust:").toLongOrNull()
                 val paths = if (illustId != null && group.key.startsWith("illust:")) {
                     withContext(Dispatchers.IO) {
@@ -465,14 +506,9 @@ class DoneListV3Fragment : Fragment() {
         startActivity(intent)
     }
 
-    // 点下载卡片的作者名 → 跳作者主页(UActivity)。下载记录都带完整 illustGson,
-    // user.id 正常都在;解析失败 / 老记录拿不到 id 就静默不跳。
+    // 老记录缺少作者 ID 时不跳转。
     private fun openAuthor(group: DownloadGroup) {
-        val userId: Long = if (group.isNovel) {
-            group.parsedNovel?.user?.id ?: 0L
-        } else {
-            group.parsedIllust?.user?.id ?: 0L
-        }
+        val userId = group.metadata?.authorId ?: 0L
         if (userId <= 0L) return
         startActivity(
             Intent(requireContext(), UActivity::class.java).putExtra(Params.USER_ID, userId),
@@ -506,12 +542,9 @@ class DoneListV3Fragment : Fragment() {
     private fun deleteOne(group: DownloadGroup) {
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
-                val illustId = group.key.removePrefix("illust:").toLongOrNull()
-                if (illustId != null && group.key.startsWith("illust:")) {
-                    dao.deleteDoneIllust(illustId, Params.NOVEL_KEY)
-                } else {
-                    dao.delete(group.latest)
-                }
+                val groupedIllustId = group.key.takeIf { it.startsWith("illust:") }
+                    ?.removePrefix("illust:")?.toLongOrNull()
+                downloadMetadata.delete(group.latest, groupedIllustId)
             }
             ManagerReactive.pokeDoneTable()
         }
@@ -519,6 +552,7 @@ class DoneListV3Fragment : Fragment() {
 
     companion object {
         private const val PAGE_SIZE = 100 // 作品数，而不是图片记录行数
+        private const val MIN_FIRST_PAGE_SIZE = 24
 
         /** 导出时一次拉的硬上限 —— 5w 行 ≈ 2MB 文本，正常用户都装不了这么多 */
         private const val EXPORT_HARD_CAP = 50000
@@ -619,29 +653,59 @@ private fun extractNovelId(entity: DownloadEntity): Long {
         val tail = name.substring(idx + Params.NOVEL_KEY.length)
         tail.toLongOrNull()?.let { return it }
     }
-    return extractIllustId(entity.illustGson).takeIf { it > 0 } ?: -1L
+    return entity.illustId.takeIf { it > 0 } ?: extractIllustId(entity.illustGson)
 }
 
 internal data class DownloadGroup(
-    val key: String,            // illustId 或 fileName（小说时）
-    val latest: DownloadEntity, // 代表 entity（含 illustGson + 时间）
+    val key: String,
+    val latest: DownloadEntity,
     val pageCount: Int,
-    val isNovel: Boolean = false,
-) {
-    /** 惰性解析的 Illust —— 避免全量 fromJson 占用 CPU 并在首屏触发连续 GC */
-    val parsedIllust: Illust? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        if (isNovel) null else runCatching {
-            Shaft.sGson.fromJson(latest.illustGson, Illust::class.java)
-        }.getOrNull()
-    }
+    val isNovel: Boolean,
+    val metadata: DownloadCardMetadata? = null,
+)
 
-    /** 惰性解析的 Novel —— 同 [parsedIllust]，仅小说行需要 */
-    val parsedNovel: Novel? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        if (isNovel) runCatching {
-            Shaft.sGson.fromJson(latest.illustGson, Novel::class.java)
-        }.getOrNull() else null
+// Always use the current SQL order and page counts. A completion can move a work to the top,
+// replace a file of the same name, or change a multi-page work's representative.
+internal fun readDoneGroups(
+    cards: List<DoneDownloadCard>,
+    dao: DownloadDao,
+    metadata: DownloadMetadata,
+    previous: List<DownloadGroup> = emptyList(),
+    changedWork: Long? = null,
+    checkActive: () -> Unit = {},
+): List<DownloadGroup> {
+    val cached = if (changedWork == null) emptyMap() else previous.associateBy { it.key }
+    val reusable = HashMap<String, DownloadGroup>()
+    val missing = if (cached.isEmpty()) {
+        cards
+    } else {
+        cards.filter { card ->
+            val old = cached[card.cardKey]
+            if (old?.metadata != null && old.latest.illustId != changedWork &&
+                old.latest.fileName == card.fileName && old.latest.downloadTime == card.downloadTime &&
+                old.pageCount == card.pageCount
+            ) {
+                reusable[card.cardKey] = old
+                false
+            } else {
+                true
+            }
+        }
+    }
+    val entities = missing.chunked(900).flatMap { batch ->
+        checkActive()
+        dao.getDownloadsByFileNames(batch.map { it.fileName })
+    }.associateBy { it.fileName }
+    val details = metadata.readCardPage(entities.values, checkActive)
+    return cards.mapNotNull { card ->
+        val latest = entities[card.fileName] ?: return@mapNotNull reusable[card.cardKey]
+        DownloadGroup(card.cardKey, latest, card.pageCount, card.cardKey.startsWith("novel:"), details[card.fileName])
     }
 }
+
+private fun parseDownloadIllust(json: String?): Illust? = runCatching {
+    Shaft.sGson.fromJson(json, Illust::class.java)
+}.getOrNull()
 
 private fun groupByIllust(rows: List<DownloadEntity>): List<DownloadGroup> {
     if (rows.isEmpty()) return emptyList()
@@ -702,7 +766,8 @@ private object DoneDiff : DiffUtil.ItemCallback<DownloadGroup>() {
             a.latest.downloadTime == b.latest.downloadTime &&
             a.latest.fileName == b.latest.fileName &&
             a.latest.filePath == b.latest.filePath &&
-            a.latest.illustGson == b.latest.illustGson
+            a.isNovel == b.isNovel &&
+            a.metadata == b.metadata
 }
 
 private class DoneAdapterV3(
@@ -739,72 +804,49 @@ private class DoneAdapterV3(
         val group = getItem(pos)
         val entity = group.latest
 
-        if (group.isNovel) {
+        val metadata = group.metadata
+        val badge = when {
+            group.isNovel -> "NOVEL"
+            metadata?.isUgoira == true -> "GIF"
+            group.pageCount > 1 -> "${group.pageCount}P"
+            else -> null
+        }
+        if (badge != null) {
             h.typeBadge.visibility = View.VISIBLE
-            h.typeBadge.text = "NOVEL"
-            // issue #876: DB 里 PK 是 NOVEL_KEY+id（仅是去重 key,不带标题）,
-            // 真正的小说名/作者/封面从 illustGson 解出来的 Novel 里取;老纪录 /
-            // 解析失败 fallback 回 fileName + 空封面,至少能看出是哪条记录。
-            val novel = group.parsedNovel
-            h.title.text = novel?.title?.takeIf { it.isNotBlank() }
-                ?: entity.fileName.orEmpty()
-            h.author.text = novel?.user?.name?.takeIf { it.isNotBlank() }
-                ?.let { "by: $it" } ?: ""
-            // 卡片 thumb 100–160dp,square_medium (~360px) 已足够清晰且体积更小
-            val coverUrl = novel?.image_urls?.let {
-                it.square_medium ?: it.medium ?: it.large
-            }
-            // 小说封面只有网络一条路（本地只有 .txt），每次重绑最贵 —— 统一走 bindThumb
-            // 的「同 URL 复用 GlideUrl + 同 key 短路 + 当前图当占位」。
-            bindThumb(h.thumb, null, coverUrl)
+            h.typeBadge.text = badge
         } else {
-            // 惰性解析：这张卡第一次绑定时才 fromJson（主线程，约 1ms），之后同一个 group 不再解析
-            val illust: Illust? = group.parsedIllust
-            // 多页 illust：左上角只显示 "Np"（去掉 "MANGA · " 冗余前缀）。
-            // 单页 illust：徽章直接隐藏 —— 没有页数信息可言。
-            // 之前的渐隐 + 透明背景文字在暗色图上几乎读不出，改为白字 + 70% 黑底。
-            //
-            // 动图不参与页数那套：它本来就没有「页」，而老版本留下的中间 zip 行和新的 GIF 行
-            // 同属一个 illustId，分组后 group.pageCount 会是 2，照页数算法会渲染出骗人的「2P」。
-            // 标成 GIF 也顺带说明了它点开去的是详情页而不是大图查看器。
-            val badge: String? = when {
-                illust?.isGif() == true -> "GIF"
-                group.pageCount > 1 -> "${group.pageCount}P"
-                else -> null
-            }
-            if (badge != null) {
-                h.typeBadge.visibility = View.VISIBLE
-                h.typeBadge.text = badge
-            } else {
-                h.typeBadge.visibility = View.GONE
-            }
-            h.title.text = illust?.title?.takeIf { it.isNotBlank() } ?: entity.fileName.orEmpty()
-            h.author.text = illust?.user?.name?.let { "by: $it" } ?: ""
-            // 缩略图优先 load 本地下载文件 —— 已完成 illust 本地就有完整图,
-            // 走磁盘比回 pixiv CDN 快一个数量级且离线可用。
-            // filePath 可能是 content:// (SAF) 或 file:// (legacy),Glide 都吃。
-            // 文件丢了/无权限读 → .error() 链回退到 square_medium 网图。
-            val localUri = entity.filePath
+            h.typeBadge.visibility = View.GONE
+        }
+
+        h.title.text = metadata?.title?.takeIf { it.isNotBlank() } ?: entity.fileName.orEmpty()
+        val author = metadata?.authorName?.takeIf { !group.isNovel || it.isNotBlank() }
+        h.author.text = author?.let { "by: $it" }.orEmpty()
+        // 小说封面走网络。插画优先加载本地路径，网图作为兜底。
+        val localUri = if (group.isNovel) {
+            null
+        } else {
+            entity.filePath
                 ?.takeIf { it.isNotBlank() }
                 ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            // 网图首选 square_medium (~360px),比 medium (~540px) 小,正方形也跟卡片裁切吻合
-            val networkUrl = illust?.image_urls?.let {
-                it.square_medium ?: it.medium ?: it.large
-            }
-            bindThumb(h.thumb, localUri, networkUrl)
         }
+        bindThumb(h.thumb, localUri, metadata?.coverUrl)
 
         h.time.text = entity.downloadTime.takeIf { it > 0 }?.let { timeFmt.format(Date(it)) } ?: ""
 
-        h.itemView.setOnClickListener { onAction(group, DoneAction.OPEN) }
-        // 点作者名单独跳作者主页(消费掉点击,不冒泡到卡片的打开作品)
-        h.author.setOnClickListener { onAction(group, DoneAction.OPEN_AUTHOR) }
-        h.deleteBtn.setOnClickListener { onAction(group, DoneAction.DELETE) }
+        h.itemView.setOnClickListener { dispatch(h, DoneAction.OPEN) }
+        h.author.setOnClickListener { dispatch(h, DoneAction.OPEN_AUTHOR) }
+        h.deleteBtn.setOnClickListener { dispatch(h, DoneAction.DELETE) }
         h.itemView.setOnLongClickListener {
             ceui.pixiv.witstudio.haptic.WitHaptics.prepareLongClick(it)
-            onAction(group, DoneAction.DELETE)
-            true
+            dispatch(h, DoneAction.DELETE)
         }
+    }
+
+    private fun dispatch(holder: VH, action: DoneAction): Boolean {
+        val position = holder.bindingAdapterPosition
+        if (position == RecyclerView.NO_POSITION) return false
+        onAction(getItem(position), action)
+        return true
     }
 
     /**

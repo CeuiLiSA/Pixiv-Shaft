@@ -19,8 +19,7 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.utils.Settings
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.novel.reader.NovelReaderV3Fragment
@@ -61,8 +60,11 @@ class ReaderTextColorUiTest {
         Shaft.sSettings = Settings()
         ReflectionHelpers.setStaticField(Shaft::class.java, "sContext", app)
         MemoryMMKV.values.clear()
-        ReflectionHelpers.setField(ReaderSettings.changes, "mPendingData",
-            ReflectionHelpers.getStaticField<Any>(LiveData::class.java, "NOT_SET"))
+        ReflectionHelpers.setField(
+            ReaderSettings.changes,
+            "mPendingData",
+            ReflectionHelpers.getStaticField<Any>(LiveData::class.java, "NOT_SET")
+        )
     }
 
     @Test fun `picker previews text on reader background and only confirmation saves with reset on reopen`() {
@@ -128,10 +130,12 @@ class ReaderTextColorUiTest {
         val app = RuntimeEnvironment.getApplication()
         for (night in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
             val context = ContextThemeWrapper(app, R.style.AppTheme).apply {
-                applyOverrideConfiguration(Configuration(app.resources.configuration).apply {
-                    fontScale = 2f
-                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
-                })
+                applyOverrideConfiguration(
+                    Configuration(app.resources.configuration).apply {
+                        fontScale = 2f
+                        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                    }
+                )
             }
             val root = LayoutInflater.from(context).inflate(R.layout.sheet_custom_theme_color, null)
             root.findViewById<TextView>(R.id.sheet_title).setText(R.string.setting_text_color)
@@ -157,7 +161,7 @@ class ReaderTextColorUiTest {
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
-        val model = NovelReaderV3ViewModel(1142L, DiscoveryPool(app, ProfileManager(app)))
+        val model = NovelReaderV3ViewModel(1142L, discoveryPoolForTest(app))
         // Keep network and pagination suspended; inspect what the real Fragment sends to its paginator.
         ReflectionHelpers.getField<MutableLiveData<NovelReaderV3ViewModel.LoadState>>(model, "_loadState").value =
             NovelReaderV3ViewModel.LoadState.Loading
@@ -215,9 +219,13 @@ class ReaderTextColorUiTest {
 
     private fun measure(view: View, widthDp: Int, heightDp: Int?) {
         val density = view.resources.displayMetrics.density
-        view.measure(View.MeasureSpec.makeMeasureSpec((widthDp * density).toInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(((heightDp ?: 0) * density).toInt(),
-                if (heightDp == null) View.MeasureSpec.UNSPECIFIED else View.MeasureSpec.EXACTLY))
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec((widthDp * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(
+                ((heightDp ?: 0) * density).toInt(),
+                if (heightDp == null) View.MeasureSpec.UNSPECIFIED else View.MeasureSpec.EXACTLY
+            )
+        )
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)
     }
 
@@ -226,8 +234,10 @@ class ReaderTextColorUiTest {
         for (line in 0 until text.layout.lineCount) {
             val available = text.width - text.compoundPaddingLeft - text.compoundPaddingRight
             // getLineMax excludes the trailing whitespace Android leaves at a wrap boundary.
-            assertTrue("too wide: ${text.text}, line=$line max=${text.layout.getLineMax(line)} available=$available",
-                text.layout.getLineMax(line) <= available + 1f)
+            assertTrue(
+                "too wide: ${text.text}, line=$line max=${text.layout.getLineMax(line)} available=$available",
+                text.layout.getLineMax(line) <= available + 1f
+            )
         }
     }
 }

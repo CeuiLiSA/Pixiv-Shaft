@@ -7,6 +7,7 @@ import ceui.lisa.R
 import ceui.lisa.databinding.FragmentBookmarkLibraryBinding
 import ceui.lisa.utils.Params
 import ceui.pixiv.actions.PixivActionQueue
+import ceui.pixiv.db.mirror.BookmarkMirrorMetadata
 import ceui.pixiv.db.mirror.BookmarkMirrorService
 import ceui.pixiv.db.mirror.BookmarkShelf
 import ceui.pixiv.db.mirror.MirrorContentType
@@ -38,6 +39,8 @@ class NovelBookmarkLibraryFragment :
 
     @Inject lateinit var bookmarkMirror: BookmarkMirrorService
 
+    @Inject lateinit var mirrorMetadata: BookmarkMirrorMetadata
+
     @Inject lateinit var pixivActionQueue: PixivActionQueue
 
     @Inject lateinit var networkStateManager: NetworkStateManager
@@ -60,7 +63,7 @@ class NovelBookmarkLibraryFragment :
 
     override val feedViewModel by feedViewModels {
         val vm = libraryViewModel.also { it.bind(initialShelf, initialTag = initialTag) }
-        BookmarkLibraryFeedSource(vm, MirrorContentType.NOVEL)
+        BookmarkLibraryFeedSource(vm, MirrorContentType.NOVEL, mirrorMetadata)
     }
 
     private var ui: BookmarkLibraryUi? = null

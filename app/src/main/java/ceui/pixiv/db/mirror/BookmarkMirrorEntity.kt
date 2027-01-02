@@ -84,7 +84,7 @@ data class BookmarkMirrorEntity(
     /** 收藏顺序序号，越大越新。见类文档。 */
     val bookmarkSeq: Long,
 
-    /** 完整的 `Illust` / `Novel` / `UserPreview` JSON，渲染时才反序列化。 */
+    /** 未拆分的作品或关注预览 JSON。已有作品引用的行只留卡片兜底和镜像观察值。 */
     val payloadJson: String,
 
     // ── 去规范化的筛选/排序列 ──────────────────────────────────────────────
@@ -139,4 +139,6 @@ data class BookmarkMirrorEntity(
      * 即「服务端已经没有它了」——这是唯一能发现「在别处取消了收藏」的机制。
      */
     val generation: Int,
+    val metadataRevision: String? = null,
+    val previewUrl: String? = null,
 )

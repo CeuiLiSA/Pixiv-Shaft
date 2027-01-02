@@ -224,6 +224,9 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
+# zstd-jni also resolves context fields and class names from native code.
+-keep class com.github.luben.zstd.** { *; }
+
 # JNI exported symbol names contain this Kotlin object's binary class/method names.
 -keepclasseswithmembernames,includedescriptorclasses class ceui.pixiv.shaftapi.ShaftHmac {
     native <methods>;

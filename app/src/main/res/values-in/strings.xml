@@ -296,7 +296,7 @@
     <string name="setting_original_cache_quota_range_max">4 GB</string>
     <string name="string_102">Hapus cache GIF</string>
     <string name="clear_bulk_download_cache">Kelola data terkait unduhan</string>
-    <string name="clear_bulk_download_cache_message">Daftar «Selesai» dan «Antrean» di pengelola unduhan akan dikosongkan, seperti saat pertama kali membuka aplikasi.\n(Gambar dan novel yang sudah diunduh ke perangkat tidak akan dihapus.)</string>
+    <string name="clear_bulk_download_cache_message">Hapus riwayat unduhan, antrean, berkas sementara, dan data khusus unduhan? Data bersama, gambar, dan novel yang sudah disimpan tetap ada.</string>
     <string name="clear_bulk_download_cache_progress">Menghapus data terkait unduhan…</string>
     <string name="clear_bulk_download_cache_queue_not_empty">Antrean unduhan belum kosong. Pembersihan tidak dijalankan.</string>
     <string name="clear_bulk_download_cache_failed">Pembersihan tidak selesai. Coba lagi nanti.</string>
@@ -307,7 +307,7 @@
     <string name="download_cache_action_wipe">Hapus Semua</string>
     <string name="download_cache_slim_progress">Melakukan perampingan mendalam data unduhan…</string>
     <string name="download_cache_slim_success">Perampingan selesai! Mengoptimalkan %1$d catatan, mengosongkan sekitar %2$s ruang</string>
-    <string name="download_cache_manage_message">Catatan terunduh: %1$d (~%2$s)\nPayload antrean selesai: %3$d (~%4$s)\nCache staging: ~%5$s\n\n[Perampingan Mendalam]: Mempertahankan semua catatan dan riwayat, mengompresi data berlebih, membersihkan snapshot yang tidak berguna, dan mereklamasi ruang basis data.\n[Hapus Semua]: Mengosongkan riwayat pengelola unduhan (file yang tersimpan di perangkat tidak dihapus).</string>
+    <string name="download_cache_manage_message">Unduhan selesai %1$d\nCatatan lama ~%2$s\nKhusus unduhan %3$s\nPorsi data bersama %4$s\nSisa data dari %5$d tugas selesai (~%6$s)\nBerkas sementara ~%7$s\n\nPerampingan Mendalam memadatkan catatan lama serta membersihkan sisa data dan berkas sementara. Riwayat unduhan tetap tersimpan.\nHapus Semua menghapus riwayat unduhan, antrean, berkas sementara, dan data khusus unduhan. Data bersama, gambar, dan novel yang sudah disimpan tetap ada.</string>
     <string name="db_stall_title">Database mengalami deadlock / antrean panjang</string>
     <string name="db_stall_message">Database lokal saat ini merespons sangat lambat - baca dan tulis sedang mengantre. Selama ini, daftar bisa kosong, ketukan tidak merespons, dan progres unduhan berhenti. File yang sudah tersimpan di perangkat tidak terpengaruh dan tidak ada data yang hilang.\n\nMohon tunggu sebentar - dialog ini akan tertutup sendiri setelah database pulih. Jika tidak pulih, ketuk \"Salin log\" dan kirim detailnya ke pengembang.</string>
     <string name="db_stall_copy_log">Salin log</string>

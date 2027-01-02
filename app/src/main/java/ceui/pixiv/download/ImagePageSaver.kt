@@ -6,7 +6,6 @@ import ceui.lisa.R
 import ceui.lisa.activities.Shaft
 import ceui.lisa.core.Manager
 import ceui.lisa.core.ManagerReactive
-import ceui.lisa.database.AppDatabase
 import ceui.lisa.database.DownloadEntity
 import ceui.lisa.download.FileCreator
 import ceui.lisa.utils.Common
@@ -53,7 +52,10 @@ import timber.log.Timber
  * 与批量下载的互斥:写盘前拿 [Manager] 的同 url 单主锁(见 [saveOriginal])。
  */
 @Singleton
-class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
+class ImagePageSaver @Inject constructor(
+    @ApplicationContext context: Context,
+    private val downloadMetadata: DownloadMetadata,
+) {
 
     private val app: Context = context.applicationContext
 
@@ -181,10 +183,16 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                             currentMap[key] is PageState.Paused -> currentMap
                             failed -> {
                                 val saving = currentMap[key] as? PageState.Saving
-                                currentMap + (key to PageState.Failed(
-                                    target, illust, page, errorDetail,
-                                    saving?.bytesRead ?: -1L, saving?.totalBytes ?: -1L,
-                                ))
+                                currentMap + (
+                                    key to PageState.Failed(
+                                        target,
+                                        illust,
+                                        page,
+                                        errorDetail,
+                                        saving?.bytesRead ?: -1L,
+                                        saving?.totalBytes ?: -1L,
+                                    )
+                                    )
                             }
                             else -> currentMap - key
                         }
@@ -207,10 +215,16 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
         val job = cancellable.remove(key) ?: return false
         pausedKeys.add(key)
         _states.update {
-            it + (key to PageState.Paused(
-                current.target, current.illust, current.page, current.percent,
-                current.bytesRead, current.totalBytes,
-            ))
+            it + (
+                key to PageState.Paused(
+                    current.target,
+                    current.illust,
+                    current.page,
+                    current.percent,
+                    current.bytesRead,
+                    current.totalBytes,
+                )
+                )
         }
         job.cancel()
         return true
@@ -264,7 +278,9 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                     totalBytes = progress.totalBytes,
                 )
                 if (updated != current) states + (key to updated) else states
-            } else states
+            } else {
+                states
+            }
         }
     }
 
@@ -273,7 +289,9 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
             val current = states[key]
             if (current is PageState.Saving) {
                 states + (key to current.copy(percent = 100, bytesRead = size, totalBytes = size))
-            } else states
+            } else {
+                states
+            }
         }
     }
 
@@ -367,14 +385,17 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                 // 这一页已下载时,本地来源可能正是这次要写的目标本身(同模板同路径)。替换策略下后端会先删 /
                 // 截断目标再写,边读边写就把用户的原图抹成 0 字节。私有目录之外的来源先落一份副本再写。
                 val staged =
-                    if (file.isInsideAppPrivateDir()) null
-                    else runCatching {
-                        File.createTempFile("save_src", null, app.cacheDir).also { file.copyTo(it, overwrite = true) }
-                    }.getOrElse {
-                        if (it is CancellationException) throw it
-                        Timber.w(it, "[ImagePageSaver] stage local source failed page=%d", page)
-                        withContext(Dispatchers.Main) { toastFailure(it) }
-                        return@withContext false
+                    if (file.isInsideAppPrivateDir()) {
+                        null
+                    } else {
+                        runCatching {
+                            File.createTempFile("save_src", null, app.cacheDir).also { file.copyTo(it, overwrite = true) }
+                        }.getOrElse {
+                            if (it is CancellationException) throw it
+                            Timber.w(it, "[ImagePageSaver] stage local source failed page=%d", page)
+                            withContext(Dispatchers.Main) { toastFailure(it) }
+                            return@withContext false
+                        }
                     }
                 val source = staged ?: file
 
@@ -409,13 +430,14 @@ class ImagePageSaver @Inject constructor(@ApplicationContext context: Context) {
                             illustGson = DownloadRecordSlim.createIllustJson(illust)
                             fileName = FileCreator.customFileName(illust, page)
                             downloadTime = System.currentTimeMillis()
+                            metadataFetchedAt = illust.metadataFetchedAt
                             filePath = handle.uri.toString()
                             // v41 的 page 列 —— 与 Manager 成功分支一致，让按 (illustId, page) 的
                             // 查询也能命中「保存这一张」写下的记录。
                             this.page = page
                         }
                     // insertDownload 会从 illustGson 顶层 id 补上 illustId（走 v38 索引）。
-                    AppDatabase.getAppDatabase(app).downloadDao().insertDownload(entity)
+                    downloadMetadata.insert(entity)
                     ManagerReactive.pokeDoneTable()
                     true
                 }

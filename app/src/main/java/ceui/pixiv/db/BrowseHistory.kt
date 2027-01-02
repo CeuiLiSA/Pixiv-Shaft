@@ -3,6 +3,7 @@
 package ceui.pixiv.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import ceui.lisa.database.AppDatabase
 import ceui.loxia.Novel
 import ceui.loxia.User
@@ -54,18 +55,21 @@ class BrowseHistory internal constructor(
     private val historySync: Lazy<HistorySync>,
     private val currentUid: () -> Long,
     accountUids: Flow<Long>,
+    internal val metadata: LocalHistoryMetadata? = null,
 ) {
     @Inject constructor(
         database: Lazy<AppDatabase>,
         sessionManager: SessionManager,
         settings: SettingsProvider,
         historySync: Lazy<HistorySync>,
+        metadata: LocalHistoryMetadata,
     ) : this(
         database,
         settings,
         historySync,
         { sessionManager.loggedInUid },
         sessionManager.loggedInAccount.historyAccountUids(),
+        metadata,
     )
 
     private val db get() = database.get()
@@ -129,14 +133,14 @@ class BrowseHistory internal constructor(
 
     fun recordIllust(illust: Illust) {
         val type = if (illust.type == "manga") "manga" else "illust"
-        capture(type, illust.id.toLong()) { gson.toJson(illust) }
+        capture(type, illust.id.toLong(), illust.metadataFetchedAt) { gson.toJson(illust) }
     }
 
     fun recordNovel(novel: Novel) = capture("novel", novel.id.toLong()) { gson.toJson(novel) }
 
     fun recordUser(user: User) = capture("user", user.id) { gson.toJson(user) }
 
-    private fun capture(type: String, id: Long, payload: () -> String) {
+    private fun capture(type: String, id: Long, fetchedAt: Long = 0, payload: () -> String) {
         val state = settings.current() ?: return
         if (!state.isSaveViewHistory || id <= 0) return
         val owner = captureViewer()
@@ -146,7 +150,7 @@ class BrowseHistory internal constructor(
             val snapshot = payload()
             val record = HistoryRecord(owner.uid, type, id, viewedAt, titleFromSnapshot(snapshot), snapshot)
             val operation = if (wasSyncEnabled && syncRequested()) visitOperation(owner, record) else null
-            if (dao.record(record, operation)) {
+            if (recordLocal(record, operation, fetchedAt = fetchedAt)) {
                 publishLocalChange(owner.uid, record.toCursor())
                 if (operation != null) historySync.get().wakeQueue(owner)
             }
@@ -182,7 +186,7 @@ class BrowseHistory internal constructor(
     suspend fun importDeviceRecords(records: List<HistoryRecord>): Int = withContext(writer) {
         val count = db.runInTransaction<Int> {
             records.count { row ->
-                dao.record(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
+                recordLocal(row.copy(viewerUid = 0, title = row.title ?: titleFromSnapshot(row.payload)), null)
             }
         }
         if (count > 0) publishLocalChange(0L)
@@ -195,20 +199,39 @@ class BrowseHistory internal constructor(
         search: String?,
         before: HistoryCursor?,
         limit: Int,
-    ): List<HistoryRecord> = if (uid == 0L) {
-        dao.devicePage(uid, types, search, before?.time, before?.type, before?.id, limit)
-    } else {
-        dao.accountPage(
-            uid,
-            types,
-            search,
-            before?.time,
-            before?.type,
-            before?.id,
-            limit,
-            includeCloud = !syncRequested() || settings.current()?.isSaveViewHistory == true,
-        )
+    ): List<HistoryRecord> {
+        val rows = if (uid == 0L) {
+            dao.devicePage(uid, types, search, before?.time, before?.type, before?.id, limit)
+        } else {
+            dao.accountPage(
+                uid,
+                types,
+                search,
+                before?.time,
+                before?.type,
+                before?.id,
+                limit,
+                includeCloud = canReadCloudHistory(),
+            )
+        }
+        return metadata?.restore(rows) ?: rows
     }
+
+    internal suspend fun offlineArtwork(owner: HistoryViewer, illustId: Long): Illust? {
+        if (!isCurrentViewer(owner)) return null
+        val snapshots = metadata ?: return null
+        val artwork = withContext(Dispatchers.IO) {
+            try {
+                snapshots.artworkSnapshot(dao, owner.uid, illustId, owner.uid > 0 && canReadCloudHistory())
+            } catch (error: SQLiteException) {
+                Timber.w(error, "Could not read artwork history snapshot")
+                null
+            }
+        }
+        return artwork?.takeIf { isCurrentViewer(owner) }
+    }
+
+    private fun canReadCloudHistory(): Boolean = !syncRequested() || savesHistory()
 
     suspend fun delete(rows: List<HistoryRecord>) = withContext(writer) {
         if (rows.isEmpty()) return@withContext
@@ -269,10 +292,19 @@ class BrowseHistory internal constructor(
     }
 
     internal fun mergeImportedHistory(owner: HistoryViewer, source: HistoryRecord, sync: Boolean): Boolean {
-        val record = source.copy(viewerUid = owner.uid, title = source.title ?: titleFromSnapshot(source.payload))
+        val resolved = metadata?.restore(listOf(source))?.single() ?: source
+        check(resolved.metadataRevision == null) { "Missing local history snapshot during import" }
+        val record = resolved.copy(viewerUid = owner.uid, title = resolved.title ?: titleFromSnapshot(resolved.payload))
         val operation = if (sync) visitOperation(owner, record) else null
-        return dao.record(record, operation, keepExistingOnTie = true)
+        return recordLocal(record, operation, keepExistingOnTie = true)
     }
+
+    private fun recordLocal(
+        row: HistoryRecord,
+        operation: HistoryOperation?,
+        keepExistingOnTie: Boolean = false,
+        fetchedAt: Long = 0,
+    ): Boolean = metadata?.record(db, row, operation, keepExistingOnTie, fetchedAt) ?: dao.record(row, operation, keepExistingOnTie)
 
     internal fun publishImportedHistory(owner: HistoryViewer, wakeCloud: Boolean) {
         publishLocalChange(owner.uid)

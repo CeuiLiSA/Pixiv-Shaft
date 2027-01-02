@@ -51,6 +51,7 @@ import ceui.pixiv.services.ServicesProvider;
 import ceui.pixiv.session.SessionManager;
 import ceui.pixiv.ui.history.BackupHistoryMode;
 import ceui.pixiv.ui.history.BrowseHistoryBackup;
+import ceui.pixiv.db.LocalHistoryMetadata;
 import ceui.pixiv.ui.history.RestoreUidResolver;
 import ceui.pixiv.ui.common.MutedWorkStores;
 
@@ -246,17 +247,19 @@ public class BackupUtils {
                 } else if (historyMode != BackupHistoryMode.NONE) {
                     long currentUid = SessionManager.INSTANCE.getLoggedInUid();
                     writer.name("browseHistoryV2");
-                    BrowseHistoryBackup.writeV2(appDatabase, currentUid, historyMode, writer, transferCheck);
+                    LocalHistoryMetadata metadata = LocalHistoryMetadata.from(context);
+                    BrowseHistoryBackup.writeV2(appDatabase, currentUid, historyMode, writer, transferCheck, metadata);
                     writer.name("illustHistoryEntityList");
                     writer.beginArray();
-                    BrowseHistoryBackup.writeLegacyCompatWorks(appDatabase, currentUid, historyMode, writer, transferCheck);
+                    BrowseHistoryBackup.writeLegacyCompatWorks(appDatabase, currentUid, historyMode, writer, transferCheck, metadata);
                     writer.endArray();
                 }
             } else if (backupViewHistory) {
                 writeLegacyIllustHistory(appDatabase, writer, transferCheck);
                 writer.name("browseHistory");
                 BrowseHistoryBackup.writePortable(
-                        appDatabase, SessionManager.INSTANCE.getLoggedInUid(), writer, transferCheck);
+                        appDatabase, SessionManager.INSTANCE.getLoggedInUid(), writer, transferCheck,
+                        LocalHistoryMetadata.from(context));
             }
             // 「设置 · 下载」里的下载路径 / 文件名等已经搬到 V3 下载配置，不在 Settings 里，
             // 得单独打包（#949）。
@@ -452,7 +455,8 @@ public class BackupUtils {
                                 reader,
                                 transferCheck,
                                 ensureTx,
-                                context.getCacheDir()
+                                context.getCacheDir(),
+                                LocalHistoryMetadata.from(context)
                         );
                         break;
                     case "browseHistory":
@@ -461,7 +465,7 @@ public class BackupUtils {
                             break;
                         }
                         if (ensureTx != null) ensureTx.run();
-                        BrowseHistoryBackup.readPortable(db, reader, transferCheck);
+                        BrowseHistoryBackup.readPortable(db, reader, transferCheck, LocalHistoryMetadata.from(context));
                         break;
                     case "illustHistoryEntityList":
                         if (hasBrowseHistoryV2) {

@@ -795,7 +795,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     }
 
     /**
-     * "清除批量下载关联数据"那一行的大小估算 —— 采用双端极速采样估算，
+     * “管理下载关联数据”设置项的占用估算，
      * 避免大表触发全盘扫描。数值前加“约”。
      */
     private void loadBulkDownloadCacheSizeAsync(M3SetRowView target) {
@@ -810,7 +810,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
             long bytes;
             try {
                 bytes = ceui.pixiv.db.bulkclean.BulkDownloadCacheCleaner
-                        .estimateReclaimableBytes(mContext.getApplicationContext(), signal);
+                        .estimateAssociatedBytes(mContext.getApplicationContext(), signal);
             } catch (OperationCanceledException ignored) {
                 return;
             } catch (Throwable t) {
@@ -834,7 +834,7 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     }
 
     /**
-     * 打开「管理下载关联数据」弹窗：先展示轻量加载指示，并在后台精确统计下载记录条数/体积、队列残留和 stage 大小。
+     * 打开「管理下载关联数据」弹窗：先展示轻量加载指示，再在后台统计下载关联数据的占用。
      * 若弹窗在统计期间被取消或关闭，立即中断并掐掉在飞的 SQLite 查询事务。
      * 统计完成后以 WitDialog 展示存储概览，供用户选择「深度瘦身（推荐）」或「清空全部」。
      */
@@ -917,10 +917,17 @@ public class FragmentSettingsData extends SettingsPageFragment<FragmentSettingsD
     private void showManageBulkDownloadDialogWithStats(ceui.pixiv.db.bulkclean.BulkDownloadCacheCleaner.StorageStats stats, int active) {
         if (getActivity() == null || getActivity().isFinishing() || getActivity().isDestroyed()) return;
         String recordsSize = android.text.format.Formatter.formatShortFileSize(mContext, stats.getDownloadRecordsBytes());
+        String exclusiveSize = android.text.format.Formatter.formatShortFileSize(mContext, stats.getMetadataExclusiveBytes());
+        String sharedSize = android.text.format.Formatter.formatShortFileSize(mContext, stats.getMetadataSharedAllocatedBytes());
+        if (stats.getMetadataUsage().getEstimated()) {
+            exclusiveSize = getString(R.string.approximate_size_format, exclusiveSize);
+            sharedSize = getString(R.string.approximate_size_format, sharedSize);
+        }
         String queueSize = android.text.format.Formatter.formatShortFileSize(mContext, stats.getQueuePayloadBytes());
         String stagingSize = android.text.format.Formatter.formatShortFileSize(mContext, stats.getStagingBytes());
         String message = getString(R.string.download_cache_manage_message,
                 stats.getDownloadRecordsCount(), recordsSize,
+                exclusiveSize, sharedSize,
                 stats.getQueueSuccessCount(), queueSize,
                 stagingSize);
 

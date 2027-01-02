@@ -298,7 +298,7 @@
     <string name="setting_original_cache_quota_range_max">4 GB</string>
     <string name="string_102">GIF önbelleğini temizle</string>
     <string name="clear_bulk_download_cache">İndirme verilerini yönet</string>
-    <string name="clear_bulk_download_cache_message">İndirme yöneticisindeki «Tamamlandı» ve «Sıra» listeleri temizlenecek — uygulamayı ilk açtığınız andaki gibi.\n(Cihaza zaten indirilmiş dosyalar silinmez.)</string>
+    <string name="clear_bulk_download_cache_message">İndirme geçmişi, kuyruk, geçici dosyalar ve indirmelere özel veriler silinsin mi? Ortak veriler, kayıtlı görseller ve romanlar korunur.</string>
     <string name="clear_bulk_download_cache_progress">İndirme verileri temizleniyor…</string>
     <string name="clear_bulk_download_cache_queue_not_empty">İndirme kuyruğu boş değil. Temizlik yapılmadı.</string>
     <string name="clear_bulk_download_cache_failed">Temizlik tamamlanamadı. Lütfen daha sonra tekrar deneyin.</string>
@@ -309,7 +309,7 @@
     <string name="download_cache_action_wipe">Tümünü Sil</string>
     <string name="download_cache_slim_progress">İndirme verileri derin daraltılıyor…</string>
     <string name="download_cache_slim_success">Daraltma tamamlandı! %1$d kayıt optimize edildi, yaklaşık %2$s alan açıldı</string>
-    <string name="download_cache_manage_message">İndirilen kayıtlar: %1$d (~%2$s)\nTamamlanan sıra verileri: %3$d (~%4$s)\nGeçici önbellek: ~%5$s\n\n[Derin Daraltma]: Tüm kayıtları ve geçmişi korur, gereksiz verileri sıkıştırır, kullanılmayan anlık görüntüleri temizler ve veritabanı alanını boşaltır.\n[Tümünü Sil]: İndirme yöneticisi geçmişini sıfırlar (cihazdaki dosyalar silinmez).</string>
+    <string name="download_cache_manage_message">Tamamlanan indirmeler %1$d\nEski kayıtlar ~%2$s\nİndirmelere özel veriler %3$s\nOrtak verilerdeki pay %4$s\nTamamlanan %5$d görevden kalan veriler (~%6$s)\nGeçici dosyalar ~%7$s\n\nDerin Daraltma eski kayıtları sıkıştırır, görev kalıntılarını ve geçici dosyaları temizler. İndirme geçmişi korunur.\nTümünü Sil indirme geçmişini, kuyruğu, geçici dosyaları ve indirmelere özel verileri siler. Ortak veriler, kayıtlı görseller ve romanlar korunur.</string>
     <string name="db_stall_title">Veritabanı kilitlendi / uzun kuyruk</string>
     <string name="db_stall_message">Yerel veritabanı şu anda çok yavaş yanıt veriyor: okuma ve yazma işlemleri kuyrukta. Bu süre boyunca listeler boş kalabilir, dokunmalar yanıt vermeyebilir ve indirme ilerlemesi durabilir. Cihaza kaydedilmiş dosyalar etkilenmez ve veri kaybı olmaz.\n\nLütfen biraz bekleyin - veritabanı düzelince bu pencere kendiliğinden kapanır. Düzelmezse \"Günlüğü kopyala\"ya dokunup ayrıntıları geliştiriciye gönderin.</string>
     <string name="db_stall_copy_log">Günlüğü kopyala</string>

@@ -3,6 +3,7 @@ package ceui.lisa.core
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -113,15 +114,24 @@ object ManagerReactive {
      *
      * replay=1 + DROP_OLDEST：新 collector 立刻拿一帧；高频 tick 自动合并。
      */
-    val doneTableInvalidations = MutableSharedFlow<Unit>(
-        replay = 1,
-        extraBufferCapacity = 0,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    ).apply { tryEmit(Unit) }
+    internal data class DoneChange(val sequence: Long, val illustId: Long? = null) {
+        // DROP_OLDEST may skip any number of changes. Only an uninterrupted update is incremental.
+        fun changedWorkAfter(applied: Long?): Long? =
+            illustId?.takeIf { it > 0 && applied != null && sequence == applied + 1 }
+    }
 
-    /** Java 端调：Manager.java 写 illust_download_table / 删行后 poke。 */
+    private val changes = MutableSharedFlow<DoneChange>(
+        replay = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    ).apply { tryEmit(DoneChange(0)) }
+    internal val doneChanges = changes.asSharedFlow()
+    val doneTableInvalidations: Flow<Unit> = doneChanges.map { Unit }
+
+    /** 只有已知单个完成作品时传 ID。删除、导入、重命名及批量变更始终触发完整刷新。 */
     @JvmStatic
-    fun pokeDoneTable() {
-        doneTableInvalidations.tryEmit(Unit)
+    @JvmOverloads
+    @Synchronized
+    fun pokeDoneTable(illustId: Long? = null) {
+        changes.tryEmit(DoneChange(changes.replayCache.single().sequence + 1, illustId))
     }
 }

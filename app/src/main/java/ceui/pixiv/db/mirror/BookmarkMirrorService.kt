@@ -112,6 +112,7 @@ class BookmarkMirrorService internal constructor(
     private val followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>? = null,
     /** 统一自定义文件夹本地镜像（账号移除时级联清理）。单测兼容构造器可不传。 */
     private val userFolderRepoLazy: Lazy<UserFolderRepository>? = null,
+    private val metadataLazy: Lazy<BookmarkMirrorMetadata>? = null,
 ) {
 
     @Inject
@@ -123,6 +124,7 @@ class BookmarkMirrorService internal constructor(
         sessionManager: SessionManager,
         followingPassiveCacheLazy: Lazy<FollowingArtistPassiveCache>,
         userFolderRepoLazy: Lazy<UserFolderRepository>,
+        metadataLazy: Lazy<BookmarkMirrorMetadata>,
     ) : this(
         app = app,
         daoLazy = daoLazy,
@@ -132,6 +134,7 @@ class BookmarkMirrorService internal constructor(
         fetchers = ::fetcherFor,
         followingPassiveCacheLazy = followingPassiveCacheLazy,
         userFolderRepoLazy = userFolderRepoLazy,
+        metadataLazy = metadataLazy,
     )
 
     /** 6 参单测兼容构造器（供不涉文件夹的单测沿用原 Hilt 构造签名）。 */
@@ -285,7 +288,9 @@ class BookmarkMirrorService internal constructor(
                 // 而本方法在每次打开收藏页时都会走到。
                 Timber.tag(TAG).d(
                     "书架 %s 已注册 phase=%s（原因：%s）",
-                    shelf.label, MirrorPhase.name(existing.phase), reason,
+                    shelf.label,
+                    MirrorPhase.name(existing.phase),
+                    reason,
                 )
             }
             // 刚补过就别再补一次。本方法是「用户在看这个书架」的信号，而这个信号是**高频**的：
@@ -296,7 +301,9 @@ class BookmarkMirrorService internal constructor(
                 ?.let { System.currentTimeMillis() - it }
             if (syncedAgo != null && syncedAgo < MIN_MAINTENANCE_GAP_MS) {
                 Timber.tag(TAG).d(
-                    "书架 %s %ds 前刚补过，本次不排增量", shelf.label, syncedAgo / 1000,
+                    "书架 %s %ds 前刚补过，本次不排增量",
+                    shelf.label,
+                    syncedAgo / 1000,
                 )
                 return@launch
             }
@@ -388,7 +395,7 @@ class BookmarkMirrorService internal constructor(
     fun rebuildShelf(shelf: BookmarkShelf) {
         scope.launch {
             Timber.tag(TAG).w("重建书架 %s：清空 %d 行并重新回填", shelf.label, dao.countOf(shelf.key))
-            dao.clearShelf(shelf.key)
+            clearMirrorShelf(shelf)
             dao.upsertState(newState(shelf, System.currentTimeMillis()))
             // 只丢这个书架自己的那一轮：别的书架正在跑的增量已经消费掉了「该维护」标记，
             // 清掉它的 activeRun 会让那轮只补了一页就被静默放弃。
@@ -401,7 +408,7 @@ class BookmarkMirrorService internal constructor(
     /** 清空所选书架的行、标签和同步状态；返回 [Job] 供调试入口等待结果。 */
     fun dropShelf(shelf: BookmarkShelf): Job = scope.launch {
         Timber.tag(TAG).i("移除书架 %s", shelf.label)
-        dao.clearShelf(shelf.key)
+        clearMirrorShelf(shelf)
         dao.deleteState(shelf.key)
         maintenanceRequested -= shelf.key
         emptyShelfStreak -= shelf.key
@@ -433,7 +440,8 @@ class BookmarkMirrorService internal constructor(
                 emptyShelfStreak -= shelf.key
                 if (activeRun?.shelf == shelf) activeRun = null
             }
-            dao.purgeOwner(ownerUid)
+            val metadata = metadataLazy?.get()
+            if (metadata != null) metadata.purgeOwner(ownerUid) else dao.purgeOwner(ownerUid)
             followingPassiveCacheLazy?.get()?.purgeOwnerSync(ownerUid)
             userFolderRepoLazy?.get()?.purgeOwnerSync(ownerUid)
             followingSnapshots.purge(ownerUid)
@@ -458,8 +466,11 @@ class BookmarkMirrorService internal constructor(
 
     internal suspend fun followingSnapshotSummaries(ownerUid: Long): List<FollowingSnapshotSummary> =
         withContext(engineDispatcher) {
-            if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) followingSnapshots.summaries(ownerUid)
-            else emptyList()
+            if (ownerUid > 0 && ownerUid == sessionManager.loggedInUid) {
+                followingSnapshots.summaries(ownerUid)
+            } else {
+                emptyList()
+            }
         }
 
     internal suspend fun exportFollowingSnapshot(ownerUid: Long, id: String): FollowingSnapshotArchiveData =
@@ -499,8 +510,12 @@ class BookmarkMirrorService internal constructor(
                 .takeIf { dao.findState(it.key)?.isFirstSyncDone == true }
 
         val saved = followingSnapshots.save(
-            ownerUid, readyShelf(MirrorRestrict.PUBLIC), readyShelf(MirrorRestrict.PRIVATE),
-            dao, automatic, createInitial,
+            ownerUid,
+            readyShelf(MirrorRestrict.PUBLIC),
+            readyShelf(MirrorRestrict.PRIVATE),
+            dao,
+            automatic,
+            createInitial,
         )
         if (saved) followingSnapshotRevision.value++
         return saved
@@ -553,7 +568,11 @@ class BookmarkMirrorService internal constructor(
     fun onUserFollowed(user: User, restrict: MirrorRestrict) {
         upsertLocally(MirrorContentType.USER, user.id, restrict) { shelf, seq, generation, now ->
             BookmarkMirrorMapper.fromUserPreview(
-                shelf, UserPreview(user = user.copy(is_followed = true)), seq, generation, now,
+                shelf,
+                UserPreview(user = user.copy(is_followed = true)),
+                seq,
+                generation,
+                now,
                 previewLoaded = false,
             )
         }
@@ -576,9 +595,8 @@ class BookmarkMirrorService internal constructor(
             val followingChanged = shouldCheckFollowingChange(contentType) && shelfKeys.any { key ->
                 dao.findState(key)?.isFirstSyncDone == true && dao.findRow(key, targetId) != null
             }
-            val removed = dao.deleteTarget(uid, contentType.code, targetId)
+            val removed = deleteMirrorTarget(uid, contentType, targetId, shelfKeys)
             if (removed > 0) {
-                dao.deleteTargetTags(shelfKeys, targetId)
                 if (contentType == MirrorContentType.USER) {
                     followingPassiveCacheLazy?.get()?.deleteArtistSync(uid, targetId)
                 }
@@ -612,12 +630,9 @@ class BookmarkMirrorService internal constructor(
             // **删除必须在「目标书架是否注册」之前无条件做**：只镜像了公开收藏的用户把某张图
             // 改成悄悄收藏时，目标（悄悄）书架没注册，可写的行确实没有——但公开那一行已经
             // 不成立了，早退会把它留在库里，直到 14 天后的全量重扫才发现。
-            dao.deleteTarget(uid, contentType.code, targetId)
-            dao.deleteTargetTags(shelfKeys, targetId)
-
-            // 目标书架没开镜像：删掉旧行就是全部该做的事。
             val state = dao.findState(shelf.key)
             if (state == null) {
+                deleteMirrorTarget(uid, contentType, targetId, shelfKeys)
                 if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
                 return@launch
             }
@@ -628,14 +643,37 @@ class BookmarkMirrorService internal constructor(
             // 收尾时按 `generation < 当前代号` 删失联行。现读到的就是「这一轮正在用的代号」，
             // 于是「扫描已经走过表头之后才发生的本地收藏」也带着新代号，不会被收尾误删。
             val built = build(shelf, opened.blockTop, state.generation, now)
-            dao.writePage(listOf(built.row), built.tags)
+            val metadata = metadataLazy?.get()
+            if (metadata != null) {
+                metadata.writePage(listOf(built.row), built.tags, replacing = shelfKeys)
+            } else {
+                deleteMirrorTarget(uid, contentType, targetId, shelfKeys)
+                dao.writePage(listOf(built.row), built.tags)
+            }
             if (followingChanged) autoSaveFollowingSnapshot(uid, createInitial = true)
             Timber.tag(TAG).d(
                 "本地收藏入镜像：%s seq=%d（现有 %d 行）",
-                shelf.label, opened.blockTop, dao.countOf(shelf.key),
+                shelf.label,
+                opened.blockTop,
+                dao.countOf(shelf.key),
             )
         }
     }
+
+    private fun scheduleMetadataReconciliation(shelf: BookmarkShelf) {
+        if (metadataLazy != null && shelf.contentType != MirrorContentType.USER) {
+            ceui.pixiv.workmeta.WorkMetadataMaintenance.scheduleMirrorReconciliation(appContext)
+        }
+    }
+
+    private fun clearMirrorShelf(shelf: BookmarkShelf) {
+        val metadata = metadataLazy?.get()
+        if (metadata != null) metadata.clearShelf(shelf) else dao.clearShelf(shelf.key)
+    }
+
+    private fun deleteMirrorTarget(uid: Long, type: MirrorContentType, id: Long, shelfKeys: List<String>): Int =
+        metadataLazy?.get()?.deleteTarget(uid, type.code, id, shelfKeys)
+            ?: dao.deleteTargetAndTags(uid, type.code, id, shelfKeys)
 
     // ─────────────────────────── 主循环 ───────────────────────────
 
@@ -786,7 +824,10 @@ class BookmarkMirrorService internal constructor(
         val pageNo = run.pagesDone + 1
         Timber.tag(TAG).d(
             "[%s] %s 第 %d 页 cursor=%s",
-            shelf.label, job.mode, pageNo, abbreviate(run.cursor),
+            shelf.label,
+            job.mode,
+            pageNo,
+            abbreviate(run.cursor),
         )
 
         awaitRateLimitWindow(shelf)
@@ -819,7 +860,9 @@ class BookmarkMirrorService internal constructor(
         if (latest == null || latest.generation != state.generation) {
             Timber.tag(TAG).w(
                 "[%s] 这一页取回期间书架被重建/移除（generation %d → %s），丢弃本页",
-                shelf.label, state.generation, latest?.generation?.toString() ?: "已移除",
+                shelf.label,
+                state.generation,
+                latest?.generation?.toString() ?: "已移除",
             )
             activeRun = null
             _activeShelfKey.value = null
@@ -926,7 +969,8 @@ class BookmarkMirrorService internal constructor(
             tags += built.tags
         }
 
-        dao.writePage(rows, tags)
+        val metadata = metadataLazy?.get()
+        if (metadata != null) metadata.writePage(rows, tags, fetched = true) else dao.writePage(rows, tags)
         if (shelf.contentType == MirrorContentType.USER) {
             val previews = page.items.mapNotNull { it.userPreview }
             if (previews.isNotEmpty()) {
@@ -969,7 +1013,9 @@ class BookmarkMirrorService internal constructor(
                     // 续上：游标就是上次落盘的那个
                     Timber.tag(TAG).i(
                         "[%s] 续上未完成的全量回填：从第 %d 页之后继续（已镜像 %d 行）",
-                        shelf.label, state.pagesThisRun, dao.countOf(shelf.key),
+                        shelf.label,
+                        state.pagesThisRun,
+                        dao.countOf(shelf.key),
                     )
                     RunStart(state, state.nextUrl)
                 } else {
@@ -1007,7 +1053,8 @@ class BookmarkMirrorService internal constructor(
                     dao.upsertState(next)
                     Timber.tag(TAG).i(
                         "[%s] 开始全量重扫 generation=%d（上次重扫距今 %d 天）",
-                        shelf.label, next.generation,
+                        shelf.label,
+                        next.generation,
                         if (state.lastFullSweepAt > 0) (now - state.lastFullSweepAt) / 86_400_000L else -1L,
                     )
                     RunStart(next, null)
@@ -1075,9 +1122,12 @@ class BookmarkMirrorService internal constructor(
             if (removed > 0) {
                 membershipChanged = true
                 notifyIncrementalPrune(shelf.key)
+                scheduleMetadataReconciliation(shelf)
                 Timber.tag(TAG).i(
                     "[%s] 全量收尾：清掉 %d 行已在别处取消的收藏（连带 %d 条标签）",
-                    shelf.label, removed, orphanTags,
+                    shelf.label,
+                    removed,
+                    orphanTags,
                 )
             }
         }
@@ -1094,15 +1144,20 @@ class BookmarkMirrorService internal constructor(
                     if (streak < EMPTY_HEAD_CONFIRMATIONS) {
                         Timber.tag(TAG).i(
                             "[%s] 远端首页为空（第 %d/%d 次确认），本轮先不动本地 %d 行",
-                            shelf.label, streak, EMPTY_HEAD_CONFIRMATIONS, count,
+                            shelf.label,
+                            streak,
+                            EMPTY_HEAD_CONFIRMATIONS,
+                            count,
                         )
                     } else if (count > 0) {
-                        dao.clearShelf(shelf.key)
+                        clearMirrorShelf(shelf)
                         membershipChanged = true
                         notifyIncrementalPrune(shelf.key)
                         Timber.tag(TAG).i(
                             "[%s] 增量维护对账：远端收藏已全空（连续 %d 次确认），清除本地全部 %d 行",
-                            shelf.label, streak, count,
+                            shelf.label,
+                            streak,
+                            count,
                         )
                     }
                 }
@@ -1125,9 +1180,14 @@ class BookmarkMirrorService internal constructor(
                     if (removed > 0) {
                         membershipChanged = true
                         notifyIncrementalPrune(shelf.key)
+                        scheduleMetadataReconciliation(shelf)
                         Timber.tag(TAG).i(
                             "[%s] 增量维护表头滑窗对账：清除 %d 行远端已取消收藏（序号区间 %s..%s, ceiling=%d）",
-                            shelf.label, removed, run.lowestSeq, run.highestSeq, run.headBlockCeiling,
+                            shelf.label,
+                            removed,
+                            run.lowestSeq,
+                            run.highestSeq,
+                            run.headBlockCeiling,
                         )
                     }
                 }
@@ -1180,7 +1240,9 @@ class BookmarkMirrorService internal constructor(
             intervalMultiplier = min(intervalMultiplier * RATE_LIMIT_SLOWDOWN, MAX_INTERVAL_MULTIPLIER)
             Timber.tag(TAG).w(
                 "⚠️ 撞上 pixiv 频控(429) shelf=%s：冷却 %ds，之后每页间隔放大到 %.1fx(%dms)%s",
-                shelf.label, backoff / 1000, intervalMultiplier,
+                shelf.label,
+                backoff / 1000,
+                intervalMultiplier,
                 (PAGE_INTERVAL_MS * intervalMultiplier).toLong(),
                 retryAfter?.let { "（服务端 Retry-After=${it / 1000}s）" } ?: "",
             )
@@ -1200,7 +1262,11 @@ class BookmarkMirrorService internal constructor(
         if (retryable && failures <= MAX_CONSECUTIVE_FAILURES) {
             val backoff = transientBackoffMs(failures)
             Timber.tag(TAG).w(
-                error, "[%s] 第 %d 次失败（可重试），%ds 后重试同一页", shelf.label, failures, backoff / 1000,
+                error,
+                "[%s] 第 %d 次失败（可重试），%ds 后重试同一页",
+                shelf.label,
+                failures,
+                backoff / 1000,
             )
             dao.upsertState(
                 state.copy(
@@ -1214,8 +1280,10 @@ class BookmarkMirrorService internal constructor(
         }
 
         Timber.tag(TAG).e(
-            error, "[%s] 第 %d 次失败（不再重试本轮），游标保留在断点上等下次唤醒",
-            shelf.label, failures,
+            error,
+            "[%s] 第 %d 次失败（不再重试本轮），游标保留在断点上等下次唤醒",
+            shelf.label,
+            failures,
         )
         // 增量维护的「该做一次」标记在开跑时就被消费掉了。这一轮失败就把它放回去，
         // 否则一次网络抖动会让这个书架白等到 6 小时后的例行窗口。
@@ -1324,8 +1392,10 @@ class BookmarkMirrorService internal constructor(
     private sealed interface Tick {
         /** 刚翻完一页，按限速间隔歇一下。 */
         data object Fetched : Tick
+
         /** 没活干，睡到被唤醒。 */
         data object Idle : Tick
+
         /** 冷却/退避，睡指定时长（也可被唤醒提前打断——冷却会在下一次 tick 里重新判定）。 */
         data class Wait(val ms: Long) : Tick
     }

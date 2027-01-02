@@ -93,6 +93,70 @@ class DownloadDaoDoneCardCountTest {
         assertEquals(listOf("illust:100"), page2.map { it.cardKey })
     }
 
+    @Test fun `recent pages match grouping across tied times and include older pages in counts`() {
+        val dao = db.downloadDao()
+        dao.insertIgnoreAll(
+            (1L..550L).map { id ->
+                DownloadEntity().apply {
+                    fileName = "${id}_p0.png"
+                    illustId = id
+                    downloadTime = id / 3
+                }
+            }
+        )
+        insert("550_p1.png", 1, id = 550)
+        insert("550_tied.png", 550L / 3, id = 550)
+
+        val expected = dao.getDoneCardsIndexed(25, 0)
+        val recent = dao.getRecentDoneCardsIndexed(25, 0, 300)
+        val project: (DoneDownloadCard) -> List<Any> = { listOf(it.cardKey, it.fileName, it.pageCount, it.downloadTime) }
+        assertEquals(expected.map(project), recent.map(project))
+        assertEquals(expected.map(project), cards(limit = 25).map(project))
+        assertEquals(3, recent.first { it.cardKey == "illust:550" }.pageCount)
+        assertEquals("550_p0.png", recent.first { it.cardKey == "illust:550" }.fileName)
+    }
+
+    @Test fun `equal-time candidate window falls back to the full grouped page`() {
+        val dao = db.downloadDao()
+        dao.insertIgnoreAll(
+            (0 until 320).map { page ->
+                DownloadEntity().apply {
+                    fileName = "100_p$page.png"
+                    illustId = 100
+                    downloadTime = 2
+                }
+            }
+        )
+        insert("200_p0.png", 1, id = 200)
+
+        assertEquals(emptyList<DoneDownloadCard>(), dao.getRecentDoneCardsIndexed(2, 0, 256))
+        val page = cards(limit = 2)
+        assertEquals(listOf("illust:100", "illust:200"), page.map { it.cardKey })
+        assertEquals(320, page.first().pageCount)
+    }
+
+    @Test fun legacySearchIndexesCandidatesInBatchesAndSkipsReplacedRows() {
+        val dao = db.downloadDao()
+        val original = """{"id":95,"title":"Album","image_urls":{"large":"https://img.invalid/never-hit"}}"""
+        repeat(35) { page -> insert("page$page.png", page.toLong(), 95, original, page) }
+        assertEquals(0, count("never-hit"))
+        assertEquals(35, cards("Album").single().pageCount)
+        assertEquals(1, count("Album"))
+        assertEquals(emptyList<DownloadDao.LegacySearchRow>(), dao.legacySearchCandidates(0, "%Album%", 32))
+
+        val name = "concurrent.png"
+        insert(name, 90, 96, """{"id":96,"title":"First"}""")
+        val old = dao.legacySearchCandidates(0, "%First%", 32).single()
+        old.searchText = "First"
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE illust_download_table SET illustGson = ? WHERE fileName = ?",
+            arrayOf("""{"id":96,"title":"Second"}""", name),
+        )
+        dao.fillSearchBatch(listOf(old))
+        assertEquals(0, count("First"))
+        assertEquals(1, count("Second"))
+    }
+
     @Test fun `搜索命中非最新页仍返回整个作品及其完整页数和最新代表行`() {
         insert("100_p0_needle.png", 1L, id = 100L, gson = """{"id":100,"title":"alpha"}""", page = 0)
         insert("100_p1.png", 10L, id = 100L, gson = """{"id":100,"title":"alpha"}""", page = 1)

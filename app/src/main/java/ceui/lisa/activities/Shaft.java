@@ -104,6 +104,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
     @Inject dagger.Lazy<ceui.pixiv.ui.history.HistorySync> historySync;
     @Inject dagger.Lazy<ceui.pixiv.sync.CloudSyncManager> cloudSyncManager;
     @Inject ceui.pixiv.db.BrowseHistoryImport browseHistoryImport;
+    @Inject dagger.Lazy<ceui.pixiv.db.WatchLaterRepository> watchLaterRepository;
     @Inject ceui.pixiv.nana7mi.host.ShaftNana7miSession nana7miSession;
     @Inject ceui.pixiv.actions.Nana7miSearchTelemetry nana7miSearchTelemetry;
     @Inject ceui.pixiv.config.RemoteAppConfig remoteAppConfig;
@@ -561,7 +562,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
         ceui.pixiv.ui.interpolate.RifePrefs.migrateLegacy(
                 sPreferences.getString(Local.SETTINGS, ""), this);
 
-        entityWrapper = new EntityWrapper(this);
+        entityWrapper = new EntityWrapper(this, watchLaterRepository);
         entityWrapper.initialize();
 
         SessionManager.INSTANCE.initialize();
@@ -859,6 +860,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
                     } else if (hasWorkDb) {
                         androidx.work.WorkManager.getInstance(this);
                     }
+                    ceui.pixiv.workmeta.WorkMetadataMaintenance.schedule(this);
                 } catch (Throwable t) {
                     Timber.w(t, "Failed to run deferred WorkManager maintenance");
                 }
@@ -965,15 +967,7 @@ public class Shaft extends Application implements ServicesProvider, androidx.wor
         step("DiscoveryPool", () -> {
             Timber.d("Discovery/Init >>> initializing DiscoveryPool");
             discoveryPool.initialize();
-            Timber.d("Discovery/Init >>> starting ProfileManager.buildProfile on background thread");
-            new Thread(() -> {
-                try {
-                    profileManager.buildProfile();
-                    Timber.d("Discovery/Init <<< ProfileManager.buildProfile completed");
-                } catch (Exception e) {
-                    Timber.e(e, "Discovery/Init <<< ProfileManager.buildProfile FAILED");
-                }
-            }).start();
+            profileManager.start();
         });
 
         // 冷启动后拉一次 /v1/user/me/state（账号状态）。纯 fire-and-forget：只发一次、

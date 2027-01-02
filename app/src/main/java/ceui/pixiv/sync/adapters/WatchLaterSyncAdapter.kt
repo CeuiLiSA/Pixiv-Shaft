@@ -11,11 +11,13 @@ import ceui.pixiv.db.EntityWrapper
 import ceui.pixiv.db.GeneralDao
 import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.WatchLaterRepository
 import ceui.pixiv.events.AppEventBus
 import ceui.pixiv.sync.CloudSyncJson
 import ceui.pixiv.sync.SyncCollectionAdapter
 import ceui.pixiv.sync.SyncCollections
 import ceui.pixiv.sync.SyncRecord
+import com.google.gson.JsonObject
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -44,6 +46,15 @@ internal data class WatchLaterSyncPayload(
 class WatchLaterSyncAdapter internal constructor(
     private val generalDaoProvider: () -> GeneralDao,
     private val onWatchLaterChanged: (illustChanged: Boolean, novelChanged: Boolean) -> Unit,
+    private val writeRemote: (GeneralEntity, JsonObject) -> Unit = { row, _ ->
+        val dao = generalDaoProvider()
+        val existing = dao.getByRecordTypeAndId(row.recordType, row.id)
+        dao.insert(if (existing != null && existing.json.length > 64) existing.copy(updatedTime = row.updatedTime) else row)
+    },
+    private val removeRemote: (Int, Long) -> Unit = { type, id ->
+        generalDaoProvider().deleteByRecordTypeAndId(type, id)
+    },
+    private val readMembership: ((() -> List<SyncRecord>) -> List<SyncRecord>) = { read -> read() },
 ) : SyncCollectionAdapter {
 
     @Inject
@@ -52,6 +63,7 @@ class WatchLaterSyncAdapter internal constructor(
         generalDao: Lazy<GeneralDao>,
         entityWrapper: Lazy<EntityWrapper>,
         appEventBus: Lazy<AppEventBus>,
+        watchLater: Lazy<WatchLaterRepository>,
     ) : this(
         generalDaoProvider = { generalDao.get() },
         onWatchLaterChanged = { illustChanged, novelChanged ->
@@ -59,6 +71,9 @@ class WatchLaterSyncAdapter internal constructor(
             if (illustChanged) appEventBus.get().publishWatchLaterChanged(EntityType.ILLUST)
             if (novelChanged) appEventBus.get().publishWatchLaterChanged(EntityType.NOVEL)
         },
+        writeRemote = { row, fields -> watchLater.get().applyRemote(row, fields) },
+        removeRemote = { type, id -> watchLater.get().remove(type, id) },
+        readMembership = { read -> watchLater.get().readMembership(read) },
     )
 
     override val collection: String = SyncCollections.WATCH_LATER
@@ -66,11 +81,10 @@ class WatchLaterSyncAdapter internal constructor(
     override fun canonicalizePayload(payloadJson: String?): String? =
         CloudSyncJson.canonicalize(payloadJson)
 
-    override suspend fun readAllLocal(): List<SyncRecord> {
-        val dao = generalDaoProvider()
+    override suspend fun readAllLocal(): List<SyncRecord> = readMembership {
         val out = LinkedHashMap<String, SyncRecord>()
 
-        for (entity in dao.getByRecordType(RecordType.WATCH_LATER, 0, Int.MAX_VALUE)) {
+        for (entity in localRows(RecordType.WATCH_LATER)) {
             if (entity.id <= 0L) continue
             val illust = CloudSyncJson.fromJsonOrNull(entity.json, Illust::class.java)
             val key = illustKey(entity.id)
@@ -98,7 +112,7 @@ class WatchLaterSyncAdapter internal constructor(
             )
         }
 
-        for (entity in dao.getByRecordType(RecordType.WATCH_LATER_NOVEL, 0, Int.MAX_VALUE)) {
+        for (entity in localRows(RecordType.WATCH_LATER_NOVEL)) {
             if (entity.id <= 0L) continue
             val novel = CloudSyncJson.fromJsonOrNull(entity.json, Novel::class.java)
             val key = novelKey(entity.id)
@@ -125,12 +139,22 @@ class WatchLaterSyncAdapter internal constructor(
             )
         }
 
-        return out.values.toList()
+        out.values.toList()
+    }
+
+    private fun localRows(type: Int): Sequence<GeneralEntity> = sequence {
+        val dao = generalDaoProvider()
+        var offset = 0
+        while (true) {
+            val page = dao.getByRecordType(type, offset, 64)
+            yieldAll(page)
+            if (page.size < 64) break
+            offset += page.size
+        }
     }
 
     override suspend fun applyRemote(records: List<SyncRecord>) {
         if (records.isEmpty()) return
-        val dao = generalDaoProvider()
         var illustDirty = false
         var novelDirty = false
 
@@ -139,11 +163,11 @@ class WatchLaterSyncAdapter internal constructor(
             if (record.deleted) {
                 if (key.startsWith(PREFIX_ILLUST)) {
                     val id = key.removePrefix(PREFIX_ILLUST).toLongOrNull() ?: continue
-                    dao.deleteByRecordTypeAndId(RecordType.WATCH_LATER, id)
+                    removeRemote(RecordType.WATCH_LATER, id)
                     illustDirty = true
                 } else if (key.startsWith(PREFIX_NOVEL)) {
                     val id = key.removePrefix(PREFIX_NOVEL).toLongOrNull() ?: continue
-                    dao.deleteByRecordTypeAndId(RecordType.WATCH_LATER_NOVEL, id)
+                    removeRemote(RecordType.WATCH_LATER_NOVEL, id)
                     novelDirty = true
                 }
                 continue
@@ -156,43 +180,38 @@ class WatchLaterSyncAdapter internal constructor(
                     val id = payload.workId.takeIf { it > 0L }
                         ?: key.removePrefix(PREFIX_ILLUST).toLongOrNull()
                         ?: continue
-                    val existing = dao.getByRecordTypeAndId(RecordType.WATCH_LATER, id)
-                    val json = if (existing != null && existing.json.length > 64) {
-                        existing.json
-                    } else {
-                        val illust = Illust(
-                            id = id,
-                            title = payload.title.orEmpty(),
-                            width = payload.width ?: 600,
-                            height = payload.height ?: 800,
-                            page_count = payload.pageCount ?: 1,
-                            x_restrict = payload.xRestrict ?: 0,
-                            illust_ai_type = payload.aiType ?: 0,
-                            visible = true,
-                            image_urls = payload.thumbUrl?.takeIf { it.isNotBlank() }?.let {
-                                ImageUrls(medium = it, square_medium = it, large = it)
-                            },
-                            user = payload.authorId?.takeIf { it > 0L }?.let { authorId ->
-                                User(
-                                    id = authorId,
-                                    user_id = authorId,
-                                    name = payload.authorName,
-                                    profile_image_urls = payload.authorAvatarUrl?.takeIf { it.isNotBlank() }?.let {
-                                        ImageUrls(medium = it)
-                                    },
-                                )
-                            },
-                        )
-                        CloudSyncJson.gson.toJson(illust)
-                    }
-                    dao.insert(
+                    val illust = Illust(
+                        id = id,
+                        title = payload.title.orEmpty(),
+                        width = payload.width ?: 600,
+                        height = payload.height ?: 800,
+                        page_count = payload.pageCount ?: 1,
+                        x_restrict = payload.xRestrict ?: 0,
+                        illust_ai_type = payload.aiType ?: 0,
+                        visible = true,
+                        image_urls = payload.thumbUrl?.takeIf { it.isNotBlank() }?.let {
+                            ImageUrls(medium = it, square_medium = it, large = it)
+                        },
+                        user = payload.authorId?.takeIf { it > 0L }?.let { authorId ->
+                            User(
+                                id = authorId,
+                                user_id = authorId,
+                                name = payload.authorName,
+                                profile_image_urls = payload.authorAvatarUrl?.takeIf { it.isNotBlank() }?.let {
+                                    ImageUrls(medium = it)
+                                },
+                            )
+                        },
+                    )
+                    writeRemote(
                         GeneralEntity(
-                            id = id,
-                            json = json,
-                            entityType = EntityType.ILLUST,
-                            recordType = RecordType.WATCH_LATER,
-                            updatedTime = addedAt,
+                            id,
+                            CloudSyncJson.gson.toJson(illust),
+                            EntityType.ILLUST,
+                            RecordType.WATCH_LATER,
+                            addedAt
                         ),
+                        suppliedFields(id, payload),
                     )
                     illustDirty = true
                 }
@@ -200,42 +219,37 @@ class WatchLaterSyncAdapter internal constructor(
                     val id = payload.workId.takeIf { it > 0L }
                         ?: key.removePrefix(PREFIX_NOVEL).toLongOrNull()
                         ?: continue
-                    val existing = dao.getByRecordTypeAndId(RecordType.WATCH_LATER_NOVEL, id)
-                    val json = if (existing != null && existing.json.length > 64) {
-                        existing.json
-                    } else {
-                        val novel = Novel(
-                            id = id,
-                            title = payload.title.orEmpty(),
-                            caption = payload.caption,
-                            text_length = payload.textLength,
-                            x_restrict = payload.xRestrict ?: 0,
-                            novel_ai_type = payload.aiType ?: 0,
-                            visible = true,
-                            image_urls = payload.thumbUrl?.takeIf { it.isNotBlank() }?.let {
-                                ImageUrls(medium = it, square_medium = it, large = it)
-                            },
-                            user = payload.authorId?.takeIf { it > 0L }?.let { authorId ->
-                                User(
-                                    id = authorId,
-                                    user_id = authorId,
-                                    name = payload.authorName,
-                                    profile_image_urls = payload.authorAvatarUrl?.takeIf { it.isNotBlank() }?.let {
-                                        ImageUrls(medium = it)
-                                    },
-                                )
-                            },
-                        )
-                        CloudSyncJson.gson.toJson(novel)
-                    }
-                    dao.insert(
+                    val novel = Novel(
+                        id = id,
+                        title = payload.title.orEmpty(),
+                        caption = payload.caption,
+                        text_length = payload.textLength,
+                        x_restrict = payload.xRestrict ?: 0,
+                        novel_ai_type = payload.aiType ?: 0,
+                        visible = true,
+                        image_urls = payload.thumbUrl?.takeIf { it.isNotBlank() }?.let {
+                            ImageUrls(medium = it, square_medium = it, large = it)
+                        },
+                        user = payload.authorId?.takeIf { it > 0L }?.let { authorId ->
+                            User(
+                                id = authorId,
+                                user_id = authorId,
+                                name = payload.authorName,
+                                profile_image_urls = payload.authorAvatarUrl?.takeIf { it.isNotBlank() }?.let {
+                                    ImageUrls(medium = it)
+                                },
+                            )
+                        },
+                    )
+                    writeRemote(
                         GeneralEntity(
-                            id = id,
-                            json = json,
-                            entityType = EntityType.NOVEL,
-                            recordType = RecordType.WATCH_LATER_NOVEL,
-                            updatedTime = addedAt,
+                            id,
+                            CloudSyncJson.gson.toJson(novel),
+                            EntityType.NOVEL,
+                            RecordType.WATCH_LATER_NOVEL,
+                            addedAt
                         ),
+                        suppliedFields(id, payload),
                     )
                     novelDirty = true
                 }
@@ -245,6 +259,30 @@ class WatchLaterSyncAdapter internal constructor(
         if (illustDirty || novelDirty) {
             onWatchLaterChanged(illustDirty, novelDirty)
         }
+    }
+
+    private fun suppliedFields(id: Long, payload: WatchLaterSyncPayload): JsonObject = JsonObject().apply {
+        addProperty("id", id)
+        payload.title?.let { addProperty("title", it) }
+        payload.xRestrict?.let { addProperty("x_restrict", it) }
+        if (payload.kind == KIND_NOVEL) {
+            payload.caption?.let { addProperty("caption", it) }
+            payload.textLength?.let { addProperty("text_length", it) }
+            payload.aiType?.let { addProperty("novel_ai_type", it) }
+        } else {
+            payload.pageCount?.let { addProperty("page_count", it) }
+            payload.width?.let { addProperty("width", it) }
+            payload.height?.let { addProperty("height", it) }
+            payload.aiType?.let { addProperty("illust_ai_type", it) }
+        }
+        payload.thumbUrl?.let { add("image_urls", JsonObject().apply { addProperty("medium", it) }) }
+        val author = JsonObject()
+        payload.authorId?.let { author.addProperty("id", it) }
+        payload.authorName?.let { author.addProperty("name", it) }
+        payload.authorAvatarUrl?.let {
+            author.add("profile_image_urls", JsonObject().apply { addProperty("medium", it) })
+        }
+        if (author.size() > 0) add("user", author)
     }
 
     override suspend fun reconcileReset(

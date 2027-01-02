@@ -14,15 +14,19 @@ import ceui.pixiv.db.EntityType
 import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.RecordType
+import ceui.pixiv.db.WatchLaterRepository
+import ceui.pixiv.testing.HistoryBackupTestApplication
 import ceui.pixiv.ui.common.IllustMuteStore
 import ceui.pixiv.ui.history.BrowseHistoryBackup
 import ceui.pixiv.ui.synonym.SynonymDictBackup
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import dagger.Lazy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -34,13 +38,21 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
+@Config(sdk = [28], application = HistoryBackupTestApplication::class)
 class DeviceTransferBackupTest {
     private lateinit var app: Application
     private lateinit var db: AppDatabase
+    private val watched = GeneralEntity(
+        8,
+        """{"id":8,"title":"Watched","caption":"Full snapshot"}""",
+        EntityType.ILLUST,
+        RecordType.WATCH_LATER,
+        90,
+    )
 
     @Before
     fun setUp() {
@@ -64,6 +76,13 @@ class DeviceTransferBackupTest {
         db.localHistoryDao().record(portableHistory, null)
         db.localHistoryDao().record(summary, null)
         val data = oldPhoneBackup()
+        assertNotNull(db.generalDao().getByRecordTypeAndId(RecordType.WATCH_LATER, watched.id)?.metadataRevision)
+        val portable = GZIPInputStream(data.inputStream()).bufferedReader().use { reader ->
+            JsonParser.parseReader(reader).asJsonObject["transferRecords"].asJsonObject["records"].asJsonArray
+                .map { Shaft.sGson.fromJson(it, GeneralEntity::class.java) }
+                .single { it.recordType == RecordType.WATCH_LATER }
+        }
+        assertEquals(watched, portable)
         useFreshDatabase()
         db.downloadDao().insertUser(account(42, "new-session"))
         db.downloadDao().insert(history(1, 100))
@@ -84,7 +103,9 @@ class DeviceTransferBackupTest {
         assertEquals(0L, Shaft.sSettings.cloudHistoryBackfillDoneUid)
         assertEquals(
             listOf(portableHistory, summary),
-            db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+            ceui.pixiv.db.LocalHistoryMetadata.from(app).restore(
+                db.localHistoryDao().devicePage(0L, listOf("manga"), null, null, null, null, 10),
+            ),
         )
         assertEquals(
             emptyList<HistoryRecord>(),
@@ -95,7 +116,8 @@ class DeviceTransferBackupTest {
         assertEquals(2, db.downloadDao().viewHistoryCount)
         assertEquals(100L, db.downloadDao().getViewHistoryTimes(listOf(1)).single().time)
         assertEquals(true, db.searchDao().getSearchEntity(20).isPinned)
-        assertEquals(listOf(8L), db.generalDao().getAllIdsByRecordType(RecordType.WATCH_LATER))
+        assertNotNull(db.generalDao().getByRecordTypeAndId(RecordType.WATCH_LATER, watched.id)?.metadataRevision)
+        assertEquals(listOf(watched), WatchLaterRepository.from(app).list(RecordType.WATCH_LATER))
         assertEquals(listOf(9L), db.generalDao().getAllIdsByRecordType(RecordType.VIEW_USER_HISTORY))
         val dict = db.synonymDao().getAllWithSynonyms().single()
         assertEquals("EVA", dict.target.name)
@@ -199,7 +221,7 @@ class DeviceTransferBackupTest {
         db.downloadDao().insert(history(1, 10))
         db.downloadDao().insert(history(2, 11))
         db.searchDao().insert(search(pinned = false, time = 90))
-        db.generalDao().insert(GeneralEntity(8, "{}", EntityType.ILLUST, RecordType.WATCH_LATER))
+        WatchLaterRepository.from(app).save(watched)
         db.generalDao().insert(GeneralEntity(9, "{}", EntityType.USER, RecordType.VIEW_USER_HISTORY))
         SynonymDictBackup.importFromJson(app, """{"targets":[{"name":"EVA","synonyms":[{"name":"Evangelion"}]}]}""")
         return ByteArrayOutputStream().also { output ->

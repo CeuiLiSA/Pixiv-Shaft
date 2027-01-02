@@ -26,6 +26,120 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
+    fun migrate54To55PreservesWorkSnapshotsInAllFiveConsumers() {
+        val name = "history-shared-values-migration"
+        val payload = """{"id":42,"title":"Legacy"}"""
+        helper.createDatabase(name, 54).use { old ->
+            old.execSQL(
+                "INSERT INTO illust_download_table (fileName, downloadTime, illustGson) VALUES ('legacy.png', 3, ?)",
+                arrayOf(payload),
+            )
+            for ((entityType, recordType) in listOf(1 to 7, 3 to 8)) {
+                old.execSQL(
+                    "INSERT INTO general_table (id, json, entityType, recordType, updatedTime) VALUES (42, ?, ?, ?, 3)",
+                    arrayOf(payload, entityType, recordType),
+                )
+            }
+            old.execSQL(
+                "INSERT INTO bookmark_mirror_table (shelfKey, targetId, ownerUid, contentType, restrictCode, " +
+                    "bookmarkSeq, payloadJson, title, authorId, authorName, workType, pageCount, width, height, " +
+                    "aspectRatio, orientation, totalBookmarks, totalView, textLength, createDateMs, aiType, xRestrict, " +
+                    "sanityLevel, isVisible, isMuted, seriesId, tagCount, searchText, syncedAt, generation) " +
+                    "VALUES ('0:0:12', 42, 12, 0, 0, -3, ?, 'Legacy', 7, 'Author', 'manga', 2, 10, 20, " +
+                    "0.5, 2, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'legacy', 3, 1)",
+                arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO discovery_table (illustId, illustJson, score, source, collectedTime, shown, authorId) " +
+                    "VALUES (42, ?, 2.5, 'legacy', 3, 1, 7)",
+                arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history (viewer_uid, target_type, target_id, viewed_at, payload) " +
+                    "VALUES (12, 'illust', 42, 3, ?)",
+                arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history_operation " +
+                    "(operation_id, viewer_uid, captured_generation, created_at, op, target_type, target_id, viewed_at, payload) " +
+                    "VALUES ('legacy-op', 12, 'session', 3, 'upsert', 'illust', 42, 3, ?)",
+                arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history_work_meta_queue " +
+                    "(viewer_uid, target_type, target_id, operation_id, order_id, created_at, viewed_at, payload, needs_submit) " +
+                    "VALUES (12, 'illust', 42, 'legacy-op', 1, 3, 3, ?, 1)",
+                arrayOf(payload),
+            )
+            old.execSQL(
+                "INSERT INTO browse_history_cloud_member " +
+                    "(viewer_uid, target_type, target_id, viewed_at, payload, row_version, observed_through) " +
+                    "VALUES (12, 'illust', 42, 3, ?, 1, 1)",
+                arrayOf(payload),
+            )
+        }
+        helper.runMigrationsAndValidate(name, AppDatabase.VERSION, true, *AppDatabase.migrations()).use { updated ->
+            updated.query(
+                "SELECT illustGson, metadataRevision, metadataSearchText FROM illust_download_table WHERE fileName = 'legacy.png'",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(payload, cursor.getString(0))
+                assertNull(cursor.getString(1))
+                assertNull(cursor.getString(2))
+            }
+            updated.query(
+                "SELECT json, updatedTime, metadataRevision FROM general_table WHERE id = 42 ORDER BY recordType",
+            ).use { cursor ->
+                assertEquals(2, cursor.count)
+                while (cursor.moveToNext()) {
+                    assertEquals(payload, cursor.getString(0))
+                    assertEquals(3L, cursor.getLong(1))
+                    assertNull(cursor.getString(2))
+                }
+            }
+            updated.query(
+                "SELECT payloadJson, bookmarkSeq, metadataRevision, previewUrl FROM bookmark_mirror_table WHERE targetId = 42",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(payload, cursor.getString(0))
+                assertEquals(-3L, cursor.getLong(1))
+                assertNull(cursor.getString(2))
+                assertNull(cursor.getString(3))
+            }
+            updated.query(
+                "SELECT illustJson, score, source, collectedTime, shown, authorId, metadataRevision FROM discovery_table WHERE illustId = 42",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(payload, cursor.getString(0))
+                assertEquals(2.5f, cursor.getFloat(1))
+                assertEquals("legacy", cursor.getString(2))
+                assertEquals(3L, cursor.getLong(3))
+                assertEquals(1, cursor.getInt(4))
+                assertEquals(7L, cursor.getLong(5))
+                assertNull(cursor.getString(6))
+            }
+            for (table in listOf(
+                "browse_history",
+                "browse_history_operation",
+                "browse_history_work_meta_queue",
+                "browse_history_cloud_member",
+            )) {
+                updated.query("SELECT payload, metadata_revision FROM $table WHERE viewer_uid = 12").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(payload, cursor.getString(0))
+                    assertNull(cursor.getString(1))
+                }
+            }
+            for (table in listOf("browse_history", "browse_history_cloud_member")) {
+                updated.query("SELECT metadata_viewer_state FROM $table WHERE viewer_uid = 12").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertNull(cursor.getString(0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun migrateEarliestCommittedSchemaToLatest() {
         helper.createDatabase(DB_NAME, EARLIEST_SCHEMA_VERSION).use { db ->
             db.execSQL(
@@ -60,11 +174,14 @@ class AppDatabaseMigrationTest {
         }
 
         db.query(
-            "SELECT downloadTime FROM illust_download_table " +
+            "SELECT downloadTime, illustGson, metadataRevision, metadataSearchText FROM illust_download_table " +
                 "WHERE fileName = 'migration-sentinel.png'",
         ).use { cursor ->
-            assertTrue("v44 不该动数据，但下载记录没了", cursor.moveToFirst())
+            assertTrue("下载记录在 schema 升级后仍然存在", cursor.moveToFirst())
             assertEquals(5678L, cursor.getLong(0))
+            assertEquals("{}", cursor.getString(1))
+            assertNull(cursor.getString(2))
+            assertNull(cursor.getString(3))
         }
 
         // v44 的六条索引必须真的建出来了。Room 的 onValidateSchema 也会查一遍，但那条失败信息

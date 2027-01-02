@@ -144,7 +144,7 @@ suspend fun fetchFullIllustDetail(
     onTransportError: ((Throwable) -> Unit)? = null,
 ): Illust? {
     val fresh = try {
-        Client.appApi.getIllustByID(illustId).illust
+        Client.appApi.getIllustByID(illustId).illust?.copy(metadataFetchedAt = System.currentTimeMillis())
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
@@ -207,7 +207,7 @@ suspend fun fetchIllustViaWebApi(illustId: Long): Illust? {
             } else {
                 null
             }
-            body.toIllust(illustId, webPages).also {
+            body.toIllust(illustId, webPages).copy(metadataFetchedAt = System.currentTimeMillis()).also {
                 Client.observeWorkHarvest(SingleIllustResponse(it))
             }
         }

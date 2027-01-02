@@ -185,6 +185,7 @@ data class Illust(
     @Transient val trendingScore: Float? = null,
     /** 当前缓存条目的空简介已由 Web 确认。 */
     @Transient val isWebCaptionEmpty: Boolean = false,
+    @Transient val metadataFetchedAt: Long = 0,
 ) : Serializable, ModelObject, Deduplicatable {
 
     override fun getDuplicateKey(): Any = id
@@ -251,30 +252,20 @@ data class Illust(
 
     fun withTrendingScore(score: Float?): Illust = if (trendingScore == score) this else copy(trendingScore = score)
 
-    fun isAuthurExist(): Boolean {
-        return user?.exist() == true
-    }
+    fun isAuthurExist(): Boolean = user?.exist() == true
 
     override val objectUniqueId: Long
         get() = id
     override val objectType: Int
         get() = ObjectSpec.Illust
 
-    fun displayCreateDate(): String {
-        return DateParse.displayCreateDate(create_date)
-    }
+    fun displayCreateDate(): String = DateParse.displayCreateDate(create_date)
 
-    fun isGif(): Boolean {
-        return TextUtils.equals(type, ObjectType.GIF)
-    }
+    fun isGif(): Boolean = TextUtils.equals(type, ObjectType.GIF)
 
-    fun isManga(): Boolean {
-        return TextUtils.equals(type, ObjectType.MANGA)
-    }
+    fun isManga(): Boolean = TextUtils.equals(type, ObjectType.MANGA)
 
-    fun isDisabled(): Boolean {
-        return user?.id == 0L
-    }
+    fun isDisabled(): Boolean = user?.id == 0L
 
     fun maxUrl(): String? {
         if (page_count > 0) {
@@ -392,9 +383,7 @@ data class Profile(
     val badge: Badge? = null
 ) {
 
-    fun isPremium(): Boolean {
-        return is_premium == true
-    }
+    fun isPremium(): Boolean = is_premium == true
 }
 
 data class Badge(
@@ -464,11 +453,8 @@ data class TrendingTag(
     val translated_name: String? = null,
     val illust: Illust? = null,
 ) : Serializable {
-    fun buildTag(): Tag {
-        return Tag(name = tag, translated_name = translated_name)
-    }
+    fun buildTag(): Tag = Tag(name = tag, translated_name = translated_name)
 }
-
 
 data class ArticlesResponse(
     val spotlight_articles: List<Article> = listOf(),
@@ -511,9 +497,7 @@ data class Comment(
     val user: User = User()
 ) : Serializable {
 
-    fun displayCommentDate(): String {
-        return DateParse.displayCreateDate(date)
-    }
+    fun displayCommentDate(): String = DateParse.displayCreateDate(date)
 
     /**
      * 当 `comment_access_control == 1` 时，Pixiv 服务端会在 `comments` 中塞入一条来自 `pixiv事務局`
@@ -536,7 +520,7 @@ data class CommentResponse(
     val comments: List<Comment> = listOf(),
     val next_url: String? = null,
     val comment_access_control: Int? = null,
-): Serializable, KListShow<Comment> {
+) : Serializable, KListShow<Comment> {
     override val displayList: List<Comment>
         get() = comments
     override val nextPageUrl: String?
@@ -554,9 +538,9 @@ data class CommentResponse(
 
 data class PostCommentResponse(
     val comment: Comment? = null,
-): Serializable
+) : Serializable
 
-data class WebResponse<T> (
+data class WebResponse<T>(
     val error: Boolean? = null,
     val message: String? = null,
     val body: T? = null,
@@ -790,7 +774,6 @@ data class WebNovelCoverUrls(
     val original: String? = null,
 ) : Serializable
 
-
 data class WebUser(
     val userId: Long? = null,
     val partial: Long? = null,
@@ -805,7 +788,6 @@ data class WebUser(
     val isBlocking: Boolean? = null,
     val acceptRequest: Boolean? = null
 ) : Serializable
-
 
 data class NovelResponse(
     val novels: List<Novel> = listOf(),
@@ -848,7 +830,6 @@ data class SeriesNavigation(
     val prevNovel: Novel? = null
 )
 
-
 data class WebNovel(
     val aiType: Int? = null,
     val caption: String? = null,
@@ -876,14 +857,12 @@ data class WebIllustHolder(
     val user: WebUser? = null
 ) : Serializable
 
-
 data class NovelImages(
     val novelImageId: Long? = null,
     val sl: Int? = null,
     val urls: Map<String, String>? = null,
 ) {
     companion object {
-
     }
 
     object Size {
@@ -932,7 +911,6 @@ data class NovelSeriesDetail(
     val total_character_count: Int = 0,
 ) : Parcelable
 
-
 @Parcelize
 data class NovelSeriesResp(
     val novel_series_detail: NovelSeriesDetail? = null,
@@ -947,7 +925,6 @@ data class NovelSeriesResp(
         get() = next_url
 }
 
-
 @Parcelize
 data class IllustSeriesResp(
     val illust_series_detail: NovelSeriesDetail? = null,
@@ -961,6 +938,7 @@ data class IllustSeriesResp(
     override val nextPageUrl: String?
         get() = next_url
 }
+
 /**
  * 「追更列表」的一个条目 —— 注意它是一个**系列**（漫画系列 / 小说系列），不是单个作品：
  * `v1/watchlist/manga|novel` 的响应顶层字段就叫 `series`。所以 [id] 是系列 id，

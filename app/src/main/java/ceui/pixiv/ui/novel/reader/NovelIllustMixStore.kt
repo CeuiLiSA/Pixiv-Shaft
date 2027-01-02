@@ -1,6 +1,5 @@
 package ceui.pixiv.ui.novel.reader
 
-import ceui.lisa.activities.Shaft
 import ceui.pixiv.api.model.Illust
 import ceui.lisa.utils.Params
 import ceui.pixiv.api.Client
@@ -52,12 +51,7 @@ object NovelIllustMixStore {
                         // getDiscoveryFeedDiversified 只进内存 recent 名单、不 markShown，
                         // 不会把发现页的候选池提前消耗掉（池回收是 issue #937 的事）。
                         pool.getDiscoveryFeedDiversified(FETCH_LIMIT)
-                            .mapNotNull { entity ->
-                                runCatching {
-                                    Shaft.sGson.fromJson(entity.illustJson, Illust::class.java)
-                                }.getOrNull()
-                            }
-                            .mapNotNull { IllustFeedItem.of(it)?.illust }
+                            .mapNotNull { IllustFeedItem.of(it.illust)?.illust }
 
                     NovelIllustSource.Related -> fetchRelated(novel)
 

@@ -268,7 +268,7 @@ class ArtworkPageReuseTest {
     fun `reopening pages cancels an uncommitted collapse scroll`() {
         val fragment = ArtworkV3Fragment().apply { arguments = Bundle() }
         val chrome = FragmentArtworkV3Binding.inflate(LayoutInflater.from(host))
-        ReflectionHelpers.setField(fragment, "_chromeBind", chrome)
+        ReflectionHelpers.setField(fragment, "chromeBindOrNull", chrome)
         ReflectionHelpers.setField(fragment, "pendingCollapseResetScroll", true)
         ReflectionHelpers.callInstanceMethod<Void>(fragment, "onPagesExpandedChanged",
             ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))

@@ -28,8 +28,7 @@ import ceui.pixiv.api.API
 import ceui.pixiv.api.model.AccountResponse
 import ceui.pixiv.api.model.Illust
 import ceui.pixiv.cache.ObjectPool
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.services.SettingsProvider
 import ceui.pixiv.session.SessionManager
 import ceui.pixiv.shaftapi.PixshaftApi
@@ -489,8 +488,12 @@ class DiscoverArtlistSectionTest {
         var fullUpdates = 0
         var quickUpdates = 0
         section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() { fullUpdates++ }
-            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) { quickUpdates++ }
+            override fun onChanged() {
+                fullUpdates++
+            }
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                quickUpdates++
+            }
         })
         val saved = item.copy(saved = true, saveCount = item.saveCount + 1)
         section.render(initial.copy(featured = listOf(saved)))
@@ -718,7 +721,9 @@ class DiscoverArtlistSectionTest {
         var rangePayloadUpdates = 0
         var lastPayloadRangeCount = 0
         section.galleryRecyclerForTest().adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() { fullUpdates++ }
+            override fun onChanged() {
+                fullUpdates++
+            }
             override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
                 if (payload != null) {
                     rangePayloadUpdates++
@@ -799,7 +804,7 @@ class DiscoverArtlistSectionTest {
         val app = RuntimeEnvironment.getApplication()
         return DiscoverViewModel(
             appContext = app,
-            discoveryPool = DiscoveryPool(app, ProfileManager(app)),
+            discoveryPool = discoveryPoolForTest(app),
             settingsProvider = SettingsProvider { Settings() },
             apiProvider = Provider { error("Unused") },
             pixshaftApiProvider = Provider { error("Unused") },

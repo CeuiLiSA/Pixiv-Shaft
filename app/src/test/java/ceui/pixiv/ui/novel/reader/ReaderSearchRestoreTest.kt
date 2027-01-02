@@ -9,8 +9,7 @@ import ceui.lisa.database.AppDatabase
 import ceui.lisa.databinding.FragmentNovelReaderV3Binding
 import ceui.lisa.utils.Settings
 import ceui.pixiv.api.model.WebNovel
-import ceui.pixiv.db.discovery.DiscoveryPool
-import ceui.pixiv.db.discovery.ProfileManager
+import ceui.pixiv.db.discovery.discoveryPoolForTest
 import ceui.pixiv.testing.HiltRobolectricTestApplication
 import ceui.pixiv.testing.HiltTestHostActivity
 import ceui.pixiv.ui.novel.reader.model.Page
@@ -57,7 +56,7 @@ class ReaderSearchRestoreTest {
         MemoryMMKV.values.clear()
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         ReflectionHelpers.setStaticField(AppDatabase::class.java, "INSTANCE", db)
-        model = NovelReaderV3ViewModel(1137L, DiscoveryPool(app, ProfileManager(app)))
+        model = NovelReaderV3ViewModel(1137L, discoveryPoolForTest(app))
         // Hold loading so the Fragment never starts a network request.
         loadState().value = NovelReaderV3ViewModel.LoadState.Loading
         host = Robolectric.buildActivity(HiltTestHostActivity::class.java)
@@ -149,17 +148,19 @@ class ReaderSearchRestoreTest {
 
     private fun deliverText() {
         loadState().value = NovelReaderV3ViewModel.LoadState.Loaded(
-            null, WebNovel(title = "Search restoration", text = "plain\n\nneedle\n\nneedle"), emptyList(),
+            null,
+            WebNovel(title = "Search restoration", text = "plain\n\nneedle\n\nneedle"),
+            emptyList(),
         )
     }
 
     private fun deliverPages() {
         val pagination = ReflectionHelpers.getField<MutableLiveData<NovelReaderV3ViewModel.PaginationState?>>(model, "_pagination")
         pagination.value = NovelReaderV3ViewModel.PaginationState(
-            listOf(Page(0, emptyList(), 0, 4), Page(1, emptyList(), 5, 21)), 0,
+            listOf(Page(0, emptyList(), 0, 4), Page(1, emptyList(), 5, 21)),
+            0,
             TypeStyle.from(host.get(), ReaderSettings.snapshot(), ReaderSettings.effectiveTheme()),
             PageGeometry(320, 480, 16f, 16f, 16f, 16f),
         )
     }
-
 }

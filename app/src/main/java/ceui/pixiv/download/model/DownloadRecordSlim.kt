@@ -115,7 +115,8 @@ object DownloadRecordSlim {
             caption = null,
             tools = null,
             series = null,
-            restrict = null,
+            restrict = illust.restrict?.takeIf { it != 0 },
+            restriction_attributes = illust.restriction_attributes?.takeIf { it.isNotEmpty() },
             sanity_level = illust.sanity_level,
             total_bookmarks = illust.total_bookmarks,
             total_view = illust.total_view,
@@ -150,27 +151,28 @@ object DownloadRecordSlim {
      * 将小说数据对象精简为下载记录所需的最小模型。
      */
     @JvmStatic
-    fun toSlim(novel: Novel): Novel {
-        return Novel(
-            id = novel.id,
-            title = novel.title,
-            user = novel.user?.let { User(id = it.id, name = it.name) },
-            image_urls = novel.image_urls?.let {
-                ImageUrls(
-                    square_medium = it.square_medium,
-                    medium = it.medium,
-                    large = it.large,
-                )
-            },
-            page_count = novel.page_count,
-            create_date = novel.create_date,
-            x_restrict = novel.x_restrict,
-            novel_ai_type = novel.novel_ai_type,
-            tags = slimTags(novel.tags),
-            caption = null,
-            series = novel.series?.let { Series(id = it.id, title = it.title) },
-        )
-    }
+    fun toSlim(novel: Novel): Novel = Novel(
+        id = novel.id,
+        title = novel.title,
+        user = novel.user?.let { User(id = it.id, name = it.name) },
+        image_urls = novel.image_urls?.let {
+            ImageUrls(
+                square_medium = it.square_medium,
+                medium = it.medium,
+                large = it.large,
+            )
+        },
+        page_count = novel.page_count,
+        create_date = novel.create_date,
+        x_restrict = novel.x_restrict,
+        novel_ai_type = novel.novel_ai_type,
+        visible = novel.visible?.takeIf { !it },
+        restrict = novel.restrict?.takeIf { it != 0 },
+        is_mypixiv_only = novel.is_mypixiv_only?.takeIf { it },
+        tags = slimTags(novel.tags),
+        caption = null,
+        series = novel.series?.let { Series(id = it.id, title = it.title) },
+    )
 
     /**
      * 序列化精简后的插画/漫画 JSON。

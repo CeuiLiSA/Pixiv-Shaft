@@ -9,6 +9,7 @@ import ceui.pixiv.db.GeneralEntity
 import ceui.pixiv.db.HistoryCursor
 import ceui.pixiv.db.HistoryRecord
 import ceui.pixiv.db.HistoryTarget
+import ceui.pixiv.db.LocalHistoryMetadata
 import ceui.pixiv.db.RecordType
 import ceui.pixiv.db.toCursor
 import com.google.gson.Gson
@@ -127,6 +128,7 @@ object BrowseHistoryBackup {
         var cursor: HistoryCursor? = null
         do {
             val page = history.page(uid, types, null, cursor, 100)
+            check(page.none { it.metadataRevision != null }) { "Missing local history snapshot during backup" }
             page.forEach(write)
             count += page.size
             cursor = page.lastOrNull()?.toCursor()
@@ -136,7 +138,7 @@ object BrowseHistoryBackup {
 
     /** A settings backup carries new rows without either account identifiers or queued mutations. */
     @JvmStatic
-    fun writePortable(db: AppDatabase, uid: Long, writer: JsonWriter, checkActive: Runnable?) {
+    fun writePortable(db: AppDatabase, uid: Long, writer: JsonWriter, checkActive: Runnable?, metadata: LocalHistoryMetadata) {
         val dao = db.localHistoryDao()
         writer.beginArray()
         val scopes = if (uid == 0L) listOf(0L) else listOf(0L, uid)
@@ -153,7 +155,7 @@ object BrowseHistoryBackup {
                     cursor?.id,
                     100,
                 )
-                page.forEach { writePortableRecord(it, writer) }
+                metadata.restoreForBackup(page).forEach { writePortableRecord(it, writer) }
                 cursor = page.lastOrNull()?.toCursor()
             } while (cursor != null)
         }
@@ -184,6 +186,7 @@ object BrowseHistoryBackup {
         mode: BackupHistoryMode,
         writer: JsonWriter,
         checkActive: Runnable?,
+        metadata: LocalHistoryMetadata,
     ) {
         val dao = db.localHistoryDao()
         val modeValue = when (mode) {
@@ -197,19 +200,19 @@ object BrowseHistoryBackup {
         writer.name("sourceUid").value(currentUid)
         writer.name("records").beginArray()
         when (mode) {
-            BackupHistoryMode.CURRENT_ACCOUNT -> streamLocalUid(dao, currentUid, checkActive) { row ->
+            BackupHistoryMode.CURRENT_ACCOUNT -> streamLocalUid(dao, currentUid, checkActive, metadata) { row ->
                 writePortableRecord(row, writer, includeUid = false)
             }
 
             BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> {
                 for (uid in dao.allUids()) {
-                    streamLocalUid(dao, uid, checkActive) { row ->
+                    streamLocalUid(dao, uid, checkActive, metadata) { row ->
                         writePortableRecord(row, writer, includeUid = true)
                     }
                 }
             }
 
-            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive) { row ->
+            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, metadata) { row ->
                 writePortableRecord(row, writer, includeUid = false)
             }
 
@@ -226,6 +229,7 @@ object BrowseHistoryBackup {
         mode: BackupHistoryMode,
         writer: JsonWriter,
         checkActive: Runnable?,
+        metadata: LocalHistoryMetadata,
     ) {
         val dao = db.localHistoryDao()
         val gson = gson()
@@ -247,9 +251,9 @@ object BrowseHistoryBackup {
         }
         when (mode) {
             BackupHistoryMode.CURRENT_ACCOUNT,
-            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, writeWork)
+            BackupHistoryMode.ALL_ACCOUNTS_ISOLATED -> streamLocalUid(dao, currentUid, checkActive, metadata, onRow = writeWork)
 
-            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, writeWork)
+            BackupHistoryMode.ALL_ACCOUNTS_MERGED -> streamMerged(dao, checkActive, metadata, writeWork)
             BackupHistoryMode.NONE, BackupHistoryMode.LEGACY_GLOBAL -> Unit
         }
     }
@@ -258,6 +262,8 @@ object BrowseHistoryBackup {
         dao: ceui.pixiv.db.LocalHistoryDao,
         uid: Long,
         checkActive: Runnable?,
+        metadata: LocalHistoryMetadata,
+        winners: Map<HistoryTarget, Long>? = null,
         onRow: (HistoryRecord) -> Unit,
     ) {
         var cursor: HistoryCursor? = null
@@ -270,7 +276,16 @@ object BrowseHistoryBackup {
                 cursor?.id,
                 100,
             )
-            page.forEach(onRow)
+            // Only records included in the backup need a readable snapshot.
+            val selected = if (winners == null) {
+                page
+            } else {
+                page.filter { row ->
+                    val maxTime = winners[row.target] ?: return@filter false
+                    row.viewedAt >= maxTime
+                }
+            }
+            metadata.restoreForBackup(selected).forEach(onRow)
             cursor = page.lastOrNull()?.toCursor()
         } while (cursor != null)
     }
@@ -278,6 +293,7 @@ object BrowseHistoryBackup {
     private inline fun streamMerged(
         dao: ceui.pixiv.db.LocalHistoryDao,
         checkActive: Runnable?,
+        metadata: LocalHistoryMetadata,
         onRow: (HistoryRecord) -> Unit,
     ) {
         val winners = HashMap<HistoryTarget, Long>()
@@ -286,21 +302,16 @@ object BrowseHistoryBackup {
         }
         if (winners.isEmpty()) return
         for (uid in dao.allUids()) {
-            streamLocalUid(dao, uid, checkActive) { row ->
-                val target = row.target
-                val maxTime = winners[target]
-                if (maxTime != null && row.viewedAt >= maxTime) {
-                    winners.remove(target)
-                    onRow(row)
-                }
+            streamLocalUid(dao, uid, checkActive, metadata, winners) { row ->
+                winners.remove(row.target)
+                onRow(row)
             }
             if (winners.isEmpty()) break
         }
     }
 
     @JvmStatic
-    fun readPortable(db: AppDatabase, reader: JsonReader, checkActive: Runnable?) {
-        val dao = db.localHistoryDao()
+    fun readPortable(db: AppDatabase, reader: JsonReader, checkActive: Runnable?, metadata: LocalHistoryMetadata) {
         val gson = gson()
         val batch = ArrayList<HistoryRecord>(BATCH_SIZE)
         reader.beginArray()
@@ -309,26 +320,26 @@ object BrowseHistoryBackup {
             gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
                 ?.asRecord(0L)?.let { batch.add(it) }
             if (batch.size >= BATCH_SIZE) {
-                dao.recordBatch(batch)
+                recordBatch(db, batch, metadata)
                 batch.clear()
             }
         }
         reader.endArray()
         if (batch.isNotEmpty()) {
-            dao.recordBatch(batch)
+            recordBatch(db, batch, metadata)
         }
     }
 
     @JvmStatic
-    @JvmOverloads
     fun readV2(
         db: AppDatabase,
         currentUid: Long,
         resolver: RestoreUidResolver?,
         reader: JsonReader,
         checkActive: Runnable?,
-        onBeforeWrite: Runnable? = null,
-        tempDir: File? = null,
+        onBeforeWrite: Runnable?,
+        tempDir: File?,
+        metadata: LocalHistoryMetadata,
     ) {
         var mode: String? = null
         var sourceUid: Long? = null
@@ -360,6 +371,7 @@ object BrowseHistoryBackup {
                                 reader,
                                 checkActive,
                                 onBeforeWrite,
+                                metadata,
                             )
                         } else {
                             deferredRecordsFile?.delete()
@@ -383,6 +395,7 @@ object BrowseHistoryBackup {
                         deferredReader,
                         checkActive,
                         onBeforeWrite,
+                        metadata,
                     )
                 }
             }
@@ -426,6 +439,12 @@ object BrowseHistoryBackup {
         return temp
     }
 
+    private fun recordBatch(db: AppDatabase, batch: List<HistoryRecord>, metadata: LocalHistoryMetadata) {
+        db.runInTransaction {
+            batch.forEach { metadata.record(db, it, null) }
+        }
+    }
+
     private fun readV2RecordsArray(
         db: AppDatabase,
         currentUid: Long,
@@ -435,13 +454,13 @@ object BrowseHistoryBackup {
         reader: JsonReader,
         checkActive: Runnable?,
         onBeforeWrite: Runnable?,
+        metadata: LocalHistoryMetadata,
     ) {
         reader.beginArray()
         if (!reader.hasNext()) {
             reader.endArray()
             return
         }
-        val dao = db.localHistoryDao()
         val gson = gson()
         val fixedTargetUid: Long? = when (mode) {
             MODE_ISOLATED -> null
@@ -459,13 +478,13 @@ object BrowseHistoryBackup {
             gson.fromJson<PortableRecord>(reader, PortableRecord::class.java)
                 ?.asRecord(fixedTargetUid)?.let { batch.add(it) }
             if (batch.size >= BATCH_SIZE) {
-                dao.recordBatch(batch)
+                recordBatch(db, batch, metadata)
                 batch.clear()
             }
         }
         reader.endArray()
         if (batch.isNotEmpty()) {
-            dao.recordBatch(batch)
+            recordBatch(db, batch, metadata)
         }
     }
 
