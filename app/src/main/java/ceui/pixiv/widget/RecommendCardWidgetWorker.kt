@@ -24,6 +24,7 @@ import com.bumptech.glide.request.RequestOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.roundToInt
 import timber.log.Timber
 
 class RecommendCardWidgetWorker(
@@ -103,13 +104,19 @@ class RecommendCardWidgetWorker(
     ): Boolean {
         val opts = manager.getAppWidgetOptions(widgetId)
         val density = context.resources.displayMetrics.density
-        val widthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 150)
-        val heightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)
-        // Hard pixel cap: 2 MB IPC budget — 600×600 ARGB_8888 ≈ 1.44 MB.
-        val coverWidthPx = (widthDp * density).toInt().coerceIn(200, 600)
-        val coverHeightPx = (heightDp * density).toInt().coerceIn(200, 600)
-        // 整卡就是图片本身，圆角对齐 v3_widget_card_bg 的 28dp
-        val coverRadiusPx = (28 * density).toInt()
+        // 竖屏真实尺寸 + 等比缩放封顶长边（#1504）：旧实现读横屏宽
+        // MAX_WIDTH 且宽高独立截断，高 DPI 下产出正方形位图被拉伸。
+        // Hard pixel cap: 2 MB IPC budget — long side ≤ 600px, as before.
+        val (widthDp, heightDp) = WidgetCoverSize.portraitSizeDp(opts, 150, 150)
+        val (coverWidthPx, coverHeightPx) = WidgetCoverSize.fitWithinLongerSide(
+            widthDp * density,
+            heightDp * density,
+            minLongerSidePx = 200,
+            maxLongerSidePx = 600,
+        )
+        // 整卡就是图片本身，圆角对齐 v3_widget_card_bg 的 28dp；
+        // 位图被等比缩小封顶时半径同步缩放，否则圆角相对画面过大。
+        val coverRadiusPx = (28f * coverWidthPx / widthDp).roundToInt().coerceAtLeast(1)
 
         val cover = withContext(Dispatchers.IO) {
             try {

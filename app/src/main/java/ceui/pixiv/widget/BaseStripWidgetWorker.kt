@@ -24,6 +24,7 @@ import com.bumptech.glide.request.RequestOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Renders three illust thumbnails in a horizontal strip. Subclasses pick the
@@ -92,18 +93,24 @@ abstract class BaseStripWidgetWorker(
     ): Boolean {
         val opts = manager.getAppWidgetOptions(widgetId)
         val density = context.resources.displayMetrics.density
-        val widthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 320)
-        val heightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 130)
-        val widthPx = (widthDp * density).toInt().coerceAtLeast((250 * density).toInt())
-        val heightPx = (heightDp * density).toInt().coerceAtLeast((100 * density).toInt())
+        // 竖屏真实尺寸（#1504）：旧实现读横屏宽 MAX_WIDTH，高估槽位宽度。
+        val (widthDp, heightDp) = WidgetCoverSize.portraitSizeDp(opts, 320, 130)
 
-        // Strip layout: 12dp padding × 2 + 2dp gap × 2 = 28dp. Divide rest by 3.
+        // Strip layout: 12dp padding × 2 + 2dp gap × 2 = 28dp horizontally,
+        // 12dp × 2 vertically. Divide the remaining width by 3.
+        val slotWidthDp = ((widthDp - 28f) / 3f).coerceAtLeast(1f)
+        val slotHeightDp = (heightDp - 24f).coerceAtLeast(1f)
         // Hard pixel cap so the three bitmaps together don't blow the 2 MB IPC.
-        val coverWidthPx = ((widthPx - 28 * density) / 3f).toInt()
-            .coerceIn(120, 360)
-        val coverHeightPx = (heightPx - 24 * density).toInt()
-            .coerceIn(120, 360)
-        val coverRadiusPx = (16 * density).toInt()
+        // Scale proportionally (#1504): clamping width/height independently
+        // produced a square bitmap that fitXY stretched into the tall slot.
+        val (coverWidthPx, coverHeightPx) = WidgetCoverSize.fitWithinLongerSide(
+            slotWidthDp * density,
+            slotHeightDp * density,
+            minLongerSidePx = 120,
+            maxLongerSidePx = 360,
+        )
+        // 位图被等比缩小封顶时圆角半径同步缩放，否则圆角相对画面过大。
+        val coverRadiusPx = (16f * coverWidthPx / slotWidthDp).roundToInt().coerceAtLeast(1)
 
         val views = RemoteViews(context.packageName, R.layout.widget_v3_strip)
         val slots = listOf(R.id.widget_cover_0, R.id.widget_cover_1, R.id.widget_cover_2)

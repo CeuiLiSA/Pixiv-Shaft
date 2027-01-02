@@ -14,7 +14,7 @@
         android:layout_weight="1"
         android:background="@drawable/v3_widget_cover_placeholder"
         android:contentDescription="@null"
-        android:scaleType="fitXY" />
+        android:scaleType="centerCrop" />
 
     <ImageView
         android:id="@+id/widget_cover_1"
@@ -24,7 +24,7 @@
         android:layout_weight="1"
         android:background="@drawable/v3_widget_cover_placeholder"
         android:contentDescription="@null"
-        android:scaleType="fitXY" />
+        android:scaleType="centerCrop" />
 
     <ImageView
         android:id="@+id/widget_cover_2"
@@ -34,5 +34,5 @@
         android:layout_weight="1"
         android:background="@drawable/v3_widget_cover_placeholder"
         android:contentDescription="@null"
-        android:scaleType="fitXY" />
+        android:scaleType="centerCrop" />
 </LinearLayout>

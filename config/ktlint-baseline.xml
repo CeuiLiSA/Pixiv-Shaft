@@ -7277,34 +7277,34 @@
     </file>
     <file name="app/src/main/java/ceui/pixiv/widget/BaseStripWidgetWorker.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="80" column="22" source="standard:argument-list-wrapping" />
-        <error line="80" column="41" source="standard:argument-list-wrapping" />
-        <error line="125" column="47" source="standard:argument-list-wrapping" />
-        <error line="131" column="41" source="standard:statement-wrapping" />
+        <error line="81" column="22" source="standard:argument-list-wrapping" />
+        <error line="81" column="41" source="standard:argument-list-wrapping" />
+        <error line="132" column="47" source="standard:argument-list-wrapping" />
+        <error line="138" column="41" source="standard:statement-wrapping" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/widget/IllustBadgeRowView.kt">
         <error line="52" column="5" source="standard:spacing-between-declarations-with-comments" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/widget/RecommendCardWidgetWorker.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="89" column="22" source="standard:argument-list-wrapping" />
-        <error line="89" column="41" source="standard:argument-list-wrapping" />
-        <error line="120" column="43" source="standard:argument-list-wrapping" />
-        <error line="148" column="22" source="standard:argument-list-wrapping" />
-        <error line="185" column="22" source="standard:argument-list-wrapping" />
-        <error line="185" column="41" source="standard:argument-list-wrapping" />
+        <error line="90" column="22" source="standard:argument-list-wrapping" />
+        <error line="90" column="41" source="standard:argument-list-wrapping" />
+        <error line="127" column="43" source="standard:argument-list-wrapping" />
+        <error line="155" column="22" source="standard:argument-list-wrapping" />
+        <error line="192" column="22" source="standard:argument-list-wrapping" />
+        <error line="192" column="41" source="standard:argument-list-wrapping" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/widget/SpotlightWidgetWorker.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="91" column="22" source="standard:argument-list-wrapping" />
-        <error line="91" column="41" source="standard:argument-list-wrapping" />
-        <error line="129" column="43" source="standard:argument-list-wrapping" />
-        <error line="135" column="37" source="standard:statement-wrapping" />
-        <error line="143" column="50" source="standard:multiline-if-else" />
-        <error line="151" column="37" source="standard:statement-wrapping" />
-        <error line="153" column="16" source="standard:multiline-if-else" />
-        <error line="172" column="22" source="standard:argument-list-wrapping" />
-        <error line="191" column="49" source="standard:function-expression-body" />
+        <error line="92" column="22" source="standard:argument-list-wrapping" />
+        <error line="92" column="41" source="standard:argument-list-wrapping" />
+        <error line="134" column="43" source="standard:argument-list-wrapping" />
+        <error line="140" column="37" source="standard:statement-wrapping" />
+        <error line="148" column="50" source="standard:multiline-if-else" />
+        <error line="156" column="37" source="standard:statement-wrapping" />
+        <error line="158" column="16" source="standard:multiline-if-else" />
+        <error line="177" column="22" source="standard:argument-list-wrapping" />
+        <error line="196" column="49" source="standard:function-expression-body" />
     </file>
     <file name="app/src/main/java/ceui/pixiv/widget/WidgetBookmarkReceiver.kt">
         <error line="56" column="26" source="standard:argument-list-wrapping" />

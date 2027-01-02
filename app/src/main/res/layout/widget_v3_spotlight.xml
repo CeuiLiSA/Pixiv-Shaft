@@ -19,7 +19,7 @@
             android:layout_height="match_parent"
             android:background="@drawable/v3_widget_cover_placeholder"
             android:contentDescription="@null"
-            android:scaleType="fitXY" />
+            android:scaleType="centerCrop" />
 
         <ImageView
             android:id="@+id/widget_bookmark"
