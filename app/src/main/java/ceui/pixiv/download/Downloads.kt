@@ -197,6 +197,9 @@ class Downloads(
         }
     }
 
+    internal fun findPublishedRaw(path: RelativePath, storage: StorageChoice): Uri? =
+        backendFactory(storage).findExistingUri(FsSanitizer.clean(path))
+
     private fun resolveBucket(bucket: Bucket, config: DownloadConfig): ResolvedBucket =
         if (bucket == Bucket.TempCache) TEMP_CACHE_FIXED else config.resolve(bucket)
 

@@ -169,6 +169,39 @@ class MergedSeriesExportTest {
         }
     }
 
+    @Test
+    fun `skip honors a filename template that changes after adding chapters`() = runBlocking<Unit> {
+        val fixture = Fixture(OverwritePolicy.Skip)
+        val original = fixture.export("one", "two", filename = "series-2.txt").uri.toFile()
+        val updated = fixture.export("one", "two", "three", filename = "series-3.txt")
+
+        assertEquals("series-3.txt", updated.filename)
+        assertTrue(updated.uri.toFile().readText().contains("three"))
+        assertFalse(original.exists())
+    }
+
+    @Test
+    fun `skip recovers the original name when indexing the renamed file was interrupted`() = runBlocking<Unit> {
+        val fixture = Fixture(OverwritePolicy.Skip)
+        val original = fixture.export("one", "two").uri.toFile()
+        val failure = IOException("simulated database failure after renaming")
+        fixture.recordFailure = failure
+        try {
+            fixture.export("one", "two", "three")
+            error("A failed record commit returned a completion result")
+        } catch (e: IOException) {
+            assertSame(failure, e)
+        }
+
+        assertEquals(listOf(original), fixture.directory.listFiles()!!.toList())
+        assertTrue(original.readText().contains("three"))
+        fixture.recordFailure = null
+
+        val recovered = fixture.export("one", "two", "three")
+        assertTrue(recovered.reused)
+        assertEquals(original, recovered.uri.toFile())
+    }
+
     private suspend fun verifyAppend(policy: OverwritePolicy, keepOriginal: Boolean) {
         val fixture = Fixture(policy)
         val first = fixture.export("one", "two").uri.toFile()
@@ -179,8 +212,14 @@ class MergedSeriesExportTest {
         assertTrue(latest.startsWith(original))
         assertTrue(latest.contains("第3章"))
         assertTrue(latest.contains("three"))
-        assertEquals("Unexpected retention of the original file for $policy", keepOriginal, first.exists())
-        if (keepOriginal) assertEquals(original, first.readText())
+        when (policy) {
+            OverwritePolicy.Skip -> {
+                assertEquals(first, result.uri.toFile())
+                assertEquals("series.txt", result.filename)
+            }
+            OverwritePolicy.Replace -> assertFalse(first.exists())
+            OverwritePolicy.Rename -> assertEquals(original, first.readText())
+        }
         assertEquals(if (keepOriginal) 2 else 1, fixture.directory.listFiles()!!.size)
     }
 
@@ -188,6 +227,7 @@ class MergedSeriesExportTest {
         val directory: File = temporary.newFolder()
         var failure: IOException? = null
         var finishFailure: IOException? = null
+        var recordFailure: IOException? = null
         private val storage = StorageChoice.MediaStore(StorageChoice.MediaStore.Collection.Downloads)
         private val config = DownloadConfig(defaults = BucketDefaults("series", storage, policy))
         private val backend = object : StorageBackend {
@@ -218,6 +258,10 @@ class MergedSeriesExportTest {
             }
 
             override fun exists(relPath: RelativePath): Boolean = File(directory, relPath.filename).exists()
+
+            override fun findExistingUri(relPath: RelativePath): Uri? =
+                File(directory, relPath.filename).takeIf { it.isFile }?.let { Uri.parse(it.toURI().toASCIIString()) }
+
             override fun delete(relPath: RelativePath): Boolean = error("The old file must be retired by its verified URI")
             override fun replace(relPath: RelativePath, mime: String): StorageBackend.WriteHandle =
                 error("Opening the existing file for writing could truncate it")
@@ -226,6 +270,7 @@ class MergedSeriesExportTest {
         private val dao = object : MergedSeriesExportDao {
             override suspend fun find(scope: String, pending: Boolean) = records[scope to pending]
             override suspend fun put(record: MergedSeriesExportRecord) {
+                if (!record.pending) recordFailure?.let { throw it }
                 records[record.scope to record.pending] = record
             }
 
@@ -239,7 +284,10 @@ class MergedSeriesExportTest {
             Downloads(config) { backend },
         ) { config.resolve(Bucket.NovelSeries) }
 
-        suspend fun export(vararg texts: String): MergedSeriesExportResult {
+        suspend fun export(
+            vararg texts: String,
+            filename: String = "series.${format.extension}",
+        ): MergedSeriesExportResult {
             val chapters = texts.mapIndexed { index, text ->
                 MergedChapter.numbered(index + 1, "Chapter ${index + 1}", text, null)
             }
@@ -247,7 +295,7 @@ class MergedSeriesExportTest {
                 accountId = 10,
                 seriesId = 50,
                 format = format,
-                destination = RelativePath.parse("series.${format.extension}"),
+                destination = RelativePath.parse(filename),
                 content = MergedNovelContent("Series", null, null, null, chapters, "series-50"),
                 chapterIds = chapters.indices.map { it.toLong() + 100 },
                 partial = false,

@@ -1,5 +1,6 @@
 package ceui.pixiv.ui.novel.reader.export
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -95,24 +96,26 @@ class MergedSeriesExport internal constructor(
     ): MergedSeriesExportResult {
         val location = resolveLocation()
         val storage = location.storage
+        val cleanDestination = FsSanitizer.clean(destination)
         val scope = digestParts(
             accountId.toString(),
             seriesId.toString(),
             format.extension,
             storage.toString(),
-            FsSanitizer.clean(destination).directory.joinToString("/"),
+            cleanDestination.directory.joinToString("/"),
         )
         // Reusing file fragments requires matching the renderer's structural version.
         val header = digestParts("1", content.displayTitle, content.author, content.sourceUrl, content.caption)
         val chapters = chapterIds.zip(content.chapters) { id, chapter ->
             digestParts(id.toString(), chapter.title, chapter.text)
         }
-        val previous = if (partial) null else previousExport(scope)
+        val previous = if (partial) null else previousExport(scope, cleanDestination, storage)
         val source = previous?.let { snapshot(it) }
 
         try {
+            val policy = location.overwrite
             val plan = planMergedSeriesUpdate(
-                location.overwrite,
+                policy,
                 previous?.takeIf { source != null }?.chapterDigests?.split(","),
                 chapters,
                 previous?.headerDigest == header,
@@ -162,28 +165,36 @@ class MergedSeriesExport internal constructor(
                         }
                     }
                     check(matches(newUri, fileDigest)) { context.getString(R.string.merge_novel_publish_failed) }
-                    if (!partial) {
-                        dao.publish(
-                            MergedSeriesExportRecord(
-                                scope,
-                                false,
-                                newUri.toString(),
-                                header,
-                                chapters.joinToString(","),
-                                fileDigest,
-                            )
+                    val record = if (partial) {
+                        null
+                    } else {
+                        MergedSeriesExportRecord(
+                            scope,
+                            false,
+                            newUri.toString(),
+                            header,
+                            chapters.joinToString(","),
+                            fileDigest,
                         )
                     }
+                    val replaced = previous?.takeIf { plan.retirePrevious && it.uri != newUri.toString() }
+                    val oldUri = replaced?.let { Uri.parse(it.uri) }
+                    val restoreName = policy == OverwritePolicy.Skip && oldUri != null &&
+                        displayName(oldUri) == cleanDestination.filename &&
+                        displayName(newUri) != cleanDestination.filename
 
-                    // Publish first. MediaStore in-place replace truncates immediately, and
-                    // the SAF replace implementation can delete the original before writing.
-                    val retained = if (plan.retirePrevious && previous != null && previous.uri != newUri.toString()) {
-                        val oldUri = Uri.parse(previous.uri)
-                        !matches(oldUri, previous.fileDigest) || !retire(oldUri)
+                    // The pending row lets a retry resolve the verified file by its final name
+                    // if its provider changes the URI as part of the rename.
+                    if (!restoreName && record != null) dao.publish(record)
+                    val retained = oldUri != null &&
+                        (!matches(oldUri, replaced.fileDigest) || !retire(oldUri))
+                    val finalUri = if (restoreName && !retained) {
+                        restorePublishedName(newUri, cleanDestination, storage) ?: newUri
                     } else {
-                        false
+                        newUri
                     }
-                    result(newUri, destination.filename, retainedPrevious = retained)
+                    if (restoreName && record != null) dao.publish(record.copy(uri = finalUri.toString()))
+                    result(finalUri, destination.filename, retainedPrevious = retained)
                 }
             } finally {
                 stage.delete()
@@ -193,12 +204,25 @@ class MergedSeriesExport internal constructor(
         }
     }
 
-    private suspend fun previousExport(scope: String): MergedSeriesExportRecord? {
+    private suspend fun previousExport(
+        scope: String,
+        destination: RelativePath,
+        storage: StorageChoice,
+    ): MergedSeriesExportRecord? {
         val pending = dao.find(scope, pending = true)
         if (pending != null) {
-            if (matches(Uri.parse(pending.uri), pending.fileDigest)) {
-                dao.publish(pending)
-                return pending.copy(pending = false)
+            val stagedUri = Uri.parse(pending.uri)
+            val publishedUri = if (matches(stagedUri, pending.fileDigest)) {
+                stagedUri
+            } else {
+                // A provider can return a new URI when the verified sibling takes the original name.
+                probe { downloads.findPublishedRaw(destination, storage) }
+                    ?.takeIf { matches(it, pending.fileDigest) }
+            }
+            if (publishedUri != null) {
+                val recovered = pending.copy(uri = publishedUri.toString(), pending = false)
+                dao.publish(recovered)
+                return recovered
             }
             dao.clearPending(scope)
         }
@@ -261,22 +285,41 @@ class MergedSeriesExport internal constructor(
         }
     } == true
 
+    private fun restorePublishedName(uri: Uri, destination: RelativePath, storage: StorageChoice): Uri? = probe {
+        if (downloads.findPublishedRaw(destination, storage) != null) return@probe null
+        val name = destination.filename
+        when {
+            uri.scheme == "file" -> {
+                val source = uri.toFile()
+                val parent = source.parentFile ?: return@probe null
+                val target = File(parent, name)
+                if (!target.exists() && source.renameTo(target)) Uri.parse(target.toURI().toASCIIString()) else null
+            }
+            uri.authority == MediaStore.AUTHORITY -> {
+                val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
+                uri.takeIf { resolver.update(it, values, null, null) > 0 }
+            }
+            DocumentsContract.isDocumentUri(context, uri) -> DocumentsContract.renameDocument(resolver, uri, name)
+            else -> null
+        }
+    }
+
+    private fun displayName(uri: Uri): String? = if (uri.scheme == "file") {
+        uri.lastPathSegment
+    } else {
+        probe {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }
+    }
+
     private fun result(
         uri: Uri,
         requestedName: String,
         reused: Boolean = false,
         retainedPrevious: Boolean = false,
-    ): MergedSeriesExportResult {
-        val filename = if (uri.scheme == "file") {
-            uri.lastPathSegment
-        } else {
-            probe {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }
-        }
-        return MergedSeriesExportResult(uri, filename ?: requestedName, reused, retainedPrevious)
-    }
+    ): MergedSeriesExportResult =
+        MergedSeriesExportResult(uri, displayName(uri) ?: requestedName, reused, retainedPrevious)
 
     private inline fun <T> probe(read: () -> T): T? = try {
         read()
