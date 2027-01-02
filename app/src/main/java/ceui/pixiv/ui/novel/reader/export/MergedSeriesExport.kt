@@ -113,9 +113,8 @@ class MergedSeriesExport internal constructor(
         val source = previous?.let { snapshot(it) }
 
         try {
-            val policy = location.overwrite
             val plan = planMergedSeriesUpdate(
-                policy,
+                location.overwrite,
                 previous?.takeIf { source != null }?.chapterDigests?.split(","),
                 chapters,
                 previous?.headerDigest == header,
@@ -179,7 +178,7 @@ class MergedSeriesExport internal constructor(
                     }
                     val replaced = previous?.takeIf { plan.retirePrevious && it.uri != newUri.toString() }
                     val oldUri = replaced?.let { Uri.parse(it.uri) }
-                    val restoreName = policy == OverwritePolicy.Skip && oldUri != null &&
+                    val restoreName = oldUri != null &&
                         displayName(oldUri) == cleanDestination.filename &&
                         displayName(newUri) != cleanDestination.filename
 

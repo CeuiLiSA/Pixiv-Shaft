@@ -100,7 +100,8 @@ class MergedSeriesExportTest {
         fixture.failure = null
         val retried = fixture.export("one", "two", "three")
         assertTrue(retried.uri.toFile().readText().contains("three"))
-        assertFalse(old.exists())
+        assertEquals(old, retried.uri.toFile())
+        assertEquals(old.name, retried.filename)
     }
 
     @Test
@@ -170,14 +171,16 @@ class MergedSeriesExportTest {
     }
 
     @Test
-    fun `skip honors a filename template that changes after adding chapters`() = runBlocking<Unit> {
-        val fixture = Fixture(OverwritePolicy.Skip)
-        val original = fixture.export("one", "two", filename = "series-2.txt").uri.toFile()
-        val updated = fixture.export("one", "two", "three", filename = "series-3.txt")
+    fun `skip and replace honor a filename template that changes after adding chapters`() = runBlocking<Unit> {
+        for (policy in listOf(OverwritePolicy.Skip, OverwritePolicy.Replace)) {
+            val fixture = Fixture(policy)
+            val original = fixture.export("one", "two", filename = "series-2.txt").uri.toFile()
+            val updated = fixture.export("one", "two", "three", filename = "series-3.txt")
 
-        assertEquals("series-3.txt", updated.filename)
-        assertTrue(updated.uri.toFile().readText().contains("three"))
-        assertFalse(original.exists())
+            assertEquals("series-3.txt", updated.filename)
+            assertTrue(updated.uri.toFile().readText().contains("three"))
+            assertFalse(original.exists())
+        }
     }
 
     @Test
@@ -212,13 +215,12 @@ class MergedSeriesExportTest {
         assertTrue(latest.startsWith(original))
         assertTrue(latest.contains("第3章"))
         assertTrue(latest.contains("three"))
-        when (policy) {
-            OverwritePolicy.Skip -> {
-                assertEquals(first, result.uri.toFile())
-                assertEquals("series.txt", result.filename)
-            }
-            OverwritePolicy.Replace -> assertFalse(first.exists())
-            OverwritePolicy.Rename -> assertEquals(original, first.readText())
+        if (keepOriginal) {
+            assertNotEquals(first, result.uri.toFile())
+            assertEquals(original, first.readText())
+        } else {
+            assertEquals(first, result.uri.toFile())
+            assertEquals(first.name, result.filename)
         }
         assertEquals(if (keepOriginal) 2 else 1, fixture.directory.listFiles()!!.size)
     }
