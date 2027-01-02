@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class SpotlightWidgetWorker(
     private val context: Context,
@@ -104,20 +105,24 @@ class SpotlightWidgetWorker(
     ): Boolean {
         val opts = manager.getAppWidgetOptions(widgetId)
         val density = context.resources.displayMetrics.density
-        val widthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 280)
-        val heightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 120)
-        val widthPx = (widthDp * density).toInt().coerceAtLeast((220 * density).toInt())
-        val heightPx = (heightDp * density).toInt().coerceAtLeast((100 * density).toInt())
+        // 竖屏真实尺寸（#1504）：旧实现读横屏宽 MAX_WIDTH，高估封面宽度。
+        val (widthDp, heightDp) = WidgetCoverSize.portraitSizeDp(opts, 280, 120)
 
         // ImageView size: card padding 8dp × 2 + 10dp gap between cover and column = 26dp.
-        // Cover takes 62/100 weight. Match the bitmap to that exact size so fitXY
-        // doesn't stretch (and the pre-baked rounded corners survive).
-        // Hard pixel cap: 2 MB IPC budget — 600×600 ARGB_8888 ≈ 1.44 MB.
-        val coverWidthPx = ((widthPx - 26 * density) * 0.62f).toInt()
-            .coerceIn(200, 600)
-        val coverHeightPx = (heightPx - 16 * density).toInt()
-            .coerceIn(200, 600)
-        val coverRadiusPx = (20 * density).toInt()
+        // Cover takes 62/100 weight. Keep the bitmap at the slot's aspect ratio
+        // (scaled proportionally, #1504) so centerCrop never has to stretch it
+        // and the pre-baked rounded corners survive.
+        // Hard pixel cap: 2 MB IPC budget — long side ≤ 600px, as before.
+        val slotWidthDp = ((widthDp - 26f) * 0.62f).coerceAtLeast(1f)
+        val slotHeightDp = (heightDp - 16f).coerceAtLeast(1f)
+        val (coverWidthPx, coverHeightPx) = WidgetCoverSize.fitWithinLongerSide(
+            slotWidthDp * density,
+            slotHeightDp * density,
+            minLongerSidePx = 200,
+            maxLongerSidePx = 600,
+        )
+        // 位图被等比缩小封顶时圆角半径同步缩放，否则圆角相对画面过大。
+        val coverRadiusPx = (20f * coverWidthPx / slotWidthDp).roundToInt().coerceAtLeast(1)
         val avatarPx = (20 * density).toInt().coerceAtMost(72)
 
         val cover = withContext(Dispatchers.IO) {

@@ -11,7 +11,7 @@
         android:layout_height="match_parent"
         android:background="@drawable/v3_widget_card_bg"
         android:contentDescription="@null"
-        android:scaleType="fitXY" />
+        android:scaleType="centerCrop" />
 
     <!-- 默认可见（首次渲染前显示加载文案），renderIllust 成功后置 GONE -->
     <TextView
