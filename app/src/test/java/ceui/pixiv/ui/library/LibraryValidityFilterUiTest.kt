@@ -290,8 +290,48 @@ class LibraryValidityFilterUiTest {
         ui.destroy()
     }
 
-    private fun attachHost(shelf: BookmarkShelf): TestHostFragment {
-        val host = TestHostFragment()
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun `filter sheet first layout starts below the expanded library toolbar`() {
+        val shelf = BookmarkShelf(123L, MirrorContentType.ILLUST, MirrorRestrict.PUBLIC)
+        val host = attachHost(shelf, R.layout.fragment_bookmark_library)
+        host.libraryViewModel.setMirrorState(syncState(shelf, complete = true))
+        val binding = FragmentBookmarkLibraryBinding.bind(host.requireView())
+        binding.root.setPadding(0, 24, 0, 0)
+        val decor = activity.window.decorView
+        val width = activity.resources.displayMetrics.widthPixels
+        val height = activity.resources.displayMetrics.heightPixels
+        layoutAtSize(decor, width, height)
+
+        val windowTop = IntArray(2).also(decor::getLocationOnScreen)[1]
+        val toolbarBottom = IntArray(2).also(binding.toolbar::getLocationOnScreen)[1] + binding.toolbar.height - windowTop
+        assertTrue(toolbarBottom in 1 until height)
+        binding.appBar.offsetTopAndBottom(-binding.toolbar.height / 2)
+
+        val sheet = openSheet(host)
+        val dialog = sheet.requireDialog()
+        val coordinator = checkNotNull(dialog.findViewById<View>(com.google.android.material.R.id.coordinator))
+        val surface = checkNotNull(dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet))
+        layoutAtSize(coordinator, width, height)
+
+        assertEquals(toolbarBottom, surface.top)
+        assertEquals(height - toolbarBottom, surface.height)
+        sheet.dismissNow()
+    }
+
+    private fun layoutAtSize(view: View, width: Int, height: Int) {
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
+    }
+
+    private fun attachHost(
+        shelf: BookmarkShelf,
+        layoutId: Int = android.R.layout.simple_list_item_1,
+    ): TestHostFragment {
+        val host = TestHostFragment(layoutId)
         activity.supportFragmentManager.beginTransaction().add(android.R.id.content, host).commitNow()
         host.libraryViewModel.bind(shelf)
         return host
@@ -352,7 +392,8 @@ class LibraryValidityFilterUiTest {
         updatedAt = 0L,
     )
 
-    class TestHostFragment : Fragment(android.R.layout.simple_list_item_1), BookmarkFilterSheet.Host {
+    class TestHostFragment(layoutId: Int = android.R.layout.simple_list_item_1) :
+        Fragment(layoutId), BookmarkFilterSheet.Host {
         val libraryViewModel: BookmarkLibraryViewModel by viewModels()
         var filterChangeCount = 0
 

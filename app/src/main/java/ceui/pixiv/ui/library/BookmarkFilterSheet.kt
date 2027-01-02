@@ -27,10 +27,7 @@ import ceui.pixiv.db.mirror.FollowingArtistAttribute
 import ceui.pixiv.db.mirror.FollowingArtistCacheCoverage
 import ceui.pixiv.db.mirror.PageFilter
 import ceui.pixiv.db.mirror.ValidityFilter
-import ceui.pixiv.utils.makeSheetTransparentAndFillNavBar
-import ceui.pixiv.utils.screenHeight
 import com.google.android.flexbox.FlexboxLayout
-import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.flow.collectLatest
@@ -38,7 +35,6 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.Calendar
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * 本地库（收藏 / 关注）的「筛选与排序」面板。V3 + MD3-E，零件见 [LibraryFilterViews]。
@@ -202,14 +198,9 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
     }
 
     override fun onStart() {
+        val toolbar = parentFragment?.view?.findViewById<View>(R.id.toolbar)
+        (dialog as? BottomSheetDialog)?.configureLibraryFilterSurface(toolbar)
         super.onStart()
-        val dialog = dialog as? BottomSheetDialog ?: return
-        dialog.behavior.apply {
-            skipCollapsed = true
-            maxHeight = (screenHeight * MAX_HEIGHT_FRACTION).roundToInt()
-            state = BottomSheetBehavior.STATE_EXPANDED
-        }
-        makeSheetTransparentAndFillNavBar()
     }
 
     override fun onDestroyView() {
@@ -827,8 +818,6 @@ class BookmarkFilterSheet : BottomSheetDialogFragment() {
     }.timeInMillis
 
     companion object {
-        private const val MAX_HEIGHT_FRACTION = 0.88
-
         /** 单选用连通组的上限：再多每段就挤不下两个汉字 + 大字体了，改用胶囊。 */
         private const val CONNECTED_LIMIT = 4
 
