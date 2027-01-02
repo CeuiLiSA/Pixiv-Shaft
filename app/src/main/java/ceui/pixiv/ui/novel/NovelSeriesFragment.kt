@@ -119,6 +119,8 @@ class NovelSeriesFragment :
 
     @Inject lateinit var settingsProvider: SettingsProvider
 
+    @Inject lateinit var mergeNovelSeriesTask: MergeDownloadNovelSeriesTask
+
     private val currentSettings: Settings?
         get() = if (::settingsProvider.isInitialized) settingsProvider.current() else null
 
@@ -499,17 +501,16 @@ class NovelSeriesFragment :
         }
     }
 
-    private fun startMergeDownload(format: ExportFormat, allowAutoEpub: Boolean = false) {
+    private fun startMergeDownload(format: ExportFormat, allowAutoEpub: Boolean = false, forceExport: Boolean = false) {
         val detail = heroDetail()
         if (detail == null) {
             Toaster.show(getString(R.string.merge_download_failed_empty))
             return
         }
-        val dedup = loadedNovels().distinctBy { it.id }
         val stopSignal = AtomicBoolean(false)
-        val flow = MergeDownloadNovelSeriesTask(requireContext()).bulkMergeNovelSeries(
+        val flow = mergeNovelSeriesTask.bulkMergeNovelSeries(
             seriesDetail = detail,
-            knownNovels = dedup,
+            forceExport = forceExport,
             format = format,
             stopSignal = stopSignal,
             allowAutoEpub = allowAutoEpub,
@@ -536,6 +537,7 @@ class NovelSeriesFragment :
             cancelMode = FetchProgressDialog.CancelMode.COOPERATIVE,
             keepOpenUntilDone = true,
             onCancelRequested = { stopSignal.set(true) },
+            onExportAgain = { startMergeDownload(format, allowAutoEpub, forceExport = true) },
         )
         FetchProgressDialog.show(requireActivity().supportFragmentManager, flow, config)
     }

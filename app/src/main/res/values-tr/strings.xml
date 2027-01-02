@@ -1776,7 +1776,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">İptal</string>
     <string name="bulk_fetch_dialog_btn_open_manager">İndirme yöneticisi →</string>
     <string name="bulk_fetch_dialog_btn_close">Kapat</string>
-    <string name="merge_novel_dialog_close_hint">İndirme tamamen bu pencerede çalışır — bitene kadar kapatmayın. Dosya «İndirilenler/Novel» konumuna yazılır. Erken durdurmak için «İptal»e dokunun (indirilen bölümler korunur).</string>
+    <string name="merge_novel_dialog_close_hint">Dışa aktarmadan sonra derlemeyi açabilirsiniz. Erken durdurursanız alınan bölümler ayrı kaydedilir.</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — alınan bölümler atıldı; dosya yazılmadı.</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — kısaltılmış sürüm yazılıyor, bitiriliyor…</string>
     <string name="merge_novel_dialog_done_title">✓ Birleştirme tamamlandı</string>
@@ -3938,4 +3938,18 @@
     <string name="chat_forward_preview_hide">Önizlemeyi daralt</string>
     <string name="chat_forward_load_retry">Sohbet yüklenemedi. Tekrar denemek için dokunun.</string>
     <string name="chat_forward_interrupted">İletme kesintiye uğradı. Mesajları tekrar seçin.</string>
+    <string name="merge_novel_already_running">Bu seri zaten birleştiriliyor</string>
+    <string name="merge_novel_account_changed">Hesap değişti. Dışa aktarma durduruldu.</string>
+    <string name="merge_novel_chapter_unavailable">%1$d. bölüm alınamadı. Derleme güncellenmedi.</string>
+    <string name="merge_novel_no_output">Derleme oluşturulmadı</string>
+    <string name="merge_novel_directory_incomplete">Bölüm listesi eksik. Derleme güncellenmedi.</string>
+    <string name="merge_novel_missing_images">%1$d görsel alınamadı. Derleme güncellenmedi.</string>
+    <string name="merge_novel_empty_output">Derleme dosyası boş</string>
+    <string name="merge_novel_publish_failed">Kaydedilen derleme doğrulanamadı</string>
+    <string name="merge_novel_previous_retained">Yeni sürüm ayrı kaydedildi. Orijinal dosya korundu.</string>
+    <string name="merge_novel_already_current">✓ Zaten güncel</string>
+    <string name="merge_novel_partial_written">✓ Derlemenin bir kısmı kaydedildi</string>
+    <string name="merge_novel_open_file">Dosyayı aç</string>
+    <string name="merge_novel_export_again">Tekrar dışa aktar</string>
+    <string name="merge_novel_open_failed">Derleme açılamadı</string>
 </resources>

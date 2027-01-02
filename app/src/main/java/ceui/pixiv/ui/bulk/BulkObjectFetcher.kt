@@ -1,6 +1,7 @@
 package ceui.pixiv.ui.bulk
 
 import android.content.Context
+import android.net.Uri
 import ceui.lisa.activities.Shaft
 import ceui.lisa.database.AppDatabase
 import ceui.lisa.model.ListIllust
@@ -44,7 +45,20 @@ sealed class FetchEvent {
     data class DbBatchDone(val size: Int, val latencyMs: Long) : FetchEvent()
     data class Enqueued(val totalSoFar: Int) : FetchEvent()
     data class RateLimit(val waitMs: Long) : FetchEvent()
-    data class Done(val total: Int, val elapsedMs: Long, val pageCount: Int) : FetchEvent()
+    data class Done(
+        val total: Int,
+        val elapsedMs: Long,
+        val pageCount: Int,
+        val export: ExportedFile? = null,
+    ) : FetchEvent()
+
+    data class ExportedFile(
+        val uri: Uri,
+        val filename: String,
+        val mimeType: String,
+        val reused: Boolean,
+        val partial: Boolean,
+    )
     data class Errored(val message: String, val pageIndex: Int) : FetchEvent()
 
     // ── 合并下载 / 通用 CLI 扩展 ──

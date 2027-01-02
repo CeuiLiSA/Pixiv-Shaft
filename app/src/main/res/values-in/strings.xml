@@ -1805,7 +1805,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">Batal</string>
     <string name="bulk_fetch_dialog_btn_open_manager">Ke pengelola unduhan →</string>
     <string name="bulk_fetch_dialog_btn_close">Tutup</string>
-    <string name="merge_novel_dialog_close_hint">Seluruh unduhan berlangsung di jendela ini, jangan ditutup sebelum selesai; file akan ditulis ke folder \"Download/Novel\". Untuk berhenti di tengah jalan, tekan «Batal» (bab yang sudah diambil tetap disimpan)</string>
+    <string name="merge_novel_dialog_close_hint">Buka koleksi setelah ekspor. Jika dihentikan lebih awal, bab yang sudah diambil akan disimpan terpisah.</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — bab yang sudah diambil dibuang, file tidak ditulis</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — menulis versi terpotong, tunggu sebentar…</string>
     <string name="merge_novel_dialog_done_title">✓ Kumpulan telah ditulis</string>
@@ -3895,4 +3895,18 @@
     <string name="chat_forward_preview_hide">Tutup pratinjau</string>
     <string name="chat_forward_load_retry">Gagal memuat riwayat. Ketuk untuk mencoba lagi.</string>
     <string name="chat_forward_interrupted">Penerusan terhenti. Pilih kembali pesan yang ingin diteruskan.</string>
+    <string name="merge_novel_already_running">Seri ini sedang digabungkan</string>
+    <string name="merge_novel_account_changed">Akun berubah. Ekspor dihentikan.</string>
+    <string name="merge_novel_chapter_unavailable">Bab %1$d tidak dapat diambil. Koleksi tidak diperbarui.</string>
+    <string name="merge_novel_no_output">Koleksi tidak dibuat</string>
+    <string name="merge_novel_directory_incomplete">Daftar bab tidak lengkap. Koleksi tidak diperbarui.</string>
+    <string name="merge_novel_missing_images">%1$d gambar tidak dapat diambil. Koleksi tidak diperbarui.</string>
+    <string name="merge_novel_empty_output">Berkas koleksi kosong</string>
+    <string name="merge_novel_publish_failed">Koleksi yang disimpan tidak dapat diverifikasi</string>
+    <string name="merge_novel_previous_retained">Versi baru disimpan terpisah. Berkas asli tetap disimpan.</string>
+    <string name="merge_novel_already_current">✓ Sudah mutakhir</string>
+    <string name="merge_novel_partial_written">✓ Sebagian bab telah disimpan</string>
+    <string name="merge_novel_open_file">Buka berkas</string>
+    <string name="merge_novel_export_again">Ekspor lagi</string>
+    <string name="merge_novel_open_failed">Koleksi tidak dapat dibuka</string>
 </resources>

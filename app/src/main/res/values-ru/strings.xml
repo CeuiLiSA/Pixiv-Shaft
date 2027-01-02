@@ -1788,7 +1788,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">Отмена</string>
     <string name="bulk_fetch_dialog_btn_open_manager">Менеджер загрузок →</string>
     <string name="bulk_fetch_dialog_btn_close">Закрыть</string>
-    <string name="merge_novel_dialog_close_hint">Загрузка выполняется в этом окне — не закрывайте его до завершения. Файл сохраняется в Downloads/Novel. Нажмите «Отмена», чтобы остановить раньше (уже полученные главы сохранятся).</string>
+    <string name="merge_novel_dialog_close_hint">После экспорта сборник можно открыть. При досрочной остановке загруженные главы сохраняются отдельно.</string>
     <string name="merge_novel_dialog_canceled">^C  отменено пользователем — уже полученные главы отброшены, файл не записан.</string>
     <string name="merge_novel_dialog_stop_requested">&gt; остановлено пользователем — записываем усечённый файл и завершаем…</string>
     <string name="merge_novel_dialog_done_title">✓ Объединение завершено</string>
@@ -3966,4 +3966,18 @@
     <string name="chat_forward_preview_hide">Свернуть</string>
     <string name="chat_forward_load_retry">Не удалось загрузить историю. Нажмите для повтора.</string>
     <string name="chat_forward_interrupted">Пересылка прервана. Выберите сообщения ещё раз.</string>
+    <string name="merge_novel_already_running">Эта серия уже объединяется</string>
+    <string name="merge_novel_account_changed">Аккаунт изменился. Экспорт остановлен.</string>
+    <string name="merge_novel_chapter_unavailable">Не удалось загрузить главу %1$d. Сборник не обновлён.</string>
+    <string name="merge_novel_no_output">Сборник не создан</string>
+    <string name="merge_novel_directory_incomplete">Список глав неполный. Сборник не обновлён.</string>
+    <string name="merge_novel_missing_images">Не удалось загрузить иллюстрации (%1$d). Сборник не обновлён.</string>
+    <string name="merge_novel_empty_output">Файл сборника пуст</string>
+    <string name="merge_novel_publish_failed">Не удалось проверить сохранённый сборник</string>
+    <string name="merge_novel_previous_retained">Новая версия сохранена отдельно. Оригинал сохранён.</string>
+    <string name="merge_novel_already_current">✓ Уже последняя версия</string>
+    <string name="merge_novel_partial_written">✓ Часть глав сохранена</string>
+    <string name="merge_novel_open_file">Открыть файл</string>
+    <string name="merge_novel_export_again">Экспортировать снова</string>
+    <string name="merge_novel_open_failed">Не удалось открыть сборник</string>
 </resources>

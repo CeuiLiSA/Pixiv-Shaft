@@ -106,6 +106,7 @@ class EntityWrapperTest {
             override fun searchDao() = error("unused")
             override fun discoveryDao() = error("unused")
             override fun novelBookmarkDao() = error("unused")
+            override fun mergedSeriesExportDao() = error("unused")
             override fun novelAnnotationDao() = error("unused")
             override fun novelReadingStatsDao() = error("unused")
             override fun dailyReadingStatsDao() = error("unused")

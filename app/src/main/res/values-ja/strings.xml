@@ -1770,7 +1770,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">キャンセル</string>
     <string name="bulk_fetch_dialog_btn_open_manager">ダウンロード管理 →</string>
     <string name="bulk_fetch_dialog_btn_close">閉じる</string>
-    <string name="merge_novel_dialog_close_hint">ダウンロードはこのウィンドウ内で実行されます。完了するまで閉じないでください。ファイルは「ダウンロード/Novel」に保存されます。途中で止めるには「キャンセル」を押してください（取得済みの章は保持されます）。</string>
+    <string name="merge_novel_dialog_close_hint">出力後に合集を開けます。途中で停止すると、取得済みの章が別ファイルに保存されます。</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — 取得済みの章は破棄され、ファイルは書き出されません。</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — 切り詰め版を出力中、もう少しお待ちください…</string>
     <string name="merge_novel_dialog_done_title">✓ 合冊完了</string>
@@ -3928,4 +3928,18 @@
     <string name="chat_forward_preview_hide">プレビューを閉じる</string>
     <string name="chat_forward_load_retry">履歴を読み込めません。タップして再試行</string>
     <string name="chat_forward_interrupted">転送が中断されました。メッセージを選び直してください。</string>
+    <string name="merge_novel_already_running">このシリーズは結合中です</string>
+    <string name="merge_novel_account_changed">アカウントが変わったため、出力を停止しました</string>
+    <string name="merge_novel_chapter_unavailable">第 %1$d 章を取得できなかったため、合集を更新しませんでした</string>
+    <string name="merge_novel_no_output">合集は作成されませんでした</string>
+    <string name="merge_novel_directory_incomplete">章一覧が不完全なため、合集を更新しませんでした</string>
+    <string name="merge_novel_missing_images">挿絵 %1$d 枚を取得できなかったため、合集を更新しませんでした</string>
+    <string name="merge_novel_empty_output">合集のファイルが空です</string>
+    <string name="merge_novel_publish_failed">合集の保存を確認できませんでした</string>
+    <string name="merge_novel_previous_retained">新版を別ファイルに保存しました。元のファイルは残っています</string>
+    <string name="merge_novel_already_current">✓ 最新版です</string>
+    <string name="merge_novel_partial_written">✓ 一部の章を保存しました</string>
+    <string name="merge_novel_open_file">ファイルを開く</string>
+    <string name="merge_novel_export_again">再エクスポート</string>
+    <string name="merge_novel_open_failed">合集を開けませんでした</string>
 </resources>

@@ -1955,7 +1955,7 @@
     <string name="bulk_fetch_dialog_btn_cancel">取消</string>
     <string name="bulk_fetch_dialog_btn_open_manager">去下载管理 →</string>
     <string name="bulk_fetch_dialog_btn_close">关闭</string>
-    <string name="merge_novel_dialog_close_hint">下载全程在此窗口进行，完成前请勿关闭；文件会写到 \"下载/Novel\" 目录。中途想停按「取消」(保留已抓章节)</string>
+    <string name="merge_novel_dialog_close_hint">下载完成后可打开合集。中途停止会另存已获取的章节。</string>
     <string name="merge_novel_dialog_canceled">^C  user canceled — 已抓的章节会被丢弃，不写文件</string>
     <string name="merge_novel_dialog_stop_requested">&gt; user stop — 写出截短版，稍等收尾…</string>
     <string name="merge_novel_dialog_done_title">✓ 合集已写出</string>
@@ -4339,4 +4339,18 @@
     <string name="chat_forward_preview_hide">收起预览</string>
     <string name="chat_forward_load_retry">无法加载聊天记录，点击重试</string>
     <string name="chat_forward_interrupted">转发已中断，请重新选择消息</string>
+    <string name="merge_novel_already_running">这个系列正在合并下载</string>
+    <string name="merge_novel_account_changed">账号已切换，已停止合并下载</string>
+    <string name="merge_novel_chapter_unavailable">无法获取第 %1$d 章，合集未更新</string>
+    <string name="merge_novel_no_output">未生成合集</string>
+    <string name="merge_novel_directory_incomplete">系列目录未加载完整，合集未更新</string>
+    <string name="merge_novel_missing_images">有 %1$d 张插图未能获取，合集未更新</string>
+    <string name="merge_novel_empty_output">合集文件为空</string>
+    <string name="merge_novel_publish_failed">未能确认合集已写入</string>
+    <string name="merge_novel_previous_retained">新版已另存，原文件仍保留</string>
+    <string name="merge_novel_already_current">✓ 已是最新版</string>
+    <string name="merge_novel_partial_written">✓ 部分合集已写出</string>
+    <string name="merge_novel_open_file">打开文件</string>
+    <string name="merge_novel_export_again">重新导出</string>
+    <string name="merge_novel_open_failed">无法打开合集文件</string>
 </resources>
